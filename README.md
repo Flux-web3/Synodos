@@ -1,0 +1,2 @@
+# Synodos
+Prediction trading platform
