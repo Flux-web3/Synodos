@@ -237,3 +237,24 @@ describe('rate limiting', () => {
     }
   });
 });
+
+describe('proxy trust', () => {
+  it('ignores client-supplied X-Forwarded-For by default (rate limit cannot be dodged)', async () => {
+    const limited = await makeApp({ env: { AUTH_RATE_LIMIT_PER_MINUTE: '2' } });
+    try {
+      const codes = [];
+      for (let i = 0; i < 4; i += 1) {
+        const res = await limited.app.inject({
+          method: 'POST',
+          url: '/auth/login',
+          payload: { email: 'x@example.com', password: 'whatever long pw' },
+          headers: { 'x-synodos-csrf': '1', 'x-forwarded-for': `203.0.113.${i}` },
+        });
+        codes.push(res.statusCode);
+      }
+      expect(codes).toEqual([401, 401, 429, 429]);
+    } finally {
+      await limited.close();
+    }
+  });
+});

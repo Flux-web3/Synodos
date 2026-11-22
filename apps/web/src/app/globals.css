@@ -222,9 +222,12 @@ th.num {
 }
 .kv {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
   gap: 4px 16px;
   margin: 0;
+}
+.kv dd {
+  overflow-wrap: anywhere;
 }
 .kv dt {
   color: var(--muted);
@@ -458,17 +461,36 @@ input[aria-invalid='true'] {
   .shell {
     grid-template-columns: 1fr;
   }
+  /* Compact, horizontally scrolling navigation bar on small screens. */
   .sidebar {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 2px;
     padding: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .sidebar > div {
+    display: contents;
   }
   .brand {
-    width: 100%;
-    padding-bottom: 4px;
+    flex: none;
+    padding: 8px 10px;
+    font-size: 13px;
   }
+  .brand small,
   .nav-section {
     display: none;
+  }
+  .nav-link {
+    flex: none;
+    white-space: nowrap;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 16px;
   }
   .grid-2,
   .grid-3,

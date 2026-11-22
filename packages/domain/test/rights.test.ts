@@ -86,6 +86,8 @@ describe('data-rights policy', () => {
     expect(combineRightsDecisions([allow, review]).outcome).toBe('REVIEW_REQUIRED');
     expect(combineRightsDecisions([allow, review, deny]).outcome).toBe('DENY');
     expect(combineRightsDecisions([allow, allow]).outcome).toBe('ALLOW');
+    // The same policy evaluated for several uses is reported once.
+    expect(combineRightsDecisions([allow, allow, allow]).policyVersion).toBe('mock-synthetic@1');
     expect(combineRightsDecisions([]).outcome).toBe('REVIEW_REQUIRED');
   });
 });

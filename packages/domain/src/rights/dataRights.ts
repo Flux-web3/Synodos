@@ -142,6 +142,7 @@ export function combineRightsDecisions(decisions: RightsDecision[]): RightsDecis
   }
   const rank: Record<RightsOutcome, number> = { ALLOW: 0, REVIEW_REQUIRED: 1, DENY: 2 };
   const worst = decisions.reduce((a, b) => (rank[b.outcome] > rank[a.outcome] ? b : a));
+  const policyIds = new Set(decisions.map((d) => d.policyId));
   return {
     outcome: worst.outcome,
     reasonCodes: [
@@ -149,9 +150,10 @@ export function combineRightsDecisions(decisions: RightsDecision[]): RightsDecis
         decisions.filter((d) => d.outcome === worst.outcome).flatMap((d) => d.reasonCodes),
       ),
     ],
-    policyId: decisions.length === 1 ? worst.policyId : 'COMBINED',
-    policyVersion: decisions
-      .map((d) => `${d.policyId ?? 'none'}@${d.policyVersion ?? 'none'}`)
-      .join(','),
+    policyId: policyIds.size === 1 ? worst.policyId : 'COMBINED',
+    // Each distinct policy version is reported once (several uses often share one policy).
+    policyVersion: [
+      ...new Set(decisions.map((d) => `${d.policyId ?? 'none'}@${d.policyVersion ?? 'none'}`)),
+    ].join(','),
   };
 }

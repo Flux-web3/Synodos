@@ -5,6 +5,7 @@ import { dec, isDecimalString } from '../decimal';
 export const DecimalString = z
   .string()
   .trim()
+  .max(64, 'Decimal value is too long')
   .refine(isDecimalString, { message: 'Must be a decimal string such as "0.42"' });
 
 export const NonNegativeDecimalString = DecimalString.refine((v) => !v.startsWith('-'), {

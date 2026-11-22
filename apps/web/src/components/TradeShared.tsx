@@ -357,7 +357,7 @@ export function ProbabilityPreviewPanel({ preview }: { preview: Preview }) {
   return (
     <section className="card" aria-labelledby="ev-h">
       <h2 id="ev-h">Expected value (pre-trade estimate)</h2>
-      <div className="grid grid-2">
+      <div className="stack">
         <dl className="kv">
           <div className="sr-contents">
             <dt>Expected fill</dt>
@@ -434,7 +434,7 @@ export function ScalpPreviewPanel({ preview }: { preview: Preview }) {
   return (
     <section className="card" aria-labelledby="rt-h">
       <h2 id="rt-h">Round-trip economics (pre-trade estimate)</h2>
-      <div className="grid grid-2">
+      <div className="stack">
         <dl className="kv">
           <div className="sr-contents">
             <dt>Expected entry fill</dt>

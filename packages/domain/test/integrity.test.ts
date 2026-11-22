@@ -66,3 +66,11 @@ describe('PaperEntryRequest contract', () => {
     ).toBe(false);
   });
 });
+
+describe('input bounds', () => {
+  it('rejects oversized decimal strings', async () => {
+    const { DecimalString } = await import('../src');
+    expect(DecimalString.safeParse('1'.repeat(65)).success).toBe(false);
+    expect(DecimalString.safeParse('0.' + '1'.repeat(60)).success).toBe(true);
+  });
+});

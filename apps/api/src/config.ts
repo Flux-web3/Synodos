@@ -25,6 +25,9 @@ const EnvSchema = z
     PAPER_STARTING_CASH: z.string().refine(isDecimalString).default('10000'),
     PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(3000),
     MAIL_TRANSPORT: z.enum(['console', 'memory']).default('console'),
+    // Number of trusted reverse-proxy hops in front of the API (0 = trust none). Must match the real
+    // deployment chain, otherwise client IPs (and rate limiting) are either spoofable or shared.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
   })
   .superRefine((env, ctx) => {
     const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';

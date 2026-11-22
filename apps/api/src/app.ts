@@ -51,7 +51,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         : randomUUID();
     },
     bodyLimit: 256 * 1024,
-    trustProxy: config.APP_ENV === 'staging' || config.APP_ENV === 'production',
+    // Never `true`: that trusts a client-supplied X-Forwarded-For and makes rate limits bypassable.
+    // Trust exactly the first N proxy hops (0 = none), as proxy-addr does for a numeric setting.
+    trustProxy: (_address: string, hop: number) => hop < config.TRUST_PROXY_HOPS,
   });
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
