@@ -28,3 +28,40 @@ export function sha256Hex(text: string): string {
 export function snapshotHash(snapshot: unknown): string {
   return sha256Hex(canonicalJson(snapshot));
 }
+
+export type IntegrityStatus = 'VERIFIED' | 'MISMATCH';
+
+/**
+ * Verify a stored snapshot against its recorded hashes. The hash is computed over the RAW stored
+ * JSON — never over a schema-parsed copy, because parsing strips unknown keys and would hide an
+ * injected field.
+ */
+export function verifySnapshotIntegrity(
+  rawSnapshot: unknown,
+  reportHash: string,
+  versionHash: string,
+): { status: IntegrityStatus; recomputedHash: string | null; reason: string | null } {
+  let recomputed: string;
+  try {
+    recomputed = snapshotHash(rawSnapshot);
+  } catch (err) {
+    return {
+      status: 'MISMATCH',
+      recomputedHash: null,
+      reason: `unhashable snapshot: ${(err as Error).message}`,
+    };
+  }
+  if (reportHash !== versionHash)
+    return {
+      status: 'MISMATCH',
+      recomputedHash: recomputed,
+      reason: 'report and version hashes differ',
+    };
+  if (recomputed !== reportHash)
+    return {
+      status: 'MISMATCH',
+      recomputedHash: recomputed,
+      reason: 'snapshot content does not match its hash',
+    };
+  return { status: 'VERIFIED', recomputedHash: recomputed, reason: null };
+}

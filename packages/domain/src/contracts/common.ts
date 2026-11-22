@@ -12,8 +12,16 @@ export const NonNegativeDecimalString = DecimalString.refine((v) => !v.startsWit
   message: 'Must be non-negative',
 });
 
+/**
+ * Refinements run even after an earlier check failed, so anything that parses the value must first
+ * re-check the format: validation must return an error, never throw (a throw becomes an HTTP 500).
+ */
+export function decimalWhere(predicate: (d: ReturnType<typeof dec>) => boolean) {
+  return (v: string) => isDecimalString(v.trim()) && predicate(dec(v.trim()));
+}
+
 export const ProbabilityString = DecimalString.refine(
-  (v) => !v.startsWith('-') && dec(v).lessThanOrEqualTo(1),
+  decimalWhere((d) => d.greaterThanOrEqualTo(0) && d.lessThanOrEqualTo(1)),
   { message: 'Probability must be between 0 and 1' },
 );
 

@@ -1,5 +1,5 @@
 import type { BookLevel } from '../contracts/market';
-import { ZERO, type Decimal } from '../decimal';
+import { ACCOUNTING_SCALE, roundTo, ZERO, type Decimal } from '../decimal';
 import { walkBook } from '../execution/book';
 import { computeFees, totalFees, type FeeSchedule } from '../execution/fees';
 
@@ -59,14 +59,22 @@ export function applyFill(pos: PositionState, fill: AccountingFill): FillAccount
     };
   }
   if (fill.quantity.greaterThan(pos.quantity)) throw new OversellError();
-  const releasedCost = pos.costBasis.times(fill.quantity).dividedBy(pos.quantity);
-  const realized = gross.minus(fill.fees).minus(releasedCost);
   const remainingQty = pos.quantity.minus(fill.quantity);
+  // Average-cost release, rounded ONCE to the accounting scale. Closing the final unit releases the
+  // entire remaining cost basis, so a fully closed position reconciles exactly:
+  //   Σ realized = Σ sell proceeds − Σ all fees − Σ buy notional (no rounding residue).
+  const releasedCost = remainingQty.isZero()
+    ? pos.costBasis
+    : roundTo(
+        pos.costBasis.times(fill.quantity).dividedBy(pos.quantity),
+        ACCOUNTING_SCALE,
+        'HALF_EVEN',
+      );
+  const realized = gross.minus(fill.fees).minus(releasedCost);
   return {
     position: {
       quantity: remainingQty,
-      // When flat, cost basis is exactly zero (avoids residual rounding dust).
-      costBasis: remainingQty.isZero() ? ZERO : pos.costBasis.minus(releasedCost),
+      costBasis: pos.costBasis.minus(releasedCost),
       realizedPnl: pos.realizedPnl.plus(realized),
       feesPaid: pos.feesPaid.plus(fill.fees),
     },

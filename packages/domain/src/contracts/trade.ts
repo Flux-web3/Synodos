@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DecimalString, IsoDateTime, ProbabilityString } from './common';
+import { dec, isDecimalString } from '../decimal';
 import { Engine, ExitReason, TradeType, TRADE_TYPES_BY_ENGINE } from '../strategy/tradeTypes';
 
 const shortText = z.string().trim().min(1).max(500);
@@ -96,6 +97,36 @@ export const PaperEntryRequest = z
         path: ['scalp'],
         message: 'Scalp parameters are not valid for probability trades',
       });
+    }
+    // An uncertainty interval must be ordered and contain the point estimate.
+    const p = v.probability;
+    if (p && isDecimalString(p.value)) {
+      const value = dec(p.value);
+      const low =
+        p.uncertaintyLow && isDecimalString(p.uncertaintyLow) ? dec(p.uncertaintyLow) : null;
+      const high =
+        p.uncertaintyHigh && isDecimalString(p.uncertaintyHigh) ? dec(p.uncertaintyHigh) : null;
+      if ((p.uncertaintyLow === null) !== (p.uncertaintyHigh === null)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['probability'],
+          message: 'Provide both uncertainty bounds or neither',
+        });
+      }
+      if (low && value.lessThan(low)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['probability', 'uncertaintyLow'],
+          message: 'Lower bound exceeds the estimate',
+        });
+      }
+      if (high && value.greaterThan(high)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['probability', 'uncertaintyHigh'],
+          message: 'Upper bound is below the estimate',
+        });
+      }
     }
   });
 export type PaperEntryRequest = z.infer<typeof PaperEntryRequest>;

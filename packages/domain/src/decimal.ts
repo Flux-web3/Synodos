@@ -21,6 +21,20 @@ export function dec(value: DecimalInput): Decimal {
   return new Decimal(value);
 }
 
+/**
+ * Scale of every stored monetary/quantity column (NUMERIC(24,10)). Values with more decimal places
+ * would be rounded silently by PostgreSQL, so accounting code rounds explicitly to this scale and the
+ * persistence layer refuses anything finer (see assertAccountingScale).
+ */
+export const ACCOUNTING_SCALE = 10;
+
+export class PrecisionError extends Error {
+  constructor(value: string) {
+    super(`Value ${value} exceeds the accounting scale of ${ACCOUNTING_SCALE} decimal places`);
+    this.name = 'PrecisionError';
+  }
+}
+
 export const ZERO = new Decimal(0);
 export const ONE = new Decimal(1);
 
@@ -68,4 +82,10 @@ export function roundTo(value: Decimal, dp: number, mode: 'UP' | 'DOWN' | 'HALF_
         ? Decimal.ROUND_FLOOR
         : Decimal.ROUND_HALF_EVEN;
   return value.toDecimalPlaces(dp, rounding);
+}
+
+/** Canonical string for persistence; throws instead of letting the database round silently. */
+export function assertAccountingScale(value: Decimal): string {
+  if (value.decimalPlaces() > ACCOUNTING_SCALE) throw new PrecisionError(value.toFixed());
+  return toDecimalString(value);
 }
