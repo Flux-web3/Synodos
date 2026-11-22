@@ -9,7 +9,7 @@ Prediction-market research, intelligence and **paper** trading platform.
 
 ## What works today (verified locally)
 
-- Account registration, login/logout, server-side sessions, password reset and change, protected routes.
+- **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.
 - **Probability workspace:** user probability estimate → deterministic depth-weighted EV after fees →
   central risk decision → paper trade.
@@ -54,8 +54,7 @@ pnpm dev:api                         # http://127.0.0.1:4000 (applies migrations
 API_ORIGIN=http://127.0.0.1:4000 pnpm dev:web   # http://localhost:3000
 ```
 
-Open http://localhost:3000, create an account and use the Probability workspace. Password-reset emails
-are printed to the API's stdout in `local` (no mail provider is integrated).
+Open http://localhost:3000, create a **SYNODOS account** and use the Probability workspace. This local login is for SYNODOS; venue credentials or trading-account connections are not part of the current paper-only build. Password-reset emails are printed to the API's stdout in `local` (no mail provider is integrated).
 
 ## Quality gates
 
@@ -84,5 +83,6 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Database schema and migrations](docs/database.md)
 - [Environment variables](docs/environment.md)
 - [Security notes](docs/security.md)
+- [Venue account authorization model](docs/venue-account-authorization.md) — SYNODOS login versus venue API/wallet authorization; future trading permissions and no-withdrawal boundary
 
 Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Notion.

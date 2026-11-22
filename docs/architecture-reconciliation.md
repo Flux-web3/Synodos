@@ -13,7 +13,7 @@ or rewritten. Sources:
 
 | Change | Effect on this repository |
 | --- | --- |
-| **DEC-016 confirmed**: MVP is a signal-led, mobile-first responsive web/PWA with **Observe and Paper modes only**. No live execution, no venue account connection, no wallet signing or custody, no native apps | Consistent with ADR-010 and the code (no live path exists). The product centre of gravity moves from "user-entered trade ideas" to **system-generated, versioned signals** mapped to venue listings (`SignalVersion`, `SignalVenueAction`; Notion 17). Sprint 0 built the paper-trading and reporting back end that signals will feed. **The signal registry itself does not exist yet** |
+| **DEC-016 confirmed**: MVP is a signal-led, mobile-first responsive web/PWA with **Observe and Paper modes only**. No live execution, customer venue-account connection, venue authorization, wallet signing or custody in this release; the application does have its own SYNODOS-account login | Consistent with ADR-010 and the code (no live path exists). SYNODOS application identity is distinct from the user's existing prediction-market account. The longer-term product direction includes user-authorized venue connections and permitted trade/order execution through venue-approved APIs, delegated authorization or wallet signing, without venue passwords or withdrawal/transfer authority. See [venue account authorization model](venue-account-authorization.md). The product centre of gravity moves from "user-entered trade ideas" to **system-generated, versioned signals** mapped to venue listings (`SignalVersion`, `SignalVenueAction`; Notion 17). Sprint 0 built the paper-trading and reporting back end that signals will feed. **The signal registry itself does not exist yet** |
 | New backlog items SYN-78 to SYN-89 (signal registry, crypto data pipeline, threshold contracts, venue matcher, evaluators, PWA workspace, alerts, signal↔paper integration, outcome scoring, rights items) | Plan in [next-sprint-plan.md](next-sprint-plan.md). SYN-87/88 are Blocked (legal/data rights), so all signal work proceeds on synthetic/replay fixtures |
 | DEC-017 (underlying crypto data provider) opened | No provider integrated. The mock remains SYNTHETIC |
 | Platform Architecture corrected: Supabase PostgreSQL/Auth/RLS is the **proposed** system of record; Render PostgreSQL is fallback only after a benchmark/ADR | Matches ADR-004 (portable PostgreSQL). **DEC-011 remains Open** |
@@ -37,6 +37,8 @@ role is `synodos_app`, and TLS uses `verify-full` with a pinned CA file. Switchi
 string change plus RLS work.
 
 ## 3. Identity — custom sessions vs Supabase Auth (decision A-2, Open)
+
+**Scope distinction:** this section concerns identity for the SYNODOS application only. A user registers and signs in to SYNODOS; this does not authenticate to Polymarket, Kalshi, Opinion or another venue. Future venue-account authorization is a separate integration boundary, not a second username/password login. See [venue account authorization model](venue-account-authorization.md).
 
 The current implementation (ADR-012) is verified by tests and E2E, and has been audited:
 

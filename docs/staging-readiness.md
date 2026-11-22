@@ -72,7 +72,8 @@ never values (tested).
 6. **Web**: deploy `apps/web` with `API_ORIGIN` and `INTERNAL_PROXY_SECRET`. `API_ORIGIN` is read at runtime,
    so one build is promoted between environments.
 7. **Smoke test** ([runbooks.md](runbooks.md) §4): readiness is 200, a direct API call is 403, register
-   and login work through the web, and one probability paper trade produces a `VERIFIED` report.
+   and log in to the **SYNODOS application** through the web (not a venue account), and one probability
+   paper trade produces a `VERIFIED` report.
 
 The boot drill that proves steps 3–5 against the built artifact is recorded in
 [audit-2026-11-22.md](audit-2026-11-22.md) §4.
@@ -84,7 +85,7 @@ The boot drill that proves steps 3–5 against the built artifact is recorded in
 - Append-only history holds even against the application, because the runtime role cannot DELETE,
   TRUNCATE, ALTER or disable triggers.
 - Direct API access is refused, and the client IP is trusted only through the configured proxy hops.
-- No venue credentials, seed phrases or private keys are collected anywhere.
+- No venue-account connection or customer trading authorization is present in the current MVP. SYNODOS application login is enabled. No venue passwords, seed phrases or private keys are collected. Future venue-issued API authorization is governed by [venue account authorization model](venue-account-authorization.md) and is not implied by staging readiness.
 
 ## 6. Readiness checklist
 

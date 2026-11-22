@@ -11,7 +11,7 @@ assessment before private beta).
 | Browser → web | Strict per-request nonce CSP (`script-src 'nonce-…' 'strict-dynamic'`, no `unsafe-inline`), `frame-ancestors 'none'`, HSTS, no-referrer, nosniff. No secrets or API origin in client code |
 | Web → API | Runtime same-origin proxy forwarding an allowlist of headers; path segments validated; adds `INTERNAL_PROXY_SECRET`, without which the deployed API refuses every request (timing-safe check) except health probes |
 | API boundary | zod validation on every body/query/param; 256 KB body limit; decimal strings only for money (max 64 chars); generic 500s; request ids |
-| Identity | argon2id (OWASP params); 256-bit session tokens stored as SHA-256; HttpOnly, SameSite=Lax, Secure (`__Host-` prefix) cookies; idle + absolute expiry; rotation on login; revocation on logout/reset/change |
+| Identity | **SYNODOS application account only**: argon2id (OWASP params); 256-bit session tokens stored as SHA-256; HttpOnly, SameSite=Lax, Secure (`__Host-` prefix) cookies; idle + absolute expiry; rotation on login; revocation on logout/reset/change. This is not a prediction-market venue login |
 | CSRF | Custom header required on all non-GET requests + Origin check; no CORS |
 | Account enumeration | Generic login error with timing equalisation; reset request always 202. **Gap:** registration returns 409 for an existing email (rate limited) |
 | Brute force | Per-IP rate limit on auth routes. **Gap:** in-memory store (single instance); no per-account lockout |
@@ -22,7 +22,13 @@ assessment before private beta).
 | Exports | Data-rights check for EXPORT purpose; internal user id redacted; CSV formula-injection neutralised; exports audited |
 | Logging | Cookies, auth headers, passwords and tokens redacted; bodies never logged; dev mail printed only in local/test |
 | Live execution | Structurally absent (ADR-010) |
-| Credentials | SYNODOS collects no venue passwords, seed phrases or private keys; no venue credential storage exists |
+| Credentials | Current MVP collects no venue-account credentials or authorization and no venue passwords, seed phrases or private keys. Future venue-issued API tokens/keys, if explicitly approved, are not venue passwords and require least privilege, encryption, isolation, revocation and a verified no-withdrawal scope |
+
+## Future venue-account connection boundary (not implemented in Sprint 0)
+
+Users authenticate to SYNODOS with a SYNODOS account. They do **not** give SYNODOS their prediction-market venue username/password or ask SYNODOS to log into a venue website. A future connection must use the venue's sanctioned API/OAuth/delegated-authorization flow, scoped venue-issued API credential or external wallet/signing method, depending on the platform. A wallet connection or signed identity message is not automatically permission to submit orders or an unattended delegated signer.
+
+The intended future authority is necessary venue-account/trading reads plus permitted trade/order actions only. Withdrawal, deposit, arbitrary transfer, asset movement, seed phrases and unrestricted root/private-key permissions are prohibited. The no-withdrawal limit must be enforced by the venue's actual API scopes or a proven constrained signer—not merely by hiding a UI control. If a venue cannot enforce it, hosted execution must fail closed for that venue. API keys, wallet signatures, application API credentials, customer signers and venue data licences are distinct items; none substitutes for another. Per-order user confirmation versus a bounded autonomous strategy grant is a separate decision. See [venue account authorization model](venue-account-authorization.md).
 
 ## Verification performed
 

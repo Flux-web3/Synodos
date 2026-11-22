@@ -86,7 +86,7 @@ checksum guard correctly refused to start against the stale copy.
 
 ## 8. Security implications
 
-See [security.md](security.md). No credentials are collected or stored; live execution is absent by construction.
+See [security.md](security.md). The application collects SYNODOS-account credentials and stores password hashes/sessions as described in ADR-012. It does not collect prediction-market venue usernames/passwords or venue trading authorization in the current MVP; live execution is absent by construction.
 
 ## 9. Infrastructure implications
 

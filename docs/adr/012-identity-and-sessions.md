@@ -1,9 +1,11 @@
-# ADR-012 — Identity and session management
+# ADR-012 — SYNODOS application identity and session management
 
 **Status:** Proposed · **Depends on:** DEC-011 · **Traceability:** SYN-8; FR-001–005
 
 ## Context
-Docs recommend Supabase Auth but SYN-8's identity-provider dependency is explicitly unresolved, DEC-011 is open and nothing can be provisioned. The app must run locally with working auth.
+This ADR governs identity for the **SYNODOS application account only**. Users register and sign in to SYNODOS to access their workspace; this must not be confused with authentication to a prediction-market venue. SYNODOS does not request venue website usernames/passwords and does not automate venue website login. Venue-account authorization is a separate future integration contract described in [venue-account-authorization.md](../venue-account-authorization.md).
+
+Docs recommend Supabase Auth but SYN-8's identity-provider dependency is explicitly unresolved, DEC-011 is open and nothing can be provisioned. The app must run locally with working SYNODOS-account auth.
 
 ## Decision
 App-owned identity in the API, behind `IdentityService`:
@@ -15,4 +17,4 @@ App-owned identity in the API, behind `IdentityService`:
 * Mail is a `Mailer` port; only a local console mailer exists. Resend adapter not implemented.
 
 ## Not done (tracked)
-Email verification (A-5), MFA, account lockout beyond rate limit, OAuth. Docs caution against parallel identity systems: if Supabase Auth is chosen, replace this implementation rather than run both.
+Email verification (A-5), MFA, account lockout beyond rate limit, OAuth for SYNODOS application identity. These are not venue-account authorization methods. Venue OAuth/API-key/delegated-wallet connections are separate and are not implemented by this ADR. Docs caution against parallel application identity systems: if Supabase Auth is chosen, replace this implementation rather than run both.

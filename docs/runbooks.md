@@ -75,8 +75,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<api>/auth/session   # 403: dir
 curl -s  https://<web>/api/health                         # proxied liveness through the web app
 ```
 
-Then, in the browser: register, open the Probability workspace, submit a paper trade, and confirm the
-report shows **Snapshot integrity: VERIFIED**. The Playwright suite automates this journey (`pnpm test:e2e`).
+Then, in the browser: create/register and sign in to a **SYNODOS application account** (not a prediction-market venue account), open the Probability workspace, submit a paper trade, and confirm the report shows **Snapshot integrity: VERIFIED**. The Playwright suite automates this journey (`pnpm test:e2e`).
 
 ## 5. Rollback
 
