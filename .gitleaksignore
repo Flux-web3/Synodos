@@ -1,0 +1,10 @@
+# Reviewed gitleaks findings that are NOT secrets. Each entry is an exact fingerprint
+# (commit:file:rule:line), so the exemption cannot cover any other content or any new finding.
+#
+# 22 Nov 2026 — rule generic-api-key matched `idempotencyKey: '<uuid>'` in unit-test fixtures.
+# The value is a hand-written placeholder UUID used as a request idempotency key (a client-generated,
+# non-secret request identifier). The tests now generate the key at runtime; these entries cover the
+# historical commits only.
+827f1f08f6cf1b893357f831015c16e1c39a3764:packages/domain/test/integrity.test.ts:generic-api-key:24
+867799b3672e306df9c7fa119888fd1e3457d8c4:packages/domain/test/integrity.test.ts:generic-api-key:40
+e14f82dbda32fc5d428c46fcf431f3c59b5929d4:packages/domain/test/audit-regressions.test.ts:generic-api-key:82

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   ACCOUNTING_SCALE,
@@ -79,7 +80,7 @@ describe('D7: probability uncertainty interval must be ordered and contain the e
     quantity: '10',
     limitPrice: '0.40',
     timeInForce: 'IOC' as const,
-    idempotencyKey: '7f1e8a7a-0d4e-4f31-9b8e-1f2a3b4c5d6e',
+    idempotencyKey: randomUUID(),
     scalp: null,
     rationale: {
       summary: 's',
