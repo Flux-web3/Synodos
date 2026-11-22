@@ -107,7 +107,7 @@ re-baseline, A-4 PDF export, A-5 email verification gate, A-6 branch protection/
    all financial arithmetic deterministic.
 5. In parallel (non-engineering): DEC-009 jurisdictions and DEC-015 written data rights — the gate for any real market data.
 
-## Backlog mapping (proposed status; Notion not modified)
+## Backlog status (applied in Notion on 22 Nov 2026; log page "16 — Sprint 0 Implementation Log")
 
 | Item | Proposed status |
 | --- | --- |
@@ -117,4 +117,7 @@ re-baseline, A-4 PDF export, A-5 email verification gate, A-6 branch protection/
 | SYN-69 capability profiles | In Progress (cancel-race test not applicable until resting orders exist) |
 | SYN-4, SYN-58 | In Progress (partial) |
 | SYN-1, 2, 7, 67, 71 | Blocked (founder / counsel / venue) |
-| Pulled forward: SYN-8, 9, 10, 25, 27, 28, 29, 51, 52, 56, 57, 54, 55 | In Progress (foundations delivered; full acceptance criteria not re-verified against Notion item pages) |
+| Pulled forward: SYN-8, 9, 10, 25, 27, 28, 29, 51, 52, 56, 57 | In Progress (foundations delivered; full acceptance criteria not re-verified against Notion item pages) |
+| SYN-54, SYN-55 (report UI, exports) | Left unchanged in Backlog: UI and JSON/CSV exist, PDF does not |
+
+No item was marked Done; Done requires owner review and CI evidence.
