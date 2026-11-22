@@ -150,9 +150,23 @@ test('settings: risk policy versioning and venue permissions', async ({ page }) 
   await page.getByLabel(/Max spread/).fill('0.04');
   await page.getByRole('button', { name: 'Save new policy version' }).click();
   await expect(page.getByText('version 2')).toBeVisible();
+  // Preferences have a real effect: the time zone drives every displayed timestamp.
+  await page.getByLabel(/Time zone/).fill('Asia/Tokyo');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByText('Saved').first()).toBeVisible();
+  await page.goto('/markets');
+  await expect(page.getByRole('table', { name: 'Markets' })).toContainText('GMT+9');
+  await page.goto('/settings');
   const venues = page.locator('#venues');
   await expect(venues).toContainText('Polymarket');
   await expect(venues).toContainText('Kalshi');
   await expect(venues).toContainText('RESEARCH MONITORING ONLY');
   await expect(venues).toContainText('REVIEW REQUIRED');
+});
+
+test('the API refuses direct calls that bypass the web proxy', async ({ request }) => {
+  const direct = await request.get('http://127.0.0.1:4100/auth/session');
+  expect(direct.status()).toBe(403);
+  const health = await request.get('http://127.0.0.1:4100/health/ready');
+  expect(await health.json()).toEqual({ status: 'ready' });
 });

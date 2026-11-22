@@ -51,9 +51,28 @@ export function signClass(value: string | null | undefined): string {
   }
 }
 
+let displayTimeZone: string | undefined;
+
+/**
+ * Set by the app shell from the user's saved time-zone preference. Browser-only: on the server a
+ * module variable would be shared between concurrent users' requests.
+ */
+export function setDisplayTimeZone(tz: string | undefined): void {
+  if (typeof window !== 'undefined') displayTimeZone = tz;
+}
+
 export function dateTime(value: string | null | undefined): string {
   if (!value) return '—';
-  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  // Explicit fields: `timeZoneName` cannot be combined with dateStyle/timeStyle (throws RangeError).
+  return new Date(value).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: displayTimeZone,
+    timeZoneName: 'short',
+  });
 }
 
 const DECIMAL_INPUT = /^(0|[1-9]\d*)(\.\d+)?$/;

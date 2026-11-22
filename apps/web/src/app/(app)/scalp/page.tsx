@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { OrderBook } from '@/components/OrderBook';
 import {
   EMPTY_RATIONALE,
@@ -16,7 +16,9 @@ import {
 } from '@/components/TradeShared';
 import { ErrorNotice, SyntheticDataNotice } from '@/components/ui';
 import { api } from '@/lib/api';
-import { fmt, isDecimalInput, newIdempotencyKey } from '@/lib/format';
+import { fmt, isDecimalInput } from '@/lib/format';
+import { useIdempotentBody } from '@/lib/useIdempotentBody';
+import { useApi } from '@/lib/useApi';
 import type { MarketDetail, Preview, TradeResult } from '@/lib/types';
 
 const SCALP_TYPES = [
@@ -37,6 +39,12 @@ function ScalpWorkspace() {
   const [quantity, setQuantity] = useState('100');
   const [limitPrice, setLimitPrice] = useState('');
   const [tif, setTif] = useState<'IOC' | 'FOK'>('IOC');
+  // Seed time-in-force from the user's saved preference until they choose one here.
+  const settings = useApi<{ preferences: { defaultTimeInForce: 'IOC' | 'FOK' } }>('/settings');
+  const [tifTouched, setTifTouched] = useState(false);
+  useEffect(() => {
+    if (!tifTouched && settings.data) setTif(settings.data.preferences.defaultTimeInForce);
+  }, [settings.data, tifTouched]);
   const [target, setTarget] = useState('');
   const [stop, setStop] = useState('');
   const [maxHoldMinutes, setMaxHoldMinutes] = useState('60');
@@ -48,7 +56,7 @@ function ScalpWorkspace() {
   const [previewKey, setPreviewKey] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const idem = useRef<{ key: string; for: string } | null>(null);
+  const bodyFor = useIdempotentBody<Record<string, unknown>>();
 
   const onDetail = useCallback((d: MarketDetail | null) => {
     setDetail(d);
@@ -123,30 +131,26 @@ function ScalpWorkspace() {
   async function submit() {
     setError(null);
     setBusy(true);
-    const payloadKey = `${inputKey}|${tradeType}|${finalP}|${signal}|${JSON.stringify(rationale)}`;
-    if (!idem.current || idem.current.for !== payloadKey)
-      idem.current = { key: newIdempotencyKey(), for: payloadKey };
+    const inputs = `${inputKey}|${tradeType}|${finalP}|${signal}|${JSON.stringify(rationale)}`;
+    const body = bodyFor(inputs, (idempotencyKey) => ({
+      engine: 'SCALP',
+      tradeType,
+      marketId,
+      outcomeId,
+      quantity: quantity.trim(),
+      limitPrice: limitPrice.trim(),
+      timeInForce: tif,
+      idempotencyKey,
+      probability: null,
+      scalp: {
+        ...scalpBody(),
+        finalOutcomeProbability: finalP.trim() || null,
+        signalDescription: signal.trim(),
+      },
+      rationale: toRationaleInput(rationale),
+    }));
     try {
-      const r = await api<TradeResult>('/paper/entries', {
-        method: 'POST',
-        body: {
-          engine: 'SCALP',
-          tradeType,
-          marketId,
-          outcomeId,
-          quantity: quantity.trim(),
-          limitPrice: limitPrice.trim(),
-          timeInForce: tif,
-          idempotencyKey: idem.current.key,
-          probability: null,
-          scalp: {
-            ...scalpBody(),
-            finalOutcomeProbability: finalP.trim() || null,
-            signalDescription: signal.trim(),
-          },
-          rationale: toRationaleInput(rationale),
-        },
-      });
+      const r = await api<TradeResult>('/paper/entries', { method: 'POST', body });
       router.push(`/reports/${r.reportId}`);
     } catch (e) {
       setError(e);
@@ -301,7 +305,14 @@ function ScalpWorkspace() {
           </div>
           <div className="field">
             <label htmlFor="tif">Time in force</label>
-            <select id="tif" value={tif} onChange={(e) => setTif(e.target.value as 'IOC' | 'FOK')}>
+            <select
+              id="tif"
+              value={tif}
+              onChange={(e) => {
+                setTifTouched(true);
+                setTif(e.target.value as 'IOC' | 'FOK');
+              }}
+            >
               <option value="IOC">IOC</option>
               <option value="FOK">FOK</option>
             </select>

@@ -16,7 +16,6 @@
     "test:integration": "pnpm --filter @synodos/api test",
     "test:e2e": "pnpm --filter @synodos/web test:e2e",
     "db:migrate": "pnpm --filter @synodos/api db:migrate",
-    "db:seed": "pnpm --filter @synodos/api db:seed",
     "dev:api": "pnpm --filter @synodos/api dev",
     "dev:web": "pnpm --filter @synodos/web dev"
   },

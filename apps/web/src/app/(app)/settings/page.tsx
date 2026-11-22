@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorNotice, Loading, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -52,6 +53,7 @@ function Saved({ show }: { show: boolean }) {
 }
 
 export default function SettingsPage() {
+  const router = useRouter();
   const settings = useApi<Settings>('/settings');
   const venues = useApi<{ items: Venue[] }>('/venues');
   const [prefs, setPrefs] = useState<Settings['preferences'] | null>(null);
@@ -132,7 +134,10 @@ export default function SettingsPage() {
         className="card"
         onSubmit={(e) => {
           e.preventDefault();
-          void save('prefs', () => api('/settings/preferences', { method: 'PUT', body: prefs }));
+          void save('prefs', async () => {
+            await api('/settings/preferences', { method: 'PUT', body: prefs });
+            router.refresh(); // re-render the shell so the new time zone applies everywhere
+          });
         }}
         aria-labelledby="prefs-h"
       >
@@ -171,19 +176,12 @@ export default function SettingsPage() {
               <option>FOK</option>
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="em">
-              <input
-                id="em"
-                type="checkbox"
-                checked={prefs.emailNotifications}
-                onChange={(e) => setPrefs({ ...prefs, emailNotifications: e.target.checked })}
-                className="checkbox"
-              />{' '}
-              Email notifications
-            </label>
-          </div>
         </div>
+        <p className="small muted">
+          Time zone applies to every date shown in SYNODOS. Default time in force pre-selects the
+          order type in both workspaces. Email notifications are not offered yet: no notification
+          emails are sent in this release.
+        </p>
         <div className="row">
           <button className="btn" type="submit">
             Save preferences

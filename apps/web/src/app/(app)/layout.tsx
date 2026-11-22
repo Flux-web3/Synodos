@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/AppShell';
-import { serverApiOrigin } from '@/lib/serverEnv';
+import { serverApiHeaders, serverApiOrigin } from '@/lib/serverEnv';
 
 /**
  * Server-side session check for every protected page. The API remains the authority: it re-checks
@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   let user: { email: string; displayName: string | null } | null = null;
   try {
     const res = await fetch(`${serverApiOrigin()}/auth/session`, {
-      headers: { cookie: cookieHeader },
+      headers: { cookie: cookieHeader, ...serverApiHeaders() },
       cache: 'no-store',
     });
     if (res.ok) user = ((await res.json()) as { user: typeof user }).user;
@@ -27,5 +27,21 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     user = null;
   }
   if (!user) redirect('/login');
-  return <AppShell user={user}>{children}</AppShell>;
+  // The user's time-zone preference drives every displayed timestamp.
+  let timeZone = 'UTC';
+  try {
+    const res = await fetch(`${serverApiOrigin()}/settings`, {
+      headers: { cookie: cookieHeader, ...serverApiHeaders() },
+      cache: 'no-store',
+    });
+    if (res.ok)
+      timeZone = ((await res.json()) as { preferences: { timezone: string } }).preferences.timezone;
+  } catch {
+    timeZone = 'UTC';
+  }
+  return (
+    <AppShell user={user} timeZone={timeZone}>
+      {children}
+    </AppShell>
+  );
 }

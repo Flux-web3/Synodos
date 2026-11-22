@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   EMPTY_RATIONALE,
   MarketOutcomeSelect,
@@ -14,7 +14,9 @@ import {
 } from '@/components/TradeShared';
 import { ErrorNotice, SyntheticDataNotice } from '@/components/ui';
 import { api } from '@/lib/api';
-import { isDecimalInput, newIdempotencyKey } from '@/lib/format';
+import { isDecimalInput } from '@/lib/format';
+import { useIdempotentBody } from '@/lib/useIdempotentBody';
+import { useApi } from '@/lib/useApi';
 import type { MarketDetail, Preview, TradeResult } from '@/lib/types';
 
 function ProbabilityWorkspace() {
@@ -29,12 +31,18 @@ function ProbabilityWorkspace() {
   const [quantity, setQuantity] = useState('100');
   const [limitPrice, setLimitPrice] = useState('');
   const [tif, setTif] = useState<'IOC' | 'FOK'>('IOC');
+  // Seed time-in-force from the user's saved preference until they choose one here.
+  const settings = useApi<{ preferences: { defaultTimeInForce: 'IOC' | 'FOK' } }>('/settings');
+  const [tifTouched, setTifTouched] = useState(false);
+  useEffect(() => {
+    if (!tifTouched && settings.data) setTif(settings.data.preferences.defaultTimeInForce);
+  }, [settings.data, tifTouched]);
   const [rationale, setRationale] = useState<Rationale>(EMPTY_RATIONALE);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewKey, setPreviewKey] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const idem = useRef<{ key: string; for: string } | null>(null);
+  const bodyFor = useIdempotentBody<Record<string, unknown>>();
 
   const onDetail = useCallback((d: MarketDetail | null) => {
     setDetail(d);
@@ -109,31 +117,26 @@ function ProbabilityWorkspace() {
   async function submit() {
     setError(null);
     setBusy(true);
-    const payloadKey = `${inputKey}|${JSON.stringify(rationale)}`;
-    if (!idem.current || idem.current.for !== payloadKey)
-      idem.current = { key: newIdempotencyKey(), for: payloadKey };
+    const body = bodyFor(`${inputKey}|${JSON.stringify(rationale)}`, (idempotencyKey) => ({
+      engine: 'PROBABILITY',
+      tradeType: 'PROBABILITY_VALUE',
+      marketId,
+      outcomeId,
+      quantity: quantity.trim(),
+      limitPrice: limitPrice.trim(),
+      timeInForce: tif,
+      idempotencyKey,
+      probability: {
+        value: probability.trim(),
+        source: 'USER_ESTIMATE',
+        uncertaintyLow: low.trim() || null,
+        uncertaintyHigh: high.trim() || null,
+      },
+      scalp: null,
+      rationale: toRationaleInput(rationale),
+    }));
     try {
-      const r = await api<TradeResult>('/paper/entries', {
-        method: 'POST',
-        body: {
-          engine: 'PROBABILITY',
-          tradeType: 'PROBABILITY_VALUE',
-          marketId,
-          outcomeId,
-          quantity: quantity.trim(),
-          limitPrice: limitPrice.trim(),
-          timeInForce: tif,
-          idempotencyKey: idem.current.key,
-          probability: {
-            value: probability.trim(),
-            source: 'USER_ESTIMATE',
-            uncertaintyLow: low.trim() || null,
-            uncertaintyHigh: high.trim() || null,
-          },
-          scalp: null,
-          rationale: toRationaleInput(rationale),
-        },
-      });
+      const r = await api<TradeResult>('/paper/entries', { method: 'POST', body });
       router.push(`/reports/${r.reportId}`);
     } catch (e) {
       setError(e);
@@ -231,7 +234,14 @@ function ProbabilityWorkspace() {
           </div>
           <div className="field">
             <label htmlFor="tif">Time in force</label>
-            <select id="tif" value={tif} onChange={(e) => setTif(e.target.value as 'IOC' | 'FOK')}>
+            <select
+              id="tif"
+              value={tif}
+              onChange={(e) => {
+                setTifTouched(true);
+                setTif(e.target.value as 'IOC' | 'FOK');
+              }}
+            >
               <option value="IOC">IOC — fill what is available, cancel the rest</option>
               <option value="FOK">FOK — fill completely or not at all</option>
             </select>

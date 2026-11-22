@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { api } from '@/lib/api';
+import { setDisplayTimeZone } from '@/lib/format';
 import { PaperBadge } from './ui';
 
 const NAV: { section: string; items: { href: string; label: string }[] }[] = [
@@ -29,11 +30,14 @@ const NAV: { section: string; items: { href: string; label: string }[] }[] = [
 
 export function AppShell({
   user,
+  timeZone,
   children,
 }: {
   user: { email: string; displayName: string | null };
+  timeZone: string;
   children: ReactNode;
 }) {
+  setDisplayTimeZone(timeZone);
   const pathname = usePathname();
   async function logout() {
     try {

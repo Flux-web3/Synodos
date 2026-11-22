@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { serverApiOrigin } from '@/lib/serverEnv';
+import { serverApiHeaders, serverApiOrigin } from '@/lib/serverEnv';
 
 /**
  * Runtime same-origin proxy to the SYNODOS API.
@@ -50,6 +50,7 @@ async function forward(
   }
   const forwardedFor = req.headers.get('x-forwarded-for');
   if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);
+  for (const [k, v] of Object.entries(serverApiHeaders())) headers.set(k, v);
 
   let upstream: Response;
   try {
