@@ -1,0 +1,322 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tokenHash } from '../src/auth/crypto';
+import {
+  adminPool,
+  Client,
+  count,
+  makeApp,
+  PASSWORD,
+  registeredClient,
+  type TestContext,
+} from './helpers';
+
+let t: TestContext;
+beforeAll(async () => {
+  t = await makeApp();
+});
+afterAll(() => t.close());
+
+describe('registration, login and sessions', () => {
+  it('registers, provisions a paper portfolio and default risk policy, and sets an HttpOnly session cookie', async () => {
+    const c = new Client(t.app);
+    const res = await c.post('/auth/register', {
+      email: 'New.User@Example.com',
+      password: PASSWORD,
+      displayName: 'New',
+    });
+    expect(res.statusCode).toBe(201);
+    const cookie = String(res.headers['set-cookie']);
+    expect(cookie).toMatch(/synodos_session=/);
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Lax/);
+    const userId = res.json().user.id;
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM portfolios WHERE user_id = $1 AND mode = 'PAPER'`,
+        [userId],
+      ),
+    ).toBe(1);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM risk_policies WHERE user_id = $1 AND version = 1`,
+        [userId],
+      ),
+    ).toBe(1);
+    expect((await c.get('/auth/session')).json().user.email).toBe('New.User@Example.com');
+    // Only the SHA-256 of the token is stored: the hash matches, and no row holds the raw token.
+    const token = decodeURIComponent(cookie.split(';')[0]!.split('=')[1]!);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM sessions WHERE user_id = $1 AND token_hash = $2`,
+        [userId, tokenHash(token)],
+      ),
+    ).toBe(1);
+    expect(
+      await count(t.db, `SELECT COUNT(*) AS n FROM sessions WHERE token_hash = $1`, [
+        Buffer.from(token, 'utf8'),
+      ]),
+    ).toBe(0);
+  });
+
+  it('rejects weak passwords, password containing the email name, and duplicate emails', async () => {
+    const c = new Client(t.app);
+    expect(
+      (await c.post('/auth/register', { email: 'a@example.com', password: 'short' })).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await c.post('/auth/register', {
+          email: 'jonathan@example.com',
+          password: 'jonathan-is-my-password',
+        })
+      ).statusCode,
+    ).toBe(400);
+    const { email } = await registeredClient(t.app);
+    const dup = await c.post('/auth/register', { email: email.toUpperCase(), password: PASSWORD });
+    expect(dup.statusCode).toBe(409);
+  });
+
+  it('login failures return one generic error for unknown email and wrong password', async () => {
+    const { email } = await registeredClient(t.app);
+    const c = new Client(t.app);
+    const a = await c.post('/auth/login', { email, password: 'wrong password 123' });
+    const b = await c.post('/auth/login', { email: 'nobody@example.com', password: PASSWORD });
+    expect(a.statusCode).toBe(401);
+    expect(b.statusCode).toBe(401);
+    expect(a.json().error.message).toBe(b.json().error.message);
+    expect((await c.post('/auth/login', { email, password: PASSWORD })).statusCode).toBe(200);
+  });
+
+  it('logout revokes the session server-side', async () => {
+    const { client } = await registeredClient(t.app);
+    const cookie = client.cookie!;
+    expect((await client.post('/auth/logout')).statusCode).toBe(204);
+    const replay = new Client(t.app);
+    replay.cookie = cookie;
+    expect((await replay.get('/portfolio')).statusCode).toBe(401);
+  });
+
+  it('expired sessions are rejected', async () => {
+    const { client, userId } = await registeredClient(t.app);
+    // Fixture beyond runtime privileges (0008: absolute expiry is not runtime-updatable), so use the owner.
+    const admin = adminPool();
+    try {
+      await admin.query(
+        `UPDATE sessions SET idle_expires_at = now() - interval '1 second', absolute_expires_at = now() WHERE user_id = $1`,
+        [userId],
+      );
+    } finally {
+      await admin.end();
+    }
+    expect((await client.get('/portfolio')).statusCode).toBe(401);
+  });
+});
+
+describe('route protection and CSRF', () => {
+  it.each(['/portfolio', '/reports', '/markets', '/settings', '/venues', '/decisions'])(
+    '%s requires authentication',
+    async (url) => {
+      const res = await new Client(t.app).get(url);
+      expect(res.statusCode).toBe(401);
+      expect(res.json().error.code).toBe('UNAUTHENTICATED');
+    },
+  );
+
+  it('rejects state-changing requests without the CSRF header or from another origin', async () => {
+    const { client } = await registeredClient(t.app);
+    const noHeader = await t.app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: client.cookie! },
+    });
+    expect(noHeader.statusCode).toBe(403);
+    expect(noHeader.json().error.code).toBe('CSRF_REJECTED');
+    const evil = await client.post('/auth/logout', {}, { origin: 'https://evil.example' });
+    expect(evil.statusCode).toBe(403);
+    expect((await client.get('/portfolio')).statusCode).toBe(200); // session survived both attempts
+  });
+
+  it('sets security headers and a request id', async () => {
+    const res = await new Client(t.app).get('/health');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBeDefined();
+    expect(res.headers['x-request-id']).toBeDefined();
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.json()).toEqual({ status: 'ok', mode: 'PAPER', liveTrading: false });
+  });
+});
+
+describe('password reset and change', () => {
+  it('does not reveal whether an account exists', async () => {
+    const res = await new Client(t.app).post('/auth/password-reset/request', {
+      email: 'nobody@example.com',
+    });
+    expect(res.statusCode).toBe(202);
+    expect(t.mailer.sent.find((m) => m.to === 'nobody@example.com')).toBeUndefined();
+  });
+
+  it('resets via a single-use token sent in the URL fragment and revokes existing sessions', async () => {
+    const { client, email } = await registeredClient(t.app);
+    expect(
+      (await new Client(t.app).post('/auth/password-reset/request', { email })).statusCode,
+    ).toBe(202);
+    const mail = t.mailer.sent.filter((m) => m.to === email && m.kind === 'PASSWORD_RESET').at(-1)!;
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(mail.text)![1]!;
+    const newPassword = 'another long passphrase 42';
+    expect(
+      (await new Client(t.app).post('/auth/password-reset/confirm', { token, newPassword }))
+        .statusCode,
+    ).toBe(204);
+    expect((await client.get('/portfolio')).statusCode).toBe(401); // old session revoked
+    expect(
+      (
+        await new Client(t.app).post('/auth/password-reset/confirm', {
+          token,
+          newPassword: 'yet another passphrase 9',
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await new Client(t.app).post('/auth/login', { email, password: PASSWORD })).statusCode,
+    ).toBe(401);
+    expect(
+      (await new Client(t.app).post('/auth/login', { email, password: newPassword })).statusCode,
+    ).toBe(200);
+    expect(t.mailer.sent.some((m) => m.to === email && m.kind === 'PASSWORD_CHANGED')).toBe(true);
+  });
+
+  it('expired reset tokens are rejected', async () => {
+    const { email, userId } = await registeredClient(t.app);
+    await new Client(t.app).post('/auth/password-reset/request', { email });
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(
+      t.mailer.sent.filter((m) => m.to === email).at(-1)!.text,
+    )![1]!;
+    // Fixture beyond runtime privileges (0008: the runtime may only set used_at), so use the owner.
+    const admin = adminPool();
+    try {
+      await admin.query(
+        `UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1`,
+        [userId],
+      );
+    } finally {
+      await admin.end();
+    }
+    expect(
+      (
+        await new Client(t.app).post('/auth/password-reset/confirm', {
+          token,
+          newPassword: 'some new passphrase 1',
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('an invalid token is refused before hashing, and a failed notification does not fail a committed reset', async () => {
+    const bad = await new Client(t.app).post('/auth/password-reset/confirm', {
+      token: 'x'.repeat(43),
+      newPassword: 'a perfectly long passphrase',
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const { email } = await registeredClient(t.app);
+    await new Client(t.app).post('/auth/password-reset/request', { email });
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(
+      t.mailer.sent.filter((m) => m.to === email).at(-1)!.text,
+    )![1]!;
+    const original = t.mailer.send.bind(t.mailer);
+    t.mailer.send = async (m) => {
+      if (m.kind === 'PASSWORD_CHANGED') throw new Error('mail provider down');
+      return original(m);
+    };
+    try {
+      const res = await new Client(t.app).post('/auth/password-reset/confirm', {
+        token,
+        newPassword: 'reset despite mail outage 7',
+      });
+      expect(res.statusCode).toBe(204);
+    } finally {
+      t.mailer.send = original;
+    }
+    expect(
+      (
+        await new Client(t.app).post('/auth/login', {
+          email,
+          password: 'reset despite mail outage 7',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM audit_events WHERE action = 'auth.notification_failed'`,
+      ),
+    ).toBeGreaterThan(0);
+  });
+
+  it('changing the password keeps the current session and revokes the others', async () => {
+    const { client, email } = await registeredClient(t.app);
+    const other = new Client(t.app);
+    await other.post('/auth/login', { email, password: PASSWORD });
+    expect(
+      (
+        await client.post('/auth/password/change', {
+          currentPassword: 'wrong',
+          newPassword: 'a brand new passphrase',
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await client.post('/auth/password/change', {
+          currentPassword: PASSWORD,
+          newPassword: 'a brand new passphrase',
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect((await client.get('/portfolio')).statusCode).toBe(200);
+    expect((await other.get('/portfolio')).statusCode).toBe(401);
+  });
+});
+
+describe('rate limiting', () => {
+  it('limits authentication attempts', async () => {
+    const limited = await makeApp({ env: { AUTH_RATE_LIMIT_PER_MINUTE: '3' } });
+    try {
+      const c = new Client(limited.app);
+      const codes = [];
+      for (let i = 0; i < 5; i += 1)
+        codes.push(
+          (await c.post('/auth/login', { email: 'x@example.com', password: 'whatever long pw' }))
+            .statusCode,
+        );
+      expect(codes.slice(0, 3)).toEqual([401, 401, 401]);
+      expect(codes.slice(3)).toEqual([429, 429]);
+    } finally {
+      await limited.close();
+    }
+  });
+});
+
+describe('proxy trust', () => {
+  it('ignores client-supplied X-Forwarded-For by default (rate limit cannot be dodged)', async () => {
+    const limited = await makeApp({ env: { AUTH_RATE_LIMIT_PER_MINUTE: '2' } });
+    try {
+      const codes = [];
+      for (let i = 0; i < 4; i += 1) {
+        const res = await limited.app.inject({
+          method: 'POST',
+          url: '/auth/login',
+          payload: { email: 'x@example.com', password: 'whatever long pw' },
+          headers: { 'x-synodos-csrf': '1', 'x-forwarded-for': `203.0.113.${i}` },
+        });
+        codes.push(res.statusCode);
+      }
+      expect(codes).toEqual([401, 401, 429, 429]);
+    } finally {
+      await limited.close();
+    }
+  });
+});

@@ -1,0 +1,81 @@
+'use client';
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: unknown; requestId?: string };
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: ApiErrorBody | null,
+  ) {
+    super(body?.error.message ?? `Request failed (${status})`);
+  }
+  get code(): string {
+    return this.body?.error.code ?? 'UNKNOWN';
+  }
+  get details(): unknown {
+    return this.body?.error.details;
+  }
+}
+
+/** Same-origin API call through the Next.js proxy. Mutations carry the CSRF header. */
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const method = init.method ?? 'GET';
+  const res = await fetch(`/api${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: {
+      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(method !== 'GET' ? { 'x-synodos-csrf': '1' } : {}),
+    },
+    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    cache: 'no-store',
+  });
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+  }
+  if (!res.ok) {
+    let body: ApiErrorBody | null = null;
+    try {
+      body = (await res.json()) as ApiErrorBody;
+    } catch {
+      body = null;
+    }
+    throw new ApiError(res.status, body);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+/** Messages for risk reason codes, so rejections are explained instead of shown as raw codes. */
+export const REASON_TEXT: Record<string, string> = {
+  MODE_PAPER_ONLY: 'Only paper trading exists in this release.',
+  MARKET_TRADABLE: 'The market is not open for trading.',
+  INSTRUMENT_SUPPORTED: 'This instrument type is not supported yet.',
+  MARKET_NOT_PAST_CLOSE: 'The market has passed its close time.',
+  QUOTE_FRESH: 'The order book snapshot is too old.',
+  DATA_RIGHTS: 'Data-use permission for this venue is not granted.',
+  ORDER_CAPABILITY: 'The order does not conform to the venue’s order rules (tick, size, type).',
+  FEE_SCHEDULE_KNOWN: 'Fees are unknown; unknown fees are never assumed to be zero.',
+  DEPTH_SUFFICIENT: 'Not enough executable depth within your limit price.',
+  SPREAD_WITHIN_LIMIT: 'The spread is wider than your risk policy allows.',
+  POSITION_NOTIONAL_LIMIT: 'The cost exceeds your maximum position size.',
+  MAX_LOSS_LIMIT: 'The maximum loss exceeds your per-trade limit.',
+  NET_EDGE_ABOVE_FLOOR: 'Net expected value per contract is below your minimum edge.',
+  CAPITAL_AVAILABLE: 'Not enough paper cash.',
+  MARKET_EXPOSURE_LIMIT: 'Exposure to this market would exceed your limit.',
+  DAILY_LOSS_LIMIT: 'Your daily loss limit has been reached.',
+  EXIT_PLAN_DEFINED: 'An exit plan is required before entry.',
+  SCALP_ENTRIES_ENABLED: 'Scalp entries are off by default. Enable them in Settings → Risk policy.',
+  MAX_HOLD_WITHIN_LIMIT: 'Maximum hold time exceeds your scalp limit.',
+  PRE_RESOLUTION_BUFFER: 'The planned hold runs too close to market close.',
+  POSITION_SUFFICIENT: 'Exit size exceeds the open position.',
+  EVALUATION: 'The trade could not be evaluated.',
+  CAPITAL_AVAILABLE_AFTER_RESERVATIONS: 'Other pending orders have reserved your available cash.',
+  MARKET_EXPOSURE_AFTER_RESERVATIONS:
+    'Other pending orders have reserved your exposure budget for this market.',
+};

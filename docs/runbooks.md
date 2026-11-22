@@ -1,0 +1,172 @@
+# Operational runbooks
+
+Commands marked **[verified]** were run successfully in the build environment on 22 Nov 2026, against
+local PostgreSQL 16 or the built artifact. Commands marked **[provider]** depend on an environment that does
+not exist yet (DEC-011) and have **not** been run. Never paste real credentials into a shell history you do
+not control; prefer the platform's secret env.
+
+Conventions: `$OWNER_URL` is the owner/migration connection string; `$APP_URL` is the `synodos_app` runtime
+connection string.
+
+## 1. Local setup [verified]
+
+```bash
+pnpm install --frozen-lockfile
+# PostgreSQL 16, either:
+docker compose up -d postgres     # first boot runs scripts/init-local-db.sql (test DBs + synodos_app role)
+# …or a native cluster with role synodos/synodos_local_dev, databases synodos_dev, synodos_test, synodos_e2e, then:
+psql "postgres://synodos:synodos_local_dev@localhost:5432/postgres" -v app_password=synodos_app_local \
+  -f scripts/db/create-app-role.sql
+cp .env.example .env              # local placeholders only
+pnpm db:migrate                   # owner URL from DATABASE_MIGRATION_URL; idempotent
+pnpm dev:api                      # http://127.0.0.1:4000
+API_ORIGIN=http://127.0.0.1:4000 pnpm dev:web   # http://localhost:3000
+```
+
+`docker compose` itself was not exercised in the build environment (no Docker daemon). Its init SQL was
+validated statement by statement against PostgreSQL 16.
+
+## 2. Migrations
+
+- Add a new numbered file in `apps/api/migrations`. **Never edit an applied file**: the checksum guard aborts.
+- Local: `pnpm db:migrate` (tsx) **[verified]**. Deployed: `pnpm --filter @synodos/api db:migrate:deploy`
+  (built `dist/db/migrateCli.js`, no dev dependencies) **[verified]**.
+- Each run re-applies `apply_app_grants()`, so new tables always get least-privilege grants.
+- Exit code 1 on any failure: unreachable database, SQL error or checksum mismatch. Treat it as a failed
+  deploy. **[verified]**
+- Check state (as the runtime role, which may read `schema_migrations`): **[verified]**
+  ```bash
+  psql "$APP_URL" -Atc "select name, applied_at from schema_migrations order by name"
+  ```
+
+## 3. Deployment (staging) [provider]
+
+Prerequisites: B-1 and B-2 in [staging-readiness.md](staging-readiness.md) §7 are approved.
+
+1. Once: `psql "$ADMIN_URL" -v app_password="$SYNODOS_APP_DB_PASSWORD" -f scripts/db/create-app-role.sql`
+2. Render API service:
+   - build `pnpm install --frozen-lockfile && pnpm build`
+   - **pre-deploy** `pnpm --filter @synodos/api db:migrate:deploy`
+   - start `pnpm --filter @synodos/api start`
+   - health check `/health/ready`
+3. Vercel web: root `apps/web`; set `API_ORIGIN` and `INTERNAL_PROXY_SECRET`.
+
+Rehearsal of the fail-loud behaviour against the built artifact **[verified]**:
+
+```bash
+pnpm --filter @synodos/api build
+cd apps/api
+export APP_ENV=staging DATABASE_SSL=require WEB_ORIGIN=https://staging.example PUBLIC_WEB_URL=https://staging.example \
+       INTERNAL_PROXY_SECRET=$(openssl rand -hex 24) TRUST_PROXY_HOPS=1 PORT=4300
+DATABASE_URL=$APP_URL node dist/server.js                          # unmigrated → FATAL, exit 1
+DATABASE_URL=$APP_URL DATABASE_MIGRATION_URL=$OWNER_URL node dist/db/migrateCli.js   # applies, exit 0
+DATABASE_URL=$OWNER_URL node dist/server.js                        # owner as runtime → FATAL, exit 1
+DATABASE_URL=$APP_URL node dist/server.js                          # ready
+```
+
+## 4. Smoke test after deploy
+
+The first two commands were verified against the staging-mode drill server. The proxied call through
+the web app is exercised by every E2E journey, not by this exact command.
+
+```bash
+curl -s  https://<api>/health/ready                       # {"status":"ready"}
+curl -s -o /dev/null -w '%{http_code}\n' https://<api>/auth/session   # 403: direct access refused
+curl -s  https://<web>/api/health                         # proxied liveness through the web app
+```
+
+Then, in the browser: create/register and sign in to a **SYNODOS application account** (not a prediction-market venue account), open the Probability workspace, submit a paper trade, and confirm the report shows **Snapshot integrity: VERIFIED**. The Playwright suite automates this journey (`pnpm test:e2e`).
+
+## 5. Rollback
+
+- **Application:** redeploy the previous build (Render "rollback" / Vercel "promote previous") **[provider]**.
+  A build is only valid against the migrations it ships. If a rollback target lacks a migration that the
+  database already has, startup reports `unknown=<name>` and refuses to start. That is intended.
+- **Schema:** migrations are forward-only. Roll back by shipping a new corrective migration, never by
+  editing or deleting an applied one. Data-destructive corrections need owner approval and a backup taken
+  first (§6).
+- **Append-only data** (ledger, fills, report versions/events, audit) is never rolled back. Corrections are
+  new rows or events.
+
+## 6. Backup and restore
+
+Provider PITR (Supabase/Render) is the primary backup **[provider]; not verified**. Logical backup and
+restore drill **[verified]**, with row counts and trigger counts identical after restore:
+
+```bash
+pg_dump "$OWNER_URL" -Fc --no-owner --no-privileges -f synodos-$(date +%F).dump
+createdb -h <host> -U <owner> synodos_restore_drill
+pg_restore -d "<owner-url>/synodos_restore_drill" --no-owner --no-privileges --exit-on-error synodos-YYYY-MM-DD.dump
+psql "<owner-url>/synodos_restore_drill" -c "select apply_app_grants()"   # grants are not in the dump
+# verify: counts match source; the runtime role can read but cannot DELETE from fills
+```
+
+Restore drills target a **new** database. Never restore over a live one without approval. Dumps contain
+personal data (emails, password hashes), so store them encrypted and delete them after the drill.
+
+## 7. Monitoring (minimum for staging)
+
+Structured JSON logs (pino) carry request ids and redact secrets. Wire these alerts on the provider:
+
+| Signal | Source | Action |
+| --- | --- | --- |
+| `/health/ready` ≠ 200 | Render health check | See §10. A deploy with failed migrations never becomes healthy |
+| `[startup] FATAL` | logs | Configuration, migration or privilege problem; see §10 |
+| `reconciled stale orders` (warn) with `leftForManualReview` | logs | §9 |
+| `stale-order reconciliation failed` (error) | logs | Database connectivity; check pool and statement timeout |
+| `REPORT_INTEGRITY_FAILURE` / integrity `MISMATCH` | logs and API | **Incident** (§8): stored TDR data changed |
+| 5xx rate, p95 latency | provider metrics | Investigate before the next deploy |
+
+## 8. Incident handling
+
+1. **Classify**: integrity (TDR mismatch, ledger inconsistency), security (suspected credential leak,
+   unexpected privileged access), or availability.
+2. **Contain**: for integrity or security, stop writes. Scale the API to 0 or rotate `INTERNAL_PROXY_SECRET`
+   so the web proxy is cut off. Do not delete data; take a backup (§6) for forensics.
+3. **Investigate**: `audit_events`, `order_events` and `trade_report_events` are append-only. Correlate
+   by request id.
+4. **Recover**: corrective migration or new correction events, never in-place edits.
+5. **Record**: add an entry to `docs/implementation-log.md` and the Notion log, with timeline, root cause
+   and regression test.
+
+## 9. Worker operations (stale-order reconciler)
+
+The reconciler runs inside the API process: once at startup, then every `RECONCILE_INTERVAL_MS`
+(0 disables it). It is idempotent and safe to run from several instances: row locks with SKIP LOCKED.
+
+- `AUTHORIZED` older than `ORDER_AUTHORIZED_TTL_MS` → `EXPIRED`, reservation released, report reverted.
+- `UNKNOWN` with no fills older than `ORDER_UNKNOWN_TTL_MS` → `FAILED`, reservation released.
+- `UNKNOWN` **with** fills → left for manual review, and logged. Inspect with **[verified query]**:
+
+```sql
+SELECT o.id, o.report_id, o.status, o.updated_at, count(f.id) AS fills
+  FROM orders o JOIN fills f ON f.order_id = o.id
+ WHERE o.status = 'UNKNOWN' GROUP BY o.id ORDER BY o.updated_at;
+```
+
+Resolution of manual-review orders is an engineering task with owner sign-off. No tool for it exists yet
+(next milestone).
+
+## 10. Secret rotation
+
+| Secret | Procedure | Impact |
+| --- | --- | --- |
+| `INTERNAL_PROXY_SECRET` | Generate with `openssl rand -hex 32`, set it on API and web, redeploy both | Requests fail with 403 between the two deploys (single-secret design; dual-key rotation is a follow-up) |
+| `synodos_app` DB password | `ALTER ROLE synodos_app PASSWORD '<new>'` as owner, update `DATABASE_URL`, restart | Existing pooled connections stay valid until recycled |
+| Owner / migration credential | Rotate at the provider, update `DATABASE_MIGRATION_URL` | Used only during deploys |
+| All user sessions (suspected compromise) | Run as the runtime role or owner: `UPDATE sessions SET revoked_at = now(), revoked_reason = 'ROTATION' WHERE revoked_at IS NULL;` **[verified]** | Every user is signed out |
+
+## 11. Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `FATAL: database migrations are not in sync … pending=` | Release step skipped or failed | Run `db:migrate:deploy`; check its exit code |
+| `… modified=` | An applied migration file was edited | Restore the original file; ship changes as a new migration |
+| `… unknown=` | The build is older than the database (rollback) | Deploy a build containing that migration |
+| `FATAL: runtime database role is over-privileged` | `DATABASE_URL` uses the owner | Use the `synodos_app` role (§1 / §3) |
+| `Invalid configuration: <VAR>` | Missing or invalid variable | See [environment.md](environment.md); messages never include values |
+| `permission denied for table …` at runtime | New table without grants | Re-run migrations; each run re-applies `apply_app_grants()` |
+| `self-signed certificate` / `unable to verify` | `verify-full` without the provider CA | Set `DATABASE_SSL_CA_FILE` to the provider's CA PEM |
+| Every API call returns 403 | Proxy secret mismatch between web and API | Set the identical value on both |
+| Integration tests: `Role synodos_app is missing` | Fresh cluster | `psql … -v app_password=synodos_app_local -f scripts/db/create-app-role.sql` |
+| Integration tests: `Test roles are missing` | Fresh local cluster (CI creates them automatically) | As a superuser, once: `psql -v owner=synodos -f scripts/db/create-test-roles.sql` (test clusters only) |

@@ -1,0 +1,50 @@
+# Environment variables
+
+All variables are validated at startup (`apps/api/src/config.ts`); invalid configuration aborts the process
+and reports variable **names** only, never values. `.env.example` contains local placeholders only. Deployed
+values belong in the platform secret manager (Render / Vercel environment settings) and must never be committed.
+
+## API (`apps/api`)
+
+| Variable | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `APP_ENV` | yes | — | `local`, `test`, `staging`, `production` |
+| `HOST` / `PORT` | no | `127.0.0.1` / `4000` | Use `0.0.0.0` on Render |
+| `LOG_LEVEL` | no | `info` | `silent` disables logging (tests) |
+| `DATABASE_URL` | yes | — | **Secret.** Runtime connection as the least-privilege role `synodos_app` (never the owner; startup aborts when deployed). Supabase from Render: Supavisor **session** pooler, port 5432 |
+| `DATABASE_MIGRATION_URL` | deployed: release step only | falls back to `DATABASE_URL` locally | **Secret.** Owner credential used only by `db:migrate` / `db:migrate:deploy`. Must differ from `DATABASE_URL` when deployed |
+| `DATABASE_SSL` | no | `disable` | `disable` rejected in staging/production; `require` (encrypts, does not authenticate the server) allowed in staging only; **production requires `verify-full`** |
+| `DATABASE_SSL_CA_FILE` | no | — | PEM path of the provider CA for `verify-full`. Only valid with `verify-full`; a missing/unreadable file aborts startup |
+| `DATABASE_POOL_MAX` | no | `10` | Size against the pooler's connection limit |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | no | `10000` | |
+| `WEB_ORIGIN` | yes | — | Exact browser origin of the web app (CSRF origin check); must be https when deployed |
+| `PUBLIC_WEB_URL` | yes | — | Base for links in emails |
+| `SESSION_IDLE_HOURS` | no | `12` | Sliding idle expiry |
+| `SESSION_ABSOLUTE_DAYS` | no | `7` | Absolute expiry |
+| `COOKIE_SECURE` | no | true when deployed | Cannot be false in staging/production |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Per IP, per auth route; in-memory (single instance) |
+| `TRUST_PROXY_HOPS` | no | `0` | Trusted reverse-proxy hops in front of the API. Must match the real chain (e.g. Vercel → Render). `0` ignores `X-Forwarded-For` |
+| `PASSWORD_RESET_TTL_MINUTES` | no | `30` | |
+| `PAPER_STARTING_CASH` | no | `10000` | Simulated capital for new portfolios |
+| `PROVIDER_TIMEOUT_MS` | no | `3000` | Market-data provider call timeout |
+| `MAIL_TRANSPORT` | no | `console` | `console` prints dev mail in local/test only; `memory` for tests. No production mailer yet |
+| `MIGRATIONS_DIR` | no | auto | Override migrations location |
+| `INTERNAL_PROXY_SECRET` | staging/production | — | **Secret**, ≥ 32 chars, identical on web and API. The API refuses any request without it (header `x-synodos-proxy-auth`) except `/health` and `/health/ready` |
+| `RECONCILE_INTERVAL_MS` | no | `30000` | Stale-order reconciler period; `0` disables the periodic run (startup run still happens) |
+| `ORDER_AUTHORIZED_TTL_MS` | no | `60000` | AUTHORIZED orders older than this are expired (never submitted) and their reservation released |
+| `ORDER_UNKNOWN_TTL_MS` | no | `60000` | UNKNOWN orders older than this without fills become FAILED; with fills they are left for manual review |
+
+Test-only: `TEST_DATABASE_URL` / `E2E_DATABASE_URL` (runtime role `synodos_app`) and `TEST_ADMIN_DATABASE_URL` /
+`E2E_ADMIN_DATABASE_URL` (owner, used only to reset and migrate). Database names must end in `_test` / `_e2e`;
+the reset scripts refuse any other name.
+
+## Web (`apps/web`)
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `INTERNAL_PROXY_SECRET` | staging/production | **Secret.** Same value as the API's; added server-side by the `/api/*` proxy and the session check |
+| `API_ORIGIN` | yes (production) | Server-side only. Read **at runtime** by the `/api/*` route handler and the session check, so one build can be promoted across environments. Defaults to `http://127.0.0.1:4000` only in `next dev` |
+
+No secret is ever exposed to the browser: there are no `NEXT_PUBLIC_*` variables.
+
+Secret classification, consumers and staging sources: [staging-readiness.md](staging-readiness.md) §3.

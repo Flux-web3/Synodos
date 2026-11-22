@@ -1,0 +1,79 @@
+# Database schema and migrations
+
+PostgreSQL 16, vendor-portable (runs locally, on Supabase or on Render PostgreSQL — see ADR-004).
+Migrations live in `apps/api/migrations` and are applied in filename order by `apps/api/src/db/migrate.ts`.
+
+## Migration rules
+
+- Each file runs in its own transaction and is recorded in `schema_migrations` with its SHA-256.
+- An applied migration whose content changes **aborts** the run (tested). Fix forward with a new file.
+- A PostgreSQL advisory lock prevents concurrent runners.
+- Local/test: the API applies migrations at startup (with `DATABASE_MIGRATION_URL` when set). Staging/production:
+  run `pnpm --filter @synodos/api db:migrate:deploy` as an explicit release step with the owner credential; the
+  server only **verifies** (pending/modified/unknown migrations are fatal) and `/health/ready` returns 503 on drift.
+- Every run re-applies `apply_app_grants()` so new tables receive least-privilege grants.
+
+| # | File | Purpose |
+| --- | --- | --- |
+| 0001 | `0001_foundation.sql` | `forbid_mutation()` helper; `audit_events` (append-only) |
+| 0002 | `0002_identity.sql` | `users`, `sessions` (token hash only), `password_reset_tokens`, `user_settings` |
+| 0003 | `0003_reference_data.sql` | `venues`, versioned `venue_data_rights_policies`, `capability_profiles`, `fee_schedules`; `markets`; `market_snapshots` |
+| 0004 | `0004_strategy_research_risk.sql` | `strategies`, `strategy_versions`, `research_runs`, `evidence_items`, per-user versioned `risk_policies` |
+| 0005 | `0005_trading.sql` | `portfolios`, `trade_decisions`, `trade_reports`, `trade_report_versions`, `trade_report_events`, `orders`, `order_events`, `fills`, `positions`, `ledger_entries`, `trade_report_exports` |
+| 0006 | `0006_truncate_guards.sql` | Statement-level TRUNCATE guards on all append-only tables |
+| 0008 | `0008_column_privileges_and_guards.sql` | Column-level runtime UPDATE grants; `orders_guard` (terms immutable, terminal states final, fills monotonic), `positions_guard` (identity immutable, closed final), portfolios immutable; Supabase `anon`/`authenticated`/`service_role` lockdown incl. default privileges and schema access |
+| 0007 | `0007_least_privilege.sql` | `apply_app_grants()` for runtime role `synodos_app` (append-only tables: SELECT/INSERT only); revokes Supabase `anon`/`authenticated`; open-position index |
+
+## Roles (precondition for every database-enforced guarantee below)
+
+| Role | Used by | Privileges |
+| --- | --- | --- |
+| owner (e.g. `synodos`) | migrations only (`DATABASE_MIGRATION_URL`) | owns schema and tables |
+| `synodos_app` | the running API (`DATABASE_URL`) | NOSUPERUSER, NOBYPASSRLS, not a member of the owner; SELECT/INSERT on append-only tables; on lifecycle tables UPDATE **only on the columns the application maintains** (0008); no DELETE, TRUNCATE, DDL or trigger control |
+
+The triggers below protect history **only if the runtime connection is not the owner** — an owner can disable
+triggers. Deployed startup refuses an over-privileged runtime role (`startupChecks.ts`, tested), and all
+integration/E2E tests run as `synodos_app`. Create the role once with `scripts/db/create-app-role.sql`.
+
+## Invariants enforced by the database (independent of application code)
+
+| Invariant | Mechanism | Test |
+| --- | --- | --- |
+| Paper only | `CHECK (mode = 'PAPER')` on portfolios, reports, orders; `venues.execution_eligible = false` | `db.test.ts` "LIVE mode cannot be stored" |
+| No order without a Trade Decision Report | `orders.report_id NOT NULL REFERENCES trade_reports` | `db.test.ts` |
+| History is append-only | `forbid_mutation()` BEFORE UPDATE/DELETE row triggers + TRUNCATE triggers on audit, decisions, report versions/events, order events, fills, ledger, policies, snapshots, evidence, exports | `db.test.ts` |
+| Report identity and frozen snapshot hash immutable; closed reports cannot reopen | `trade_reports_guard()` trigger | `db.test.ts` |
+| Idempotent orders | `UNIQUE (user_id, idempotency_key)` | `trading.test.ts` |
+| One position per trade lifecycle | `positions.report_id UNIQUE` | — |
+| Position state consistent | `CHECK ((status = 'CLOSED') = (quantity = 0))` | exit tests |
+| Fees typed | `CHECK ((entry_type = 'FEE') = (fee_type IS NOT NULL))` | — |
+| Money is exact | `NUMERIC(24,10)`; `pg` returns NUMERIC as strings | accounting tests |
+| Risk reservations | `orders.reserved_amount` counted for AUTHORIZED / SUBMITTING / UNKNOWN orders; released by the stale-order reconciler | concurrency + reconciler tests |
+| Accounting scale | values with > 10 dp are refused before write (`assertAccountingScale`), never silently rounded by NUMERIC | audit regression tests |
+| Runtime cannot rewrite history | grants from `0007`/`0008` (no DELETE/TRUNCATE/ALTER; column-level UPDATE only) | `db.test.ts` least-privilege tests |
+| Order terms immutable; terminal orders final; fills monotonic | `orders_guard()` trigger (all roles) | `db.test.ts` 0008 tests |
+| Position ownership immutable; closed positions final; portfolios immutable | `positions_guard()`, `portfolios_immutable` | `db.test.ts` 0008 tests |
+| No Supabase Data API exposure (incl. tables created later) | `apply_app_grants()` revokes privileges, default privileges and schema access from `anon`/`authenticated`/`service_role` | `db.test.ts` (Supabase defaults emulated); real-project check in WP3 |
+
+## Main entities
+
+- **trade_decisions** — every evaluated candidate (ALLOW or REJECT) with reason codes, risk-policy version,
+  the full evaluation and the original request. Rejected candidates never become reports or orders.
+- **trade_reports** — one per trade lifecycle; status `PENDING_EXECUTION → OPEN | UNFILLED → CLOSING → CLOSED`
+  (also `FAILED`, `RECONCILIATION_REQUIRED`). Holds only lifecycle pointers plus the frozen snapshot hash.
+- **trade_report_versions** — v1 is the immutable pre-trade snapshot (`DecisionSnapshot`, schema `tdr-snapshot-v1`).
+- **trade_report_events** — append-only timeline, sequenced per report, tagged `PRE_TRADE | EXECUTION | POST_TRADE`.
+- **orders / order_events** — lifecycle per Notion 03 state machine; every transition recorded with actor and correlation id.
+- **fills** — immutable, `simulated = true`, with fill-model version and the book snapshot used.
+- **ledger_entries** — signed cash deltas; one row per trade notional and one per fee component; realized P&L on sells.
+  Balances are `SUM()` projections, never stored.
+
+## Not yet in the schema (deliberately)
+
+RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider
+output, privacy processing inventory (SYN-71), raw high-frequency market data (out of the transactional path).
+
+## Account deletion
+
+Financial and audit tables reference `users` with `ON DELETE RESTRICT`. Account deletion therefore needs a
+designed retention / pseudonymisation workflow (SYN-72) rather than a cascade that would destroy audit history.

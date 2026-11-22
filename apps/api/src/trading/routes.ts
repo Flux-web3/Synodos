@@ -1,0 +1,26 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { PaperExitRequest, PaperPreviewRequest } from '@synodos/domain';
+import { authOf, requireAuth } from '../http/security';
+import type { PaperTradingService } from './paperService';
+
+export function registerTradingRoutes(app: FastifyInstance, svc: PaperTradingService): void {
+  const guard = { preHandler: requireAuth };
+  app.post('/paper/preview', guard, async (req) =>
+    svc.preview(authOf(req).user.id, PaperPreviewRequest.parse(req.body)),
+  );
+  app.post('/paper/entries', guard, async (req, reply) => {
+    const result = await svc.enter(authOf(req).user.id, req.body, req.id);
+    return reply.status(result.replayed ? 200 : 201).send(result);
+  });
+  app.post('/paper/reports/:reportId/exit', guard, async (req, reply) => {
+    const { reportId } = z.object({ reportId: z.uuid() }).parse(req.params);
+    const result = await svc.exit(
+      authOf(req).user.id,
+      reportId,
+      PaperExitRequest.parse(req.body),
+      req.id,
+    );
+    return reply.status(result.replayed ? 200 : 201).send(result);
+  });
+}

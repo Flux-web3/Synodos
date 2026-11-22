@@ -1,0 +1,21 @@
+# Local PostgreSQL for development. Not used in deployed environments.
+# NOTE: not exercised in the environment where Sprint 0 was built (no Docker daemon); the same
+# PostgreSQL 16 version was run natively there.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: synodos
+      POSTGRES_PASSWORD: synodos_local_dev # local-only placeholder, not a secret
+      POSTGRES_DB: synodos_dev
+    ports:
+      - '5432:5432'
+    volumes:
+      - synodos_pg:/var/lib/postgresql/data
+      - ./scripts/init-local-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U synodos']
+      interval: 5s
+      retries: 10
+volumes:
+  synodos_pg:

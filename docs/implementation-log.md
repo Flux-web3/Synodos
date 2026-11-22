@@ -1,0 +1,144 @@
+# Implementation log — Sprint 0 foundation
+
+**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 open, not merged)
+**Environment:** local only. Nothing was deployed, provisioned or purchased. No live trading code exists.
+
+Status labels: **Verified** (implemented and proven by automated tests run in this session) ·
+**Implemented, not fully verified** · **Partial** · **Blocked** · **Proposed** · **Not started**.
+
+## 1. What was inspected
+
+Repository (one commit, one README — no prior code), the Notion workspace (hub, docs 03, 04, 07, 13, 14,
+3 Nov architecture and Supabase audits, backlog database, SYN-6/68/69 acceptance criteria) and the local
+toolchain. Findings and reconciliation counts: [sprint-0-readiness.md](sprint-0-readiness.md).
+
+## 2. What was implemented
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Monorepo, strict TypeScript, ESLint (money rule: no `parseFloat`), Prettier, Vitest | Verified | `pnpm lint`, `typecheck`, `format:check` pass |
+| CI workflow (format, lint, types, unit, migrations ×2, integration, build, audit, gitleaks, E2E) | Verified (hosted) | Run 45062966663: all 3 jobs success (see post-Sprint 0 audit below) |
+| Config validation, structured redacted logging, error envelope, request ids, graceful shutdown | Verified | integration tests |
+| Migrations 0001–0006 with checksum guard and DB-level invariants | Verified | `db.test.ts` (idempotent, tamper detection, immutability, PAPER-only, no order without report) |
+| Auth: register, login, logout, sessions, reset, change password, rate limit, CSRF, proxy trust | Verified | `auth.test.ts` (19 tests), E2E |
+| Settings: preferences, versioned risk policy | Verified | `reports.test.ts`, E2E |
+| Domain: decimal, fees, book walk, probability EV, scalp round trip, sizing | Verified | 56 unit tests with hand-computed values |
+| Order state machine, capability profiles, data-rights evaluator, central RiskService, exit gate | Verified | unit + integration tests |
+| Provider port, deterministic mock adapter, venue registry, conformance harness, Robinhood fixture | Verified | 11 venue tests |
+| Paper execution: report-before-submit, idempotency, reservations, IOC/FOK partial fills, exits, reconciliation state | Verified | `trading.test.ts` (22 tests) + mutation check (moving submission before persistence fails 3 tests) |
+| Trade Decision Reports: frozen hashed snapshot, append-only timeline, integrity check, list/filter, JSON/CSV export | Verified | `reports.test.ts`, E2E |
+| Web app: auth screens, shell, dashboard, markets, detail, Probability and Scalp workspaces, portfolio, history, reports, settings | Verified (critical journeys) | 6 Playwright journeys; visual review at desktop and mobile widths |
+| PDF export | Not started | Decision A-4 |
+| Research/LLM provider, probability model, strategy runners, settlement | Not started | Later sprints by design |
+
+## 3. Files and modules
+
+`packages/domain/src` (decimal, contracts, execution, portfolio, orders, capability, rights, risk, reports,
+strategy) · `packages/venues/src` (provider, mock, registry, conformance) · `apps/api/src` (config, logger,
+errors, audit, db, auth, http, mail, markets, portfolio, reports, settings, trading) · `apps/api/migrations` ·
+`apps/web/src` (app routes, components, lib, proxy) · `apps/web/e2e` · `.github/workflows/ci.yml` · `docs/`.
+
+## 4. Database changes
+
+Six new migrations on a new database (no production data exists). See [database.md](database.md). The local
+development database was recreated once: migration 0005 was amended before it was ever committed, and the
+checksum guard correctly refused to start against the stale copy.
+
+## 5. Tests executed (final run, 22 Nov 2026)
+
+| Suite | Result |
+| --- | --- |
+| Domain unit | 56 passed |
+| Venues unit / conformance | 11 passed |
+| API integration (PostgreSQL 16) | 59 passed |
+| Playwright E2E (Chromium) | 6 passed |
+| Production build (API bundle + Next.js) | passed |
+| `pnpm audit --prod` | no known vulnerabilities |
+
+## 6. Bugs discovered and resolved during the build
+
+1. `jsonb` parameters: node-postgres serialises JS arrays as Postgres arrays → fill recording failed. All jsonb
+   parameters are now JSON-stringified. The failure path itself worked as designed (report marked
+   `RECONCILIATION_REQUIRED`, no false success).
+2. `UNKNOWN` orders released their risk reservation; they now hold it until reconciled.
+3. `TRUNCATE` bypassed row-level immutability triggers → migration 0006.
+4. Next.js `rewrites()` are resolved at build time and baked the API origin into the artifact → replaced by a
+   runtime route-handler proxy.
+5. `trustProxy: true` let clients spoof `X-Forwarded-For` and evade the auth rate limit → `TRUST_PROXY_HOPS`.
+6. Unquoted `--filter ./packages/**` was expanded by the shell, so `test:unit`/`build` targeted the wrong
+   packages → quoted.
+7. Risk check for probability exits used a placeholder instead of the user's actual exit conditions → fixed;
+   preview now reports a missing exit plan as a failing check.
+8. Preview and simulator could diverge when a depth haircut ≠ 1 → shared parameter.
+9. UI: overlapping EV figures and a broken mobile navigation bar → fixed after visual review.
+10. Several tests were weaker than their names claimed (e.g. "commit before submit" checked after the fact) →
+    rewritten to observe committed state from a separate connection at submission time.
+
+## 7. Outstanding issues
+
+- CI has never run on GitHub; branch protection is not configured (owner action).
+- Email verification, MFA, distributed rate limiting, production mail transport.
+- RLS (pending DEC-011). Paper engine still runs in-process (ADR-005 next step: worker + lease-claimed outbox).
+- Resting orders (GTC/GTD), queue position, adverse selection and book evolution are not simulated; paper
+  results are therefore optimistic relative to live execution and are labelled as simulated.
+- No settlement/resolution flow; probability forecasts are not yet scored.
+- Paper starting capital is fixed at registration (no reset flow).
+
+## 8. Security implications
+
+See [security.md](security.md). The application collects SYNODOS-account credentials and stores password hashes/sessions as described in ADR-012. It does not collect prediction-market venue usernames/passwords or venue trading authorization in the current MVP; live execution is absent by construction.
+
+## 9. Infrastructure implications
+
+None incurred. The code is ready for Vercel (web; `API_ORIGIN` at runtime) and Render (API; `TRUST_PROXY_HOPS`,
+`DATABASE_SSL=verify-full`, Supavisor session pooler if Supabase is chosen). Migrations run as a release step.
+
+## 10. Decisions requiring approval
+
+See readiness §7: A-1 DEC-011 stack, A-2 identity approach, A-3 Sprint 0 scope pull-forward and backlog
+re-baseline, A-4 PDF export, A-5 email verification gate, A-6 branch protection/secret manager, A-7 first data venue.
+
+## 11. Recommended next milestone
+
+1. Owner decisions A-1, A-3, A-6; enable CI and branch protection; open a reviewed PR.
+2. Move paper execution to a Render worker with a lease-claimed outbox (ADR-005) and add settlement + forecast scoring.
+3. Email verification; Resend adapter; staging environment on the approved stack with restore drill.
+4. Research provider abstraction (SYN-18) with evidence registry and prompt-injection guardrails (SYN-21), keeping
+   all financial arithmetic deterministic.
+5. In parallel (non-engineering): DEC-009 jurisdictions and DEC-015 written data rights — the gate for any real market data.
+
+## Backlog status (applied in Notion on 22 Nov 2026; log page "16 — Sprint 0 Implementation Log")
+
+| Item | Proposed status |
+| --- | --- |
+| SYN-3 ADRs | Review (ADRs are Proposed) |
+| SYN-5 canonical contracts, SYN-59 registry gate, SYN-68 data-rights enforcement | Review |
+| SYN-6 repo/CI | In Progress (CI unrun; branch protection, secret manager, environments pending) |
+| SYN-69 capability profiles | In Progress (cancel-race test not applicable until resting orders exist) |
+| SYN-4, SYN-58 | In Progress (partial) |
+| SYN-1, 2, 7, 67, 71 | Blocked (founder / counsel / venue) |
+| Pulled forward: SYN-8, 9, 10, 25, 27, 28, 29, 51, 52, 56, 57 | In Progress (foundations delivered; full acceptance criteria not re-verified against Notion item pages) |
+| SYN-54, SYN-55 (report UI, exports) | Left unchanged in Backlog: UI and JSON/CSV exist, PDF does not |
+
+No item was marked Done; Done requires owner review and CI evidence.
+
+---
+
+# Post-Sprint 0 audit, fixes and staging preparation (22 Nov 2026, later session)
+
+Full detail: [audit-2026-11-22.md](audit-2026-11-22.md), [test-report.md](test-report.md),
+[staging-readiness.md](staging-readiness.md), [runbooks.md](runbooks.md),
+[architecture-reconciliation.md](architecture-reconciliation.md), [next-sprint-plan.md](next-sprint-plan.md).
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| 17 audit findings (D1–D17), incl. 5 High: tamper-hash bypass, owner-role runtime, silent NUMERIC rounding, stranded orders/reservations, direct-API XFF spoofing | Fixed, verified | regression tests per finding; mutation check re-run |
+| Migration 0007 least privilege; runtime role `synodos_app`; deployed startup refuses over-privilege/drift | Verified locally + hosted CI | `db.test.ts`; staging boot drill |
+| Hosted CI | Verified | first run 45029524843 (gitleaks false positives) → 45062966663 all green |
+| Staging docs, runbooks, secrets inventory, backup/restore drill | Completed; provider steps not verified | runbooks markers [verified]/[provider] |
+| TLS: production requires `verify-full`; pinned CA option; `db:migrate:deploy` without dev deps | Verified | tests + boot drill |
+| Forecast scoring engine (SYN-24 item 1) | Implemented, unit-tested; not wired to storage | 11 tests |
+| Notion DEC-016 (Observe/Paper signal-led MVP) reconciled | Recommendations only | architecture-reconciliation.md |
+
+Final counts (local): domain 81, venues 11, API 76, E2E 7 — 175 passed, 0 failed, 0 skipped.
+Nothing deployed, provisioned or purchased. No live path exists.

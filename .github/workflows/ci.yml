@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Database credentials below are CI-only placeholders for a throwaway service container, not secrets.
+# The service user (synodos) is the schema OWNER and is used only to migrate/reset; every test of the
+# application runs as the least-privilege runtime role synodos_app (created by the test setup).
+jobs:
+  quality:
+    name: Lint, typecheck, unit, migrations, integration, build, audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: synodos
+          POSTGRES_PASSWORD: synodos_ci_only
+          POSTGRES_DB: synodos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U synodos" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
+      TEST_ADMIN_DATABASE_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Format check
+        run: pnpm format:check
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit tests (domain, venues)
+        run: pnpm test:unit
+      - name: Migrations apply cleanly, are idempotent and grant least privilege
+        env:
+          APP_ENV: test
+          DATABASE_URL: postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
+          DATABASE_MIGRATION_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
+          WEB_ORIGIN: http://localhost:3000
+          PUBLIC_WEB_URL: http://localhost:3000
+        run: |
+          pnpm --filter @synodos/api exec tsx scripts/ensure-app-role.ts
+          pnpm db:migrate
+          pnpm db:migrate
+      - name: Integration tests (API + PostgreSQL, runtime role = synodos_app)
+        run: pnpm test:integration
+      - name: Build
+        run: pnpm build
+      - name: Dependency audit (all dependencies, high+)
+        run: pnpm audit --audit-level high
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks detect
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 detect --source /repo --redact --verbose --exit-code 1
+
+  e2e:
+    name: End-to-end (Playwright, production-like proxy + least privilege)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: quality
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: synodos
+          POSTGRES_PASSWORD: synodos_ci_only
+          POSTGRES_DB: synodos_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U synodos" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e
+      E2E_ADMIN_DATABASE_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @synodos/web exec playwright install --with-deps chromium
+      - run: pnpm build
+      - name: Playwright
+        run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
