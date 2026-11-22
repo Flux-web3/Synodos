@@ -21,13 +21,13 @@ export const DEFAULT_PAPER_ASSUMPTIONS: PaperAssumptionsConfig = { simulatedLate
  */
 export interface ExecutionPort {
   readonly mode: 'PAPER';
-  execute(args: { order: OrderRequest; book: OrderBookSnapshot; profile: OrderCapabilityProfile; feeSchedule: FeeSchedule }): SimulationResult;
+  execute(args: { order: OrderRequest; book: OrderBookSnapshot; profile: OrderCapabilityProfile; feeSchedule: FeeSchedule }): Promise<SimulationResult>;
 }
 
 export class PaperExecutionEngine implements ExecutionPort {
   readonly mode = 'PAPER' as const;
   constructor(private readonly assumptions: PaperAssumptionsConfig = DEFAULT_PAPER_ASSUMPTIONS) {}
-  execute(args: { order: OrderRequest; book: OrderBookSnapshot; profile: OrderCapabilityProfile; feeSchedule: FeeSchedule }): SimulationResult {
+  async execute(args: { order: OrderRequest; book: OrderBookSnapshot; profile: OrderCapabilityProfile; feeSchedule: FeeSchedule }): Promise<SimulationResult> {
     return simulateTakerOrder({
       ...args,
       assumptions: { simulatedLatencyMs: this.assumptions.simulatedLatencyMs, depthHaircut: dec(this.assumptions.depthHaircut) },

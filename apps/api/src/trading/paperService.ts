@@ -206,7 +206,7 @@ export class PaperTradingService {
   }): Promise<TradeResult> {
     let sim: SimulationResult;
     try {
-      sim = this.d.execution.execute({ order: a.ctxOrder, book: a.ctx.book, profile: a.ctx.profile, feeSchedule: a.ctx.feeSchedule });
+      sim = await this.d.execution.execute({ order: a.ctxOrder, book: a.ctx.book, profile: a.ctx.profile, feeSchedule: a.ctx.feeSchedule });
     } catch (err) {
       await withTransaction(this.d.db, async (tx) => {
         await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [a.reportId]);
