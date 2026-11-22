@@ -15,7 +15,11 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (v) => v);
  */
 export function createPool(config: AppConfig): Db {
   const ssl =
-    config.DATABASE_SSL === 'disable' ? false : config.DATABASE_SSL === 'require' ? { rejectUnauthorized: false } : { rejectUnauthorized: true };
+    config.DATABASE_SSL === 'disable'
+      ? false
+      : config.DATABASE_SSL === 'require'
+        ? { rejectUnauthorized: false }
+        : { rejectUnauthorized: true };
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
     max: config.DATABASE_POOL_MAX,

@@ -5,7 +5,12 @@ import type { Db } from '../db/pool';
 import { authOf, requireAuth } from '../http/security';
 import { getPortfolio } from '../trading/repository';
 
-export function registerPortfolioRoutes(app: FastifyInstance, db: Db, provider: MarketDataProvider, timeoutMs: number): void {
+export function registerPortfolioRoutes(
+  app: FastifyInstance,
+  db: Db,
+  provider: MarketDataProvider,
+  timeoutMs: number,
+): void {
   app.get('/portfolio', { preHandler: requireAuth }, async (req) => {
     const userId = authOf(req).user.id;
     const p = await getPortfolio(db, userId);
@@ -34,12 +39,30 @@ export function registerPortfolioRoutes(app: FastifyInstance, db: Db, provider: 
       let mark: Record<string, unknown> = { kind: 'UNAVAILABLE' };
       try {
         const [book, fees] = await Promise.all([
-          withTimeout(provider.venue, timeoutMs, () => provider.getOrderBook(pos.market_id, pos.outcome_id)),
+          withTimeout(provider.venue, timeoutMs, () =>
+            provider.getOrderBook(pos.market_id, pos.outcome_id),
+          ),
           withTimeout(provider.venue, timeoutMs, () => provider.getFeeSchedule(pos.market_id)),
         ]);
-        const m = markToExecutableBid({ quantity: dec(pos.quantity), costBasis: dec(pos.cost_basis), realizedPnl: dec(pos.realized_pnl), feesPaid: dec(pos.fees_paid) }, book.bids, fees);
+        const m = markToExecutableBid(
+          {
+            quantity: dec(pos.quantity),
+            costBasis: dec(pos.cost_basis),
+            realizedPnl: dec(pos.realized_pnl),
+            feesPaid: dec(pos.fees_paid),
+          },
+          book.bids,
+          fees,
+        );
         unrealized = unrealized.plus(m.unrealizedPnl);
-        mark = { kind: 'ESTIMATE', asOf: book.provenance.receivedAt, dataClass: book.provenance.dataClass, liquidationValue: toDecimalString(m.liquidationValue), unrealizedPnl: toDecimalString(m.unrealizedPnl), fullyLiquidatable: m.fullyLiquidatable };
+        mark = {
+          kind: 'ESTIMATE',
+          asOf: book.provenance.receivedAt,
+          dataClass: book.provenance.dataClass,
+          liquidationValue: toDecimalString(m.liquidationValue),
+          unrealizedPnl: toDecimalString(m.unrealizedPnl),
+          fullyLiquidatable: m.fullyLiquidatable,
+        };
       } catch {
         marksComplete = false;
       }
@@ -54,7 +77,11 @@ export function registerPortfolioRoutes(app: FastifyInstance, db: Db, provider: 
       cash: c.cash,
       realizedPnl: c.realized,
       feesPaid: c.fees,
-      unrealizedPnl: { value: toDecimalString(unrealized), complete: marksComplete, method: 'Executable-bid liquidation value net of exit fees (estimate)' },
+      unrealizedPnl: {
+        value: toDecimalString(unrealized),
+        complete: marksComplete,
+        method: 'Executable-bid liquidation value net of exit fees (estimate)',
+      },
       positions: items,
       recentLedger: ledger,
     };

@@ -3,7 +3,16 @@ import { assertPath, assertTransition, canTransition, InvalidOrderTransitionErro
 
 describe('order state machine', () => {
   it('accepts documented paths', () => {
-    expect(() => assertPath(['CREATED', 'RISK_PENDING', 'AUTHORIZED', 'SUBMITTING', 'PARTIALLY_FILLED', 'FILLED'])).not.toThrow();
+    expect(() =>
+      assertPath([
+        'CREATED',
+        'RISK_PENDING',
+        'AUTHORIZED',
+        'SUBMITTING',
+        'PARTIALLY_FILLED',
+        'FILLED',
+      ]),
+    ).not.toThrow();
     expect(() => assertPath(['CREATED', 'RISK_PENDING', 'REJECTED'])).not.toThrow();
     expect(() => assertPath(['AUTHORIZED', 'SUBMITTING', 'UNKNOWN', 'FILLED'])).not.toThrow();
   });

@@ -1,0 +1,57 @@
+import Link from 'next/link';
+import { dateTime, fmt, money, signClass } from '@/lib/format';
+import type { ReportListItem } from '@/lib/types';
+import { StatusBadge } from './ui';
+
+export function ReportTable({ items }: { items: ReportListItem[] }) {
+  return (
+    <div className="table-wrap">
+      <table aria-label="Trade reports">
+        <thead>
+          <tr>
+            <th scope="col">Opened</th>
+            <th scope="col">Market</th>
+            <th scope="col">Engine / type</th>
+            <th scope="col">Status</th>
+            <th scope="col" className="num">
+              Entry filled
+            </th>
+            <th scope="col" className="num">
+              Open qty
+            </th>
+            <th scope="col" className="num">
+              Realized P&L
+            </th>
+            <th scope="col" className="num">
+              Fees
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((r) => (
+            <tr key={r.reportId}>
+              <td>{dateTime(r.createdAt)}</td>
+              <td>
+                <Link href={`/reports/${r.reportId}`}>{r.question}</Link>
+                <div className="small muted">
+                  {r.outcomeId.toUpperCase()} · <span className="badge badge-paper">PAPER</span>
+                </div>
+              </td>
+              <td>
+                {r.engine}
+                <div className="small muted">{r.tradeType}</div>
+              </td>
+              <td>
+                <StatusBadge status={r.status} />
+              </td>
+              <td className="num">{fmt(r.entryFilledQuantity, 0)}</td>
+              <td className="num">{fmt(r.openQuantity, 0)}</td>
+              <td className={`num ${signClass(r.realizedPnl)}`}>{money(r.realizedPnl)}</td>
+              <td className="num">{money(r.feesPaid)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

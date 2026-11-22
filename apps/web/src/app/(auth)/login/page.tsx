@@ -1,0 +1,69 @@
+'use client';
+
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
+import { ErrorNotice } from '@/components/ui';
+import { api } from '@/lib/api';
+import { safeNext } from '@/lib/safeNext';
+
+function LoginForm() {
+  const params = useSearchParams();
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/auth/login', {
+        method: 'POST',
+        body: { email: form.get('email'), password: form.get('password') },
+      });
+      window.location.assign(safeNext(params.get('next')));
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card" onSubmit={onSubmit} noValidate>
+      <h1>Sign in</h1>
+      <ErrorNotice error={error} />
+      <div className="field">
+        <label htmlFor="email">Email</label>
+        <input id="email" name="email" type="email" autoComplete="email" required />
+      </div>
+      <div className="field">
+        <label htmlFor="password">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+      </div>
+      <div className="row">
+        <button className="btn" type="submit" disabled={busy}>
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+        <Link href="/forgot-password">Forgot password?</Link>
+      </div>
+      <p className="small">
+        No account? <Link href="/register">Create one</Link>
+      </p>
+    </form>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}

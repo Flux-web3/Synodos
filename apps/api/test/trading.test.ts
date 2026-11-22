@@ -5,7 +5,15 @@ import { createPool, type Tx } from '../src/db/pool';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
 import { TradeReportRepository, type EntryReportRecord } from '../src/trading/repository';
 import { testConfig } from './env';
-import { count, exitRequest, FIXED_NOW, makeApp, probabilityEntry, registeredClient, type TestContext } from './helpers';
+import {
+  count,
+  exitRequest,
+  FIXED_NOW,
+  makeApp,
+  probabilityEntry,
+  registeredClient,
+  type TestContext,
+} from './helpers';
 
 /** Spy execution engine: counts calls so tests can prove the simulator was never reached. */
 class SpyExecution implements ExecutionPort {
@@ -19,11 +27,16 @@ class SpyExecution implements ExecutionPort {
 }
 
 let t: TestContext;
-beforeAll(async () => { t = await makeApp(); });
+beforeAll(async () => {
+  t = await makeApp();
+});
 afterAll(() => t.close());
 
 const ledgerCash = async (userId: string) => {
-  const { rows } = await t.db.query<{ cash: string }>(`SELECT COALESCE(SUM(amount), 0) AS cash FROM ledger_entries WHERE user_id = $1`, [userId]);
+  const { rows } = await t.db.query<{ cash: string }>(
+    `SELECT COALESCE(SUM(amount), 0) AS cash FROM ledger_entries WHERE user_id = $1`,
+    [userId],
+  );
   return dec(rows[0]!.cash);
 };
 
@@ -31,8 +44,15 @@ describe('preview', () => {
   it('evaluates without persisting anything', async () => {
     const { client, userId } = await registeredClient(t.app);
     const res = await client.post('/paper/preview', {
-      engine: 'PROBABILITY', marketId: 'mock-arvenia-election-2027', outcomeId: 'yes', quantity: '100', limitPrice: '0.50',
-      timeInForce: 'IOC', probability: { value: '0.60' }, scalp: null, exitConditions: 'exit if coalition holds',
+      engine: 'PROBABILITY',
+      marketId: 'mock-arvenia-election-2027',
+      outcomeId: 'yes',
+      quantity: '100',
+      limitPrice: '0.50',
+      timeInForce: 'IOC',
+      probability: { value: '0.60' },
+      scalp: null,
+      exitConditions: 'exit if coalition holds',
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
@@ -41,14 +61,27 @@ describe('preview', () => {
     expect(body.dataClass).toBe('SYNTHETIC');
     expect(body.risk.decision).toBe('ALLOW');
     // Net EV = gross − fees exactly (no double-charged spread).
-    expect(dec(body.probability.netEv).equals(dec(body.probability.grossEv).minus(dec(body.probability.expectedFeesTotal)))).toBe(true);
-    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1', [userId])).toBe(0);
+    expect(
+      dec(body.probability.netEv).equals(
+        dec(body.probability.grossEv).minus(dec(body.probability.expectedFeesTotal)),
+      ),
+    ).toBe(true);
+    expect(
+      await count(t.db, 'SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1', [userId]),
+    ).toBe(0);
   });
   it('reports a missing exit plan as a failing check rather than inventing one', async () => {
     const { client } = await registeredClient(t.app);
     const res = await client.post('/paper/preview', {
-      engine: 'PROBABILITY', marketId: 'mock-arvenia-election-2027', outcomeId: 'yes', quantity: '10', limitPrice: '0.50',
-      timeInForce: 'IOC', probability: { value: '0.60' }, scalp: null, exitConditions: null,
+      engine: 'PROBABILITY',
+      marketId: 'mock-arvenia-election-2027',
+      outcomeId: 'yes',
+      quantity: '10',
+      limitPrice: '0.50',
+      timeInForce: 'IOC',
+      probability: { value: '0.60' },
+      scalp: null,
+      exitConditions: null,
     });
     expect(res.json().risk.reasonCodes).toContain('EXIT_PLAN_DEFINED');
   });
@@ -70,24 +103,39 @@ describe('paper entry', () => {
     expect(report.preTrade.strategy.initiation).toBe('USER_MANUAL');
     expect(report.preTrade.estimatedProbability.source).toBe('USER_ESTIMATE');
     expect(report.preTrade.market.provenance.dataClass).toBe('SYNTHETIC');
-    expect(report.preTrade.unavailable.map((u: { field: string }) => u.field)).toContain('versions.probabilityModel');
+    expect(report.preTrade.unavailable.map((u: { field: string }) => u.field)).toContain(
+      'versions.probabilityModel',
+    );
     expect(report.timeline.map((e: { event_type: string }) => e.event_type)).toEqual([
-      'TradeReportCreated', 'TradeReportEntrySnapshotFrozen', 'TradeReportFirstFill',
+      'TradeReportCreated',
+      'TradeReportEntrySnapshotFrozen',
+      'TradeReportFirstFill',
       ...report.execution.fills.slice(1).map(() => 'TradeReportPartialFill'),
       'TradeReportOrderUpdated',
     ]);
     // Order lifecycle passes through risk before submission.
-    expect(report.execution.orders[0].events.map((e: { to_status: string }) => e.to_status)).toEqual(
+    expect(
+      report.execution.orders[0].events.map((e: { to_status: string }) => e.to_status),
+    ).toEqual(
       expect.arrayContaining(['CREATED', 'RISK_PENDING', 'AUTHORIZED', 'SUBMITTING', 'FILLED']),
     );
 
     // Accounting reconciles: ledger = starting cash − Σ(price × qty) − Σ fees, and equals −cost basis of the position.
-    const fills = report.execution.fills as { price: string; quantity: string; fee_total: string }[];
-    const spent = fills.reduce((a, f) => a.plus(dec(f.price).times(dec(f.quantity))).plus(dec(f.fee_total)), dec('0'));
+    const fills = report.execution.fills as {
+      price: string;
+      quantity: string;
+      fee_total: string;
+    }[];
+    const spent = fills.reduce(
+      (a, f) => a.plus(dec(f.price).times(dec(f.quantity))).plus(dec(f.fee_total)),
+      dec('0'),
+    );
     expect((await ledgerCash(userId)).equals(dec('10000').minus(spent))).toBe(true);
     expect(dec(report.postTrade.position.cost_basis).equals(spent)).toBe(true);
     // Pre-trade estimate equals the paper result because the simulator uses the same snapshot (labelled as such).
-    expect(dec(report.preTrade.order.expectedAveragePrice).toFixed(6)).toBe(report.execution.entry.averagePrice);
+    expect(dec(report.preTrade.order.expectedAveragePrice).toFixed(6)).toBe(
+      report.execution.entry.averagePrice,
+    );
     expect(report.postTrade.mark.kind).toMatch(/ESTIMATE/);
   });
 
@@ -99,7 +147,9 @@ describe('paper entry', () => {
     expect(b.statusCode).toBe(200);
     expect(b.json().replayed).toBe(true);
     expect(b.json().reportId).toBe(a.json().reportId);
-    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM orders WHERE user_id = $1', [userId])).toBe(1);
+    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM orders WHERE user_id = $1', [userId])).toBe(
+      1,
+    );
     const c = await client.post('/paper/entries', { ...body, quantity: '50' });
     expect(c.statusCode).toBe(409);
   });
@@ -107,13 +157,27 @@ describe('paper entry', () => {
   it('IOC partial fill keeps the remainder visible and FOK is all-or-nothing', async () => {
     const { client } = await registeredClient(t.app);
     // Raise caps so only depth limits the fill.
-    await client.put('/settings/risk-policy', { ...(await client.get('/settings')).json().riskPolicy, maxPositionNotional: '9000', maxLossPerTrade: '9000', maxMarketExposure: '9000', minFillRatio: '0.01', policyId: undefined, version: undefined });
-    const ioc = await client.post('/paper/entries', probabilityEntry({ quantity: '5000', limitPrice: '0.45' }));
+    await client.put('/settings/risk-policy', {
+      ...(await client.get('/settings')).json().riskPolicy,
+      maxPositionNotional: '9000',
+      maxLossPerTrade: '9000',
+      maxMarketExposure: '9000',
+      minFillRatio: '0.01',
+      policyId: undefined,
+      version: undefined,
+    });
+    const ioc = await client.post(
+      '/paper/entries',
+      probabilityEntry({ quantity: '5000', limitPrice: '0.45' }),
+    );
     expect(ioc.statusCode).toBe(201);
     expect(ioc.json().order.status).toBe('CANCELLED');
     expect(dec(ioc.json().order.filledQuantity).lessThan(dec('5000'))).toBe(true);
     expect(ioc.json().reportStatus).toBe('OPEN');
-    const fok = await client.post('/paper/entries', probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }));
+    const fok = await client.post(
+      '/paper/entries',
+      probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }),
+    );
     expect(fok.json().order.status).toBe('CANCELLED');
     expect(fok.json().order.filledQuantity).toBe('0');
     expect(fok.json().reportStatus).toBe('UNFILLED');
@@ -124,7 +188,18 @@ describe('risk rejections are decisions, not trades', () => {
   it.each([
     ['halted market', { marketId: 'mock-league-final-halted' }, 'MARKET_TRADABLE'],
     ['unsupported instrument family', { marketId: 'mock-combo-parlay' }, 'INSTRUMENT_SUPPORTED'],
-    ['edge below floor', { probability: { value: '0.40', source: 'USER_ESTIMATE', uncertaintyLow: null, uncertaintyHigh: null } }, 'NET_EDGE_ABOVE_FLOOR'],
+    [
+      'edge below floor',
+      {
+        probability: {
+          value: '0.40',
+          source: 'USER_ESTIMATE',
+          uncertaintyLow: null,
+          uncertaintyHigh: null,
+        },
+      },
+      'NET_EDGE_ABOVE_FLOOR',
+    ],
     ['off-tick price', { limitPrice: '0.505' }, 'ORDER_CAPABILITY'],
     ['position notional cap', { quantity: '5000', limitPrice: '0.99' }, 'POSITION_NOTIONAL_LIMIT'],
   ])('%s → 422, logged REJECT, no report/order', async (_name, overrides, code) => {
@@ -133,9 +208,19 @@ describe('risk rejections are decisions, not trades', () => {
     expect(res.statusCode).toBe(422);
     expect(res.json().error.code).toBe('RISK_REJECTED');
     expect(res.json().error.details.reasonCodes).toContain(code);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1 AND decision = 'REJECT'`, [userId])).toBe(1);
-    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM trade_reports WHERE user_id = $1', [userId])).toBe(0);
-    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM orders WHERE user_id = $1', [userId])).toBe(0);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1 AND decision = 'REJECT'`,
+        [userId],
+      ),
+    ).toBe(1);
+    expect(
+      await count(t.db, 'SELECT COUNT(*) AS n FROM trade_reports WHERE user_id = $1', [userId]),
+    ).toBe(0);
+    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM orders WHERE user_id = $1', [userId])).toBe(
+      0,
+    );
     const decisions = (await client.get('/decisions')).json().items;
     expect(decisions[0].classification).toBe('REJECTED_CANDIDATE');
   });
@@ -143,15 +228,35 @@ describe('risk rejections are decisions, not trades', () => {
   it('scalp entries are OFF by default (DEC-012) and allowed once enabled with a full exit plan', async () => {
     const { client } = await registeredClient(t.app);
     const scalp = probabilityEntry({
-      engine: 'SCALP', tradeType: 'LOW_PRICE_MOMENTUM_SCALP', marketId: 'mock-mockcoin-100k-2027', quantity: '500', limitPrice: '0.10', probability: null,
-      scalp: { targetExitPrice: '0.09', stopExitPrice: '0.02', maxHoldSeconds: 3600, assumedTargetProbability: '0.4', finalOutcomeProbability: '0.03', signalDescription: 'Order-flow imbalance after fictional listing rumour' },
+      engine: 'SCALP',
+      tradeType: 'LOW_PRICE_MOMENTUM_SCALP',
+      marketId: 'mock-mockcoin-100k-2027',
+      quantity: '500',
+      limitPrice: '0.10',
+      probability: null,
+      scalp: {
+        targetExitPrice: '0.09',
+        stopExitPrice: '0.02',
+        maxHoldSeconds: 3600,
+        assumedTargetProbability: '0.4',
+        finalOutcomeProbability: '0.03',
+        signalDescription: 'Order-flow imbalance after fictional listing rumour',
+      },
     });
     const off = await client.post('/paper/entries', scalp);
     expect(off.statusCode).toBe(422);
     expect(off.json().error.details.reasonCodes).toEqual(['SCALP_ENTRIES_ENABLED']);
     const policy = (await client.get('/settings')).json().riskPolicy;
-    await client.put('/settings/risk-policy', { ...policy, scalpEntriesEnabled: true, policyId: undefined, version: undefined });
-    const on = await client.post('/paper/entries', { ...scalp, idempotencyKey: crypto.randomUUID() });
+    await client.put('/settings/risk-policy', {
+      ...policy,
+      scalpEntriesEnabled: true,
+      policyId: undefined,
+      version: undefined,
+    });
+    const on = await client.post('/paper/entries', {
+      ...scalp,
+      idempotencyKey: crypto.randomUUID(),
+    });
     expect(on.statusCode).toBe(201);
     const report = (await client.get(`/reports/${on.json().reportId}`)).json();
     expect(report.preTrade.strategy.tradeType).toBe('LOW_PRICE_MOMENTUM_SCALP');
@@ -164,7 +269,10 @@ describe('risk rejections are decisions, not trades', () => {
 
   it('rejects trade types that do not belong to the engine', async () => {
     const { client } = await registeredClient(t.app);
-    expect((await client.post('/paper/entries', probabilityEntry({ tradeType: 'SCALP_MOMENTUM' }))).statusCode).toBe(400);
+    expect(
+      (await client.post('/paper/entries', probabilityEntry({ tradeType: 'SCALP_MOMENTUM' })))
+        .statusCode,
+    ).toBe(400);
   });
 });
 
@@ -184,26 +292,50 @@ describe('Trade Decision Report must be persisted before submission', () => {
   it.each([
     ['report store unavailable', new FailingReports()],
     ['failure after partial write (rolled back)', new FailsAfterWritingReports()],
-  ])('%s → 503, simulator never called, nothing persisted, cash unchanged', async (_name, reports) => {
-    const spy = new SpyExecution();
-    const broken = await makeApp({ reports, execution: spy });
-    try {
-      const { client, userId } = await registeredClient(broken.app);
-      const res = await client.post('/paper/entries', probabilityEntry());
-      expect(res.statusCode).toBe(503);
-      expect(res.json().error.code).toBe('REPORT_PERSISTENCE_FAILED');
-      expect(spy.calls).toBe(0);
-      for (const table of ['trade_reports', 'trade_report_versions', 'orders', 'fills', 'positions']) {
-        const col = table === 'trade_report_versions' ? 'report_id IN (SELECT id FROM trade_reports WHERE user_id = $1)' : 'user_id = $1';
-        expect(await count(broken.db, `SELECT COUNT(*) AS n FROM ${table} WHERE ${col}`, [userId])).toBe(0);
+  ])(
+    '%s → 503, simulator never called, nothing persisted, cash unchanged',
+    async (_name, reports) => {
+      const spy = new SpyExecution();
+      const broken = await makeApp({ reports, execution: spy });
+      try {
+        const { client, userId } = await registeredClient(broken.app);
+        const res = await client.post('/paper/entries', probabilityEntry());
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error.code).toBe('REPORT_PERSISTENCE_FAILED');
+        expect(spy.calls).toBe(0);
+        for (const table of [
+          'trade_reports',
+          'trade_report_versions',
+          'orders',
+          'fills',
+          'positions',
+        ]) {
+          const col =
+            table === 'trade_report_versions'
+              ? 'report_id IN (SELECT id FROM trade_reports WHERE user_id = $1)'
+              : 'user_id = $1';
+          expect(
+            await count(broken.db, `SELECT COUNT(*) AS n FROM ${table} WHERE ${col}`, [userId]),
+          ).toBe(0);
+        }
+        expect(
+          await count(broken.db, `SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1`, [
+            userId,
+          ]),
+        ).toBe(0);
+        expect((await ledgerCash(userId)).equals(dec('10000'))).toBe(true);
+        expect(
+          await count(
+            broken.db,
+            `SELECT COUNT(*) AS n FROM audit_events WHERE subject_user_id = $1 AND action = 'trade.report_persistence_failed'`,
+            [userId],
+          ),
+        ).toBe(1);
+      } finally {
+        await broken.close();
       }
-      expect(await count(broken.db, `SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1`, [userId])).toBe(0);
-      expect((await ledgerCash(userId)).equals(dec('10000'))).toBe(true);
-      expect(await count(broken.db, `SELECT COUNT(*) AS n FROM audit_events WHERE subject_user_id = $1 AND action = 'trade.report_persistence_failed'`, [userId])).toBe(1);
-    } finally {
-      await broken.close();
-    }
-  });
+    },
+  );
 
   it('the simulator is only reached after the report is durably committed', async () => {
     // A SEPARATE connection only sees committed rows, so querying it at submission time proves the
@@ -216,9 +348,21 @@ describe('Trade Decision Report must be persisted before submission', () => {
         mode: 'PAPER',
         execute: async (args) => {
           seen.push({
-            reports: await count(observer, `SELECT COUNT(*) AS n FROM trade_reports WHERE user_id = $1 AND status = 'PENDING_EXECUTION'`, [userId]),
-            versions: await count(observer, `SELECT COUNT(*) AS n FROM trade_report_versions v JOIN trade_reports r ON r.id = v.report_id WHERE r.user_id = $1`, [userId]),
-            authorized: await count(observer, `SELECT COUNT(*) AS n FROM orders WHERE user_id = $1 AND status = 'AUTHORIZED'`, [userId]),
+            reports: await count(
+              observer,
+              `SELECT COUNT(*) AS n FROM trade_reports WHERE user_id = $1 AND status = 'PENDING_EXECUTION'`,
+              [userId],
+            ),
+            versions: await count(
+              observer,
+              `SELECT COUNT(*) AS n FROM trade_report_versions v JOIN trade_reports r ON r.id = v.report_id WHERE r.user_id = $1`,
+              [userId],
+            ),
+            authorized: await count(
+              observer,
+              `SELECT COUNT(*) AS n FROM orders WHERE user_id = $1 AND status = 'AUTHORIZED'`,
+              [userId],
+            ),
           });
           return new PaperExecutionEngine().execute(args);
         },
@@ -250,11 +394,18 @@ describe('Trade Decision Report must be persisted before submission', () => {
       expect(res.statusCode).toBe(500);
       expect(res.json().error.code).toBe('EXECUTION_RECORDING_FAILED');
       const { rows } = await app.db.query<{ status: string; rstatus: string }>(
-        `SELECT o.status, r.status AS rstatus FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.user_id = $1`, [userId]);
+        `SELECT o.status, r.status AS rstatus FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.user_id = $1`,
+        [userId],
+      );
       expect(rows).toEqual([{ status: 'UNKNOWN', rstatus: 'RECONCILIATION_REQUIRED' }]);
-      expect(await count(app.db, `SELECT COUNT(*) AS n FROM fills WHERE user_id = $1`, [userId])).toBe(0);
+      expect(
+        await count(app.db, `SELECT COUNT(*) AS n FROM fills WHERE user_id = $1`, [userId]),
+      ).toBe(0);
       // UNKNOWN keeps its risk reservation until reconciled.
-      const { rows: res2 } = await app.db.query<{ reserved_amount: string }>(`SELECT reserved_amount FROM orders WHERE user_id = $1`, [userId]);
+      const { rows: res2 } = await app.db.query<{ reserved_amount: string }>(
+        `SELECT reserved_amount FROM orders WHERE user_id = $1`,
+        [userId],
+      );
       expect(dec(res2[0]!.reserved_amount).greaterThan(0)).toBe(true);
     } finally {
       await app.close();
@@ -265,11 +416,19 @@ describe('Trade Decision Report must be persisted before submission', () => {
 describe('exits', () => {
   it('partial then full exit append to the same report and realise P&L from fills', async () => {
     const { client, userId } = await registeredClient(t.app);
-    const entry = (await client.post('/paper/entries', probabilityEntry({ quantity: '100' }))).json();
-    const partial = await client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest({ quantity: '40' }));
+    const entry = (
+      await client.post('/paper/entries', probabilityEntry({ quantity: '100' }))
+    ).json();
+    const partial = await client.post(
+      `/paper/reports/${entry.reportId}/exit`,
+      exitRequest({ quantity: '40' }),
+    );
     expect(partial.statusCode).toBe(201);
     expect(partial.json().reportStatus).toBe('OPEN'); // residual exposure stays visible
-    const full = await client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest({ reason: 'THESIS_INVALIDATION' }));
+    const full = await client.post(
+      `/paper/reports/${entry.reportId}/exit`,
+      exitRequest({ reason: 'THESIS_INVALIDATION' }),
+    );
     expect(full.json().reportStatus).toBe('CLOSED');
     const report = (await client.get(`/reports/${entry.reportId}`)).json();
     expect(report.execution.orders).toHaveLength(3);
@@ -277,19 +436,32 @@ describe('exits', () => {
     expect(report.integrity.status).toBe('VERIFIED'); // frozen snapshot untouched by later events
     // Realised P&L equals proceeds − exit fees − entry cost, and the ledger agrees.
     const f = report.execution;
-    const expected = dec(f.exit.notional).minus(dec(f.exit.fees)).minus(dec(f.entry.notional)).minus(dec(f.entry.fees));
+    const expected = dec(f.exit.notional)
+      .minus(dec(f.exit.fees))
+      .minus(dec(f.entry.notional))
+      .minus(dec(f.entry.fees));
     expect(dec(report.postTrade.realizedPnl).equals(expected)).toBe(true);
-    const { rows } = await t.db.query<{ realized: string }>(`SELECT SUM(realized_pnl) AS realized FROM ledger_entries WHERE user_id = $1`, [userId]);
+    const { rows } = await t.db.query<{ realized: string }>(
+      `SELECT SUM(realized_pnl) AS realized FROM ledger_entries WHERE user_id = $1`,
+      [userId],
+    );
     expect(dec(rows[0]!.realized).equals(expected)).toBe(true);
     expect((await ledgerCash(userId)).equals(dec('10000').plus(expected))).toBe(true);
     // A closed report cannot be exited again.
-    expect((await client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest())).statusCode).toBe(409);
+    expect(
+      (await client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest())).statusCode,
+    ).toBe(409);
   });
 
   it('rejects over-sized exits through the exit risk gate', async () => {
     const { client } = await registeredClient(t.app);
-    const entry = (await client.post('/paper/entries', probabilityEntry({ quantity: '10' }))).json();
-    const res = await client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest({ quantity: '11' }));
+    const entry = (
+      await client.post('/paper/entries', probabilityEntry({ quantity: '10' }))
+    ).json();
+    const res = await client.post(
+      `/paper/reports/${entry.reportId}/exit`,
+      exitRequest({ quantity: '11' }),
+    );
     expect(res.statusCode).toBe(422);
     expect(res.json().error.details.reasonCodes).toContain('POSITION_SUFFICIENT');
     const report = (await client.get(`/reports/${entry.reportId}`)).json();
@@ -305,7 +477,9 @@ describe('tenant isolation', () => {
     const entry = (await a.client.post('/paper/entries', body)).json();
     expect((await b.client.get(`/reports/${entry.reportId}`)).statusCode).toBe(404);
     expect((await b.client.get(`/reports/${entry.reportId}/export.json`)).statusCode).toBe(404);
-    expect((await b.client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest())).statusCode).toBe(404);
+    expect(
+      (await b.client.post(`/paper/reports/${entry.reportId}/exit`, exitRequest())).statusCode,
+    ).toBe(404);
     expect((await b.client.get('/reports')).json().items).toEqual([]);
     expect((await b.client.get('/portfolio')).json().positions).toEqual([]);
     // The same idempotency key used by another user is independent (no cross-tenant replay leak).
@@ -320,12 +494,17 @@ describe('risk reservations under concurrency', () => {
     const { client, userId } = await registeredClient(t.app);
     // Defaults: maxPositionNotional 500, maxMarketExposure 1000. Each order costs ~430.
     const results = await Promise.all(
-      Array.from({ length: 4 }, () => client.post('/paper/entries', probabilityEntry({ quantity: '1000', limitPrice: '0.45' }))),
+      Array.from({ length: 4 }, () =>
+        client.post('/paper/entries', probabilityEntry({ quantity: '1000', limitPrice: '0.45' })),
+      ),
     );
     const codes = results.map((r) => r.statusCode).sort();
     expect(codes.filter((c) => c === 201).length).toBeLessThanOrEqual(2);
     expect(codes.filter((c) => c === 422).length).toBeGreaterThanOrEqual(2);
-    const { rows } = await t.db.query<{ exposure: string }>(`SELECT COALESCE(SUM(cost_basis), 0) AS exposure FROM positions WHERE user_id = $1 AND status = 'OPEN'`, [userId]);
+    const { rows } = await t.db.query<{ exposure: string }>(
+      `SELECT COALESCE(SUM(cost_basis), 0) AS exposure FROM positions WHERE user_id = $1 AND status = 'OPEN'`,
+      [userId],
+    );
     expect(dec(rows[0]!.exposure).lessThanOrEqualTo(dec('1000'))).toBe(true);
   });
 });
@@ -337,14 +516,31 @@ describe('data-rights gate and provider failures', () => {
     readonly dataClass = 'SYNTHETIC' as const;
     private readonly inner = new MockMarketDataProvider({ now: () => FIXED_NOW });
     private relabel = (m: CanonicalMarket): CanonicalMarket => ({ ...m, venue: 'polymarket' });
-    async discoverMarkets() { return (await this.inner.discoverMarkets()).map(this.relabel); }
-    async getMarket(id: string) { const m = await this.inner.getMarket(id); return m && this.relabel(m); }
-    getOrderBook(id: string, o: string) { return this.inner.getOrderBook(id, o); }
-    getMarketStatus(id: string) { return this.inner.getMarketStatus(id); }
-    getResolution(id: string) { return this.inner.getResolution(id); }
-    getPriceHistory(id: string, o: string, f: Date, to: Date) { return this.inner.getPriceHistory(id, o, f, to); }
-    async getFeeSchedule(id: string) { return { ...(await this.inner.getFeeSchedule(id)), venue: 'polymarket' as const }; }
-    async getCapabilityProfile(id: string) { return { ...(await this.inner.getCapabilityProfile(id)), venue: 'polymarket' as const }; }
+    async discoverMarkets() {
+      return (await this.inner.discoverMarkets()).map(this.relabel);
+    }
+    async getMarket(id: string) {
+      const m = await this.inner.getMarket(id);
+      return m && this.relabel(m);
+    }
+    getOrderBook(id: string, o: string) {
+      return this.inner.getOrderBook(id, o);
+    }
+    getMarketStatus(id: string) {
+      return this.inner.getMarketStatus(id);
+    }
+    getResolution(id: string) {
+      return this.inner.getResolution(id);
+    }
+    getPriceHistory(id: string, o: string, f: Date, to: Date) {
+      return this.inner.getPriceHistory(id, o, f, to);
+    }
+    async getFeeSchedule(id: string) {
+      return { ...(await this.inner.getFeeSchedule(id)), venue: 'polymarket' as const };
+    }
+    async getCapabilityProfile(id: string) {
+      return { ...(await this.inner.getCapabilityProfile(id)), venue: 'polymarket' as const };
+    }
   }
 
   it('blocks trading and customer display for a venue without written data rights', async () => {
@@ -371,7 +567,11 @@ describe('data-rights gate and provider failures', () => {
       const res = await client.post('/paper/entries', probabilityEntry());
       expect(res.statusCode).toBe(503);
       expect(res.json().error.code).toBe('PROVIDER_UNAVAILABLE');
-      expect(await count(app.db, 'SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1', [userId])).toBe(0);
+      expect(
+        await count(app.db, 'SELECT COUNT(*) AS n FROM trade_decisions WHERE user_id = $1', [
+          userId,
+        ]),
+      ).toBe(0);
     } finally {
       await app.close();
     }

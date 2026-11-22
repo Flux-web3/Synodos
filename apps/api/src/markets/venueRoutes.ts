@@ -10,8 +10,22 @@ export function registerVenueRoutes(app: FastifyInstance, db: Db, now: () => Dat
     const items = [];
     for (const v of VENUE_REGISTRY) {
       const policy = await loadDataRightsPolicy(db, v.venue);
-      const display = evaluateDataRights(policy, { venue: v.venue, category: 'ORDER_BOOKS', purpose: 'CUSTOMER_DISPLAY', form: 'NORMALIZED', at: now() });
-      items.push({ ...v, dataRights: { policyId: policy?.policyId ?? null, version: policy?.version ?? null, status: policy?.status ?? 'MISSING', customerDisplay: display } });
+      const display = evaluateDataRights(policy, {
+        venue: v.venue,
+        category: 'ORDER_BOOKS',
+        purpose: 'CUSTOMER_DISPLAY',
+        form: 'NORMALIZED',
+        at: now(),
+      });
+      items.push({
+        ...v,
+        dataRights: {
+          policyId: policy?.policyId ?? null,
+          version: policy?.version ?? null,
+          status: policy?.status ?? 'MISSING',
+          customerDisplay: display,
+        },
+      });
     }
     return { items };
   });

@@ -11,8 +11,14 @@ export interface VenueRecord {
   role: 'TRADING_VENUE_CANDIDATE' | 'RESEARCH_MONITORING_ONLY' | 'DEVELOPMENT_MOCK';
   adapterStatus: 'NOT_IMPLEMENTED' | 'MOCK';
   connectorStage: 'Research' | 'Blocked' | 'Mock';
-  commercialDataUse: 'WRITTEN_AGREEMENT_REQUIRED' | 'COMMERCIAL_USE_UNCONFIRMED' | 'BLOCKED_BY_PUBLISHED_TERMS' | 'UNKNOWN' | 'SYNTHETIC_ONLY';
-  multiCustomerPermission: 'WRITTEN_APPROVAL_REQUIRED' | 'NOT_ESTABLISHED' | 'UNKNOWN' | 'NOT_APPLICABLE';
+  commercialDataUse:
+    | 'WRITTEN_AGREEMENT_REQUIRED'
+    | 'COMMERCIAL_USE_UNCONFIRMED'
+    | 'BLOCKED_BY_PUBLISHED_TERMS'
+    | 'UNKNOWN'
+    | 'SYNTHETIC_ONLY';
+  multiCustomerPermission:
+    'WRITTEN_APPROVAL_REQUIRED' | 'NOT_ESTABLISHED' | 'UNKNOWN' | 'NOT_APPLICABLE';
   executionEligible: false;
   evidence: string;
   lastVerified: string;
@@ -50,7 +56,9 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
     executionEligible: false,
     evidence: `${DOC}; Kalshi Developer Agreement (third-party data sharing / facilitating other members' trades)`,
     lastVerified: '2026-10-31',
-    openIssues: ['Hosted multi-customer routing and data sharing prohibited absent written permission'],
+    openIssues: [
+      'Hosted multi-customer routing and data sharing prohibited absent written permission',
+    ],
   },
   {
     venue: 'opinion',
@@ -63,7 +71,9 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
     executionEligible: false,
     evidence: DOC,
     lastVerified: '2026-10-31',
-    openIssues: ['Multi-customer SaaS display, retention, derived analytics and redistribution rights unconfirmed'],
+    openIssues: [
+      'Multi-customer SaaS display, retention, derived analytics and redistribution rights unconfirmed',
+    ],
   },
   {
     venue: 'predict_fun',
@@ -89,7 +99,9 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
     executionEligible: false,
     evidence: `${DOC}; SX Service Terms (personal non-commercial licence; no service bureau / redistribution)`,
     lastVerified: '2026-10-31',
-    openIssues: ['Sports instruments need dedicated instrument-family mapping (not binary coercion)'],
+    openIssues: [
+      'Sports instruments need dedicated instrument-family mapping (not binary coercion)',
+    ],
   },
   {
     venue: 'robinhood',
@@ -115,7 +127,9 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
     executionEligible: false,
     evidence: 'Synthetic fixtures authored in this repository; contains no third-party market data',
     lastVerified: '2026-11-22',
-    openIssues: ['Not market data. For development, testing and paper-workflow demonstration only.'],
+    openIssues: [
+      'Not market data. For development, testing and paper-workflow demonstration only.',
+    ],
   },
 ];
 
@@ -176,11 +190,13 @@ export const DEFAULT_DATA_RIGHTS_POLICIES: readonly VenueDataRightsPolicy[] = [
     licenseeLegalEntity: null,
     customerClassification: 'INTERNAL_DEVELOPMENT',
     territories: ['*'],
-    grants: (['MARKET_METADATA', 'PRICES', 'ORDER_BOOKS', 'HISTORICAL', 'RESOLUTION'] as const).map((category) => ({
-      category,
-      purposes: [...ALL_PURPOSES],
-      forms: ['RAW', 'NORMALIZED', 'DERIVED', 'AGGREGATED'],
-    })),
+    grants: (['MARKET_METADATA', 'PRICES', 'ORDER_BOOKS', 'HISTORICAL', 'RESOLUTION'] as const).map(
+      (category) => ({
+        category,
+        purposes: [...ALL_PURPOSES],
+        forms: ['RAW', 'NORMALIZED', 'DERIVED', 'AGGREGATED'],
+      }),
+    ),
     status: 'GRANTED',
     writtenApprovalReference: 'SYNTHETIC-IN-REPO: generated data, no third-party source',
     effectiveFrom: '2026-11-01T00:00:00Z',
@@ -201,7 +217,8 @@ export const ROBINHOOD_CONFORMANCE_FIXTURE: OrderCapabilityProfile = {
   venue: 'robinhood',
   instrumentFamily: 'ATOMIC_COMBO',
   version: '2026-10-31.1',
-  sourceReference: 'Notion 03 — Venue order-semantics and market-integrity enforcement (31 Oct 2026)',
+  sourceReference:
+    'Notion 03 — Venue order-semantics and market-integrity enforcement (31 Oct 2026)',
   lastVerifiedAt: '2026-10-31T00:00:00Z',
   usage: 'CONFORMANCE_FIXTURE_ONLY',
   orderTypes: ['LIMIT'],

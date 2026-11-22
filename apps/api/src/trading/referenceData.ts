@@ -43,15 +43,32 @@ export async function syncReferenceData(db: Db): Promise<void> {
     }
     await insertFeeSchedule(tx, MOCK_FEE_SCHEDULE);
     const strategies = [
-      { id: MANUAL_STRATEGIES.PROBABILITY.strategyId, version: MANUAL_STRATEGIES.PROBABILITY.version, engine: 'PROBABILITY', name: 'Manual probability (user estimate)', description: 'User-entered probability estimate evaluated by the deterministic EV calculator.' },
-      { id: MANUAL_STRATEGIES.SCALP.strategyId, version: MANUAL_STRATEGIES.SCALP.version, engine: 'SCALP', name: 'Manual scalp (user exit plan)', description: 'User-entered scalp thesis and exit plan evaluated by the round-trip calculator.' },
+      {
+        id: MANUAL_STRATEGIES.PROBABILITY.strategyId,
+        version: MANUAL_STRATEGIES.PROBABILITY.version,
+        engine: 'PROBABILITY',
+        name: 'Manual probability (user estimate)',
+        description:
+          'User-entered probability estimate evaluated by the deterministic EV calculator.',
+      },
+      {
+        id: MANUAL_STRATEGIES.SCALP.strategyId,
+        version: MANUAL_STRATEGIES.SCALP.version,
+        engine: 'SCALP',
+        name: 'Manual scalp (user exit plan)',
+        description:
+          'User-entered scalp thesis and exit plan evaluated by the round-trip calculator.',
+      },
     ];
     for (const s of strategies) {
       await tx.query(
         `INSERT INTO strategies (strategy_id, engine, name, description) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
         [s.id, s.engine, s.name, s.description],
       );
-      await tx.query(`INSERT INTO strategy_versions (strategy_id, version) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [s.id, s.version]);
+      await tx.query(
+        `INSERT INTO strategy_versions (strategy_id, version) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        [s.id, s.version],
+      );
     }
   });
 }
@@ -72,7 +89,10 @@ export async function insertFeeSchedule(q: Queryable, s: FeeSchedule): Promise<v
 }
 
 /** Latest recorded data-rights policy for a venue, or null (→ REVIEW_REQUIRED, fail closed). */
-export async function loadDataRightsPolicy(q: Queryable, venue: VenueId): Promise<VenueDataRightsPolicy | null> {
+export async function loadDataRightsPolicy(
+  q: Queryable,
+  venue: VenueId,
+): Promise<VenueDataRightsPolicy | null> {
   const { rows } = await q.query<{ policy: unknown }>(
     `SELECT policy FROM venue_data_rights_policies WHERE venue_id = $1 ORDER BY recorded_at DESC, version DESC LIMIT 1`,
     [venue],

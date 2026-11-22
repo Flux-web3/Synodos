@@ -14,6 +14,8 @@ await build({
   format: 'esm',
   sourcemap: true,
   external: [...external, 'decimal.js', 'zod'],
-  banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+  banner: {
+    js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+  },
   logLevel: 'info',
 });

@@ -3,32 +3,69 @@ import { tokenHash } from '../src/auth/crypto';
 import { Client, count, makeApp, PASSWORD, registeredClient, type TestContext } from './helpers';
 
 let t: TestContext;
-beforeAll(async () => { t = await makeApp(); });
+beforeAll(async () => {
+  t = await makeApp();
+});
 afterAll(() => t.close());
 
 describe('registration, login and sessions', () => {
   it('registers, provisions a paper portfolio and default risk policy, and sets an HttpOnly session cookie', async () => {
     const c = new Client(t.app);
-    const res = await c.post('/auth/register', { email: 'New.User@Example.com', password: PASSWORD, displayName: 'New' });
+    const res = await c.post('/auth/register', {
+      email: 'New.User@Example.com',
+      password: PASSWORD,
+      displayName: 'New',
+    });
     expect(res.statusCode).toBe(201);
     const cookie = String(res.headers['set-cookie']);
     expect(cookie).toMatch(/synodos_session=/);
     expect(cookie).toMatch(/HttpOnly/);
     expect(cookie).toMatch(/SameSite=Lax/);
     const userId = res.json().user.id;
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM portfolios WHERE user_id = $1 AND mode = 'PAPER'`, [userId])).toBe(1);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM risk_policies WHERE user_id = $1 AND version = 1`, [userId])).toBe(1);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM portfolios WHERE user_id = $1 AND mode = 'PAPER'`,
+        [userId],
+      ),
+    ).toBe(1);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM risk_policies WHERE user_id = $1 AND version = 1`,
+        [userId],
+      ),
+    ).toBe(1);
     expect((await c.get('/auth/session')).json().user.email).toBe('New.User@Example.com');
     // Only the SHA-256 of the token is stored: the hash matches, and no row holds the raw token.
     const token = decodeURIComponent(cookie.split(';')[0]!.split('=')[1]!);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM sessions WHERE user_id = $1 AND token_hash = $2`, [userId, tokenHash(token)])).toBe(1);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM sessions WHERE token_hash = $1`, [Buffer.from(token, 'utf8')])).toBe(0);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM sessions WHERE user_id = $1 AND token_hash = $2`,
+        [userId, tokenHash(token)],
+      ),
+    ).toBe(1);
+    expect(
+      await count(t.db, `SELECT COUNT(*) AS n FROM sessions WHERE token_hash = $1`, [
+        Buffer.from(token, 'utf8'),
+      ]),
+    ).toBe(0);
   });
 
   it('rejects weak passwords, password containing the email name, and duplicate emails', async () => {
     const c = new Client(t.app);
-    expect((await c.post('/auth/register', { email: 'a@example.com', password: 'short' })).statusCode).toBe(400);
-    expect((await c.post('/auth/register', { email: 'jonathan@example.com', password: 'jonathan-is-my-password' })).statusCode).toBe(400);
+    expect(
+      (await c.post('/auth/register', { email: 'a@example.com', password: 'short' })).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await c.post('/auth/register', {
+          email: 'jonathan@example.com',
+          password: 'jonathan-is-my-password',
+        })
+      ).statusCode,
+    ).toBe(400);
     const { email } = await registeredClient(t.app);
     const dup = await c.post('/auth/register', { email: email.toUpperCase(), password: PASSWORD });
     expect(dup.statusCode).toBe(409);
@@ -56,21 +93,31 @@ describe('registration, login and sessions', () => {
 
   it('expired sessions are rejected', async () => {
     const { client, userId } = await registeredClient(t.app);
-    await t.db.query(`UPDATE sessions SET idle_expires_at = now() - interval '1 second', absolute_expires_at = now() WHERE user_id = $1`, [userId]);
+    await t.db.query(
+      `UPDATE sessions SET idle_expires_at = now() - interval '1 second', absolute_expires_at = now() WHERE user_id = $1`,
+      [userId],
+    );
     expect((await client.get('/portfolio')).statusCode).toBe(401);
   });
 });
 
 describe('route protection and CSRF', () => {
-  it.each(['/portfolio', '/reports', '/markets', '/settings', '/venues', '/decisions'])('%s requires authentication', async (url) => {
-    const res = await new Client(t.app).get(url);
-    expect(res.statusCode).toBe(401);
-    expect(res.json().error.code).toBe('UNAUTHENTICATED');
-  });
+  it.each(['/portfolio', '/reports', '/markets', '/settings', '/venues', '/decisions'])(
+    '%s requires authentication',
+    async (url) => {
+      const res = await new Client(t.app).get(url);
+      expect(res.statusCode).toBe(401);
+      expect(res.json().error.code).toBe('UNAUTHENTICATED');
+    },
+  );
 
   it('rejects state-changing requests without the CSRF header or from another origin', async () => {
     const { client } = await registeredClient(t.app);
-    const noHeader = await t.app.inject({ method: 'POST', url: '/auth/logout', headers: { cookie: client.cookie! } });
+    const noHeader = await t.app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: client.cookie! },
+    });
     expect(noHeader.statusCode).toBe(403);
     expect(noHeader.json().error.code).toBe('CSRF_REJECTED');
     const evil = await client.post('/auth/logout', {}, { origin: 'https://evil.example' });
@@ -90,39 +137,83 @@ describe('route protection and CSRF', () => {
 
 describe('password reset and change', () => {
   it('does not reveal whether an account exists', async () => {
-    const res = await new Client(t.app).post('/auth/password-reset/request', { email: 'nobody@example.com' });
+    const res = await new Client(t.app).post('/auth/password-reset/request', {
+      email: 'nobody@example.com',
+    });
     expect(res.statusCode).toBe(202);
     expect(t.mailer.sent.find((m) => m.to === 'nobody@example.com')).toBeUndefined();
   });
 
   it('resets via a single-use token sent in the URL fragment and revokes existing sessions', async () => {
     const { client, email } = await registeredClient(t.app);
-    expect((await new Client(t.app).post('/auth/password-reset/request', { email })).statusCode).toBe(202);
+    expect(
+      (await new Client(t.app).post('/auth/password-reset/request', { email })).statusCode,
+    ).toBe(202);
     const mail = t.mailer.sent.filter((m) => m.to === email && m.kind === 'PASSWORD_RESET').at(-1)!;
     const token = /#token=([A-Za-z0-9_-]+)/.exec(mail.text)![1]!;
     const newPassword = 'another long passphrase 42';
-    expect((await new Client(t.app).post('/auth/password-reset/confirm', { token, newPassword })).statusCode).toBe(204);
+    expect(
+      (await new Client(t.app).post('/auth/password-reset/confirm', { token, newPassword }))
+        .statusCode,
+    ).toBe(204);
     expect((await client.get('/portfolio')).statusCode).toBe(401); // old session revoked
-    expect((await new Client(t.app).post('/auth/password-reset/confirm', { token, newPassword: 'yet another passphrase 9' })).statusCode).toBe(400);
-    expect((await new Client(t.app).post('/auth/login', { email, password: PASSWORD })).statusCode).toBe(401);
-    expect((await new Client(t.app).post('/auth/login', { email, password: newPassword })).statusCode).toBe(200);
+    expect(
+      (
+        await new Client(t.app).post('/auth/password-reset/confirm', {
+          token,
+          newPassword: 'yet another passphrase 9',
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await new Client(t.app).post('/auth/login', { email, password: PASSWORD })).statusCode,
+    ).toBe(401);
+    expect(
+      (await new Client(t.app).post('/auth/login', { email, password: newPassword })).statusCode,
+    ).toBe(200);
     expect(t.mailer.sent.some((m) => m.to === email && m.kind === 'PASSWORD_CHANGED')).toBe(true);
   });
 
   it('expired reset tokens are rejected', async () => {
     const { email, userId } = await registeredClient(t.app);
     await new Client(t.app).post('/auth/password-reset/request', { email });
-    const token = /#token=([A-Za-z0-9_-]+)/.exec(t.mailer.sent.filter((m) => m.to === email).at(-1)!.text)![1]!;
-    await t.db.query(`UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1`, [userId]);
-    expect((await new Client(t.app).post('/auth/password-reset/confirm', { token, newPassword: 'some new passphrase 1' })).statusCode).toBe(400);
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(
+      t.mailer.sent.filter((m) => m.to === email).at(-1)!.text,
+    )![1]!;
+    await t.db.query(
+      `UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1`,
+      [userId],
+    );
+    expect(
+      (
+        await new Client(t.app).post('/auth/password-reset/confirm', {
+          token,
+          newPassword: 'some new passphrase 1',
+        })
+      ).statusCode,
+    ).toBe(400);
   });
 
   it('changing the password keeps the current session and revokes the others', async () => {
     const { client, email } = await registeredClient(t.app);
     const other = new Client(t.app);
     await other.post('/auth/login', { email, password: PASSWORD });
-    expect((await client.post('/auth/password/change', { currentPassword: 'wrong', newPassword: 'a brand new passphrase' })).statusCode).toBe(401);
-    expect((await client.post('/auth/password/change', { currentPassword: PASSWORD, newPassword: 'a brand new passphrase' })).statusCode).toBe(204);
+    expect(
+      (
+        await client.post('/auth/password/change', {
+          currentPassword: 'wrong',
+          newPassword: 'a brand new passphrase',
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await client.post('/auth/password/change', {
+          currentPassword: PASSWORD,
+          newPassword: 'a brand new passphrase',
+        })
+      ).statusCode,
+    ).toBe(204);
     expect((await client.get('/portfolio')).statusCode).toBe(200);
     expect((await other.get('/portfolio')).statusCode).toBe(401);
   });
@@ -134,7 +225,11 @@ describe('rate limiting', () => {
     try {
       const c = new Client(limited.app);
       const codes = [];
-      for (let i = 0; i < 5; i += 1) codes.push((await c.post('/auth/login', { email: 'x@example.com', password: 'whatever long pw' })).statusCode);
+      for (let i = 0; i < 5; i += 1)
+        codes.push(
+          (await c.post('/auth/login', { email: 'x@example.com', password: 'whatever long pw' }))
+            .statusCode,
+        );
       expect(codes.slice(0, 3)).toEqual([401, 401, 401]);
       expect(codes.slice(3)).toEqual([429, 429]);
     } finally {

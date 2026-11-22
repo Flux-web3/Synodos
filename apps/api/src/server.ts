@@ -8,7 +8,8 @@ const config = loadConfig();
 const db = createPool(config);
 
 // Local/test apply migrations automatically; deployed environments run `db:migrate` as a release step.
-if (config.APP_ENV === 'local' || config.APP_ENV === 'test') await migrate(db, resolveMigrationsDir());
+if (config.APP_ENV === 'local' || config.APP_ENV === 'test')
+  await migrate(db, resolveMigrationsDir());
 await syncReferenceData(db);
 
 const app = await buildApp({ config, db });

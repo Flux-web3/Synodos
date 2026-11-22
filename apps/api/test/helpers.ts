@@ -14,13 +14,23 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
-export async function makeApp(overrides: Partial<AppDeps> & { env?: Record<string, string> } = {}): Promise<TestContext> {
+export async function makeApp(
+  overrides: Partial<AppDeps> & { env?: Record<string, string> } = {},
+): Promise<TestContext> {
   const config = testConfig(overrides.env);
   const db = createPool(config);
   const mailer = new MemoryMailer();
   const app = await buildApp({ config, db, mailer, now: () => FIXED_NOW, ...overrides });
   await app.ready();
-  return { app, db, mailer, close: async () => { await app.close(); await db.end(); } };
+  return {
+    app,
+    db,
+    mailer,
+    close: async () => {
+      await app.close();
+      await db.end();
+    },
+  };
 }
 
 /** Minimal browser-like client: keeps the session cookie and sends the CSRF header. */
@@ -28,10 +38,24 @@ export class Client {
   cookie: string | null = null;
   constructor(private readonly app: FastifyInstance) {}
 
-  async req(method: InjectOptions['method'], url: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
-    const headers: Record<string, string> = { 'x-synodos-csrf': '1', origin: 'http://localhost:3000', ...extraHeaders };
+  async req(
+    method: InjectOptions['method'],
+    url: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ) {
+    const headers: Record<string, string> = {
+      'x-synodos-csrf': '1',
+      origin: 'http://localhost:3000',
+      ...extraHeaders,
+    };
     if (this.cookie) headers.cookie = this.cookie;
-    const res = await this.app.inject({ method, url, payload: body as InjectOptions['payload'], headers });
+    const res = await this.app.inject({
+      method,
+      url,
+      payload: body as InjectOptions['payload'],
+      headers,
+    });
     const set = res.headers['set-cookie'];
     const first = Array.isArray(set) ? set[0] : set;
     if (first) {
@@ -40,14 +64,22 @@ export class Client {
     }
     return res;
   }
-  get(url: string) { return this.req('GET', url); }
-  post(url: string, body?: unknown, h?: Record<string, string>) { return this.req('POST', url, body ?? {}, h); }
-  put(url: string, body?: unknown) { return this.req('PUT', url, body ?? {}); }
+  get(url: string) {
+    return this.req('GET', url);
+  }
+  post(url: string, body?: unknown, h?: Record<string, string>) {
+    return this.req('POST', url, body ?? {}, h);
+  }
+  put(url: string, body?: unknown) {
+    return this.req('PUT', url, body ?? {});
+  }
 }
 
 export const PASSWORD = 'correct horse battery staple';
 
-export async function registeredClient(app: FastifyInstance): Promise<{ client: Client; userId: string; email: string }> {
+export async function registeredClient(
+  app: FastifyInstance,
+): Promise<{ client: Client; userId: string; email: string }> {
   const client = new Client(app);
   const email = `user-${randomUUID()}@example.com`;
   const res = await client.post('/auth/register', { email, password: PASSWORD });
@@ -65,7 +97,12 @@ export function probabilityEntry(overrides: Record<string, unknown> = {}) {
     limitPrice: '0.50',
     timeInForce: 'IOC',
     idempotencyKey: randomUUID(),
-    probability: { value: '0.60', source: 'USER_ESTIMATE', uncertaintyLow: '0.50', uncertaintyHigh: '0.70' },
+    probability: {
+      value: '0.60',
+      source: 'USER_ESTIMATE',
+      uncertaintyLow: '0.50',
+      uncertaintyHigh: '0.70',
+    },
     scalp: null,
     rationale: {
       summary: 'Coalition instability raises snap-election odds.',
@@ -78,7 +115,15 @@ export function probabilityEntry(overrides: Record<string, unknown> = {}) {
       exitConditions: 'Exit if the coalition agreement is reaffirmed',
       stopConditions: 'Exit if price falls below 0.30',
       evidence: [
-        { title: 'Fictional gazette report', url: 'https://example.com/gazette', publisher: 'Gazette', publishedAt: null, retrievedAt: '2026-11-22T10:00:00Z', stance: 'SUPPORTS', note: 'Coalition tension' },
+        {
+          title: 'Fictional gazette report',
+          url: 'https://example.com/gazette',
+          publisher: 'Gazette',
+          publishedAt: null,
+          retrievedAt: '2026-11-22T10:00:00Z',
+          stance: 'SUPPORTS',
+          note: 'Coalition tension',
+        },
       ],
     },
     ...overrides,
@@ -86,7 +131,15 @@ export function probabilityEntry(overrides: Record<string, unknown> = {}) {
 }
 
 export function exitRequest(overrides: Record<string, unknown> = {}) {
-  return { reason: 'USER_ACTION', quantity: null, limitPrice: '0.01', timeInForce: 'IOC', idempotencyKey: randomUUID(), note: 'test exit', ...overrides };
+  return {
+    reason: 'USER_ACTION',
+    quantity: null,
+    limitPrice: '0.01',
+    timeInForce: 'IOC',
+    idempotencyKey: randomUUID(),
+    note: 'test exit',
+    ...overrides,
+  };
 }
 
 export async function count(db: Db, sql: string, params: unknown[] = []): Promise<number> {

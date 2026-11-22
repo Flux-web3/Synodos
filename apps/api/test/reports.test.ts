@@ -1,22 +1,49 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { csvCell } from '../src/reports/csv';
-import { count, exitRequest, makeApp, probabilityEntry, registeredClient, type TestContext } from './helpers';
+import {
+  count,
+  exitRequest,
+  makeApp,
+  probabilityEntry,
+  registeredClient,
+  type TestContext,
+} from './helpers';
 
 let t: TestContext;
-beforeAll(async () => { t = await makeApp(); });
+beforeAll(async () => {
+  t = await makeApp();
+});
 afterAll(() => t.close());
 
 describe('report retrieval and history', () => {
   it('lists, filters and paginates the user’s reports', async () => {
     const { client } = await registeredClient(t.app);
     const a = (await client.post('/paper/entries', probabilityEntry())).json();
-    await client.post('/paper/entries', probabilityEntry({ marketId: 'mock-scb-rate-cut-mar-2027', limitPrice: '0.70', probability: { value: '0.75', source: 'USER_ESTIMATE', uncertaintyLow: null, uncertaintyHigh: null } }));
+    await client.post(
+      '/paper/entries',
+      probabilityEntry({
+        marketId: 'mock-scb-rate-cut-mar-2027',
+        limitPrice: '0.70',
+        probability: {
+          value: '0.75',
+          source: 'USER_ESTIMATE',
+          uncertaintyLow: null,
+          uncertaintyHigh: null,
+        },
+      }),
+    );
     await client.post(`/paper/reports/${a.reportId}/exit`, exitRequest());
     const all = (await client.get('/reports')).json().items;
     expect(all).toHaveLength(2);
     expect(all.every((r: { label: string }) => r.label === 'PAPER / SIMULATED')).toBe(true);
-    expect((await client.get('/reports?status=CLOSED')).json().items.map((r: { reportId: string }) => r.reportId)).toEqual([a.reportId]);
-    expect((await client.get('/reports?marketId=mock-scb-rate-cut-mar-2027')).json().items).toHaveLength(1);
+    expect(
+      (await client.get('/reports?status=CLOSED'))
+        .json()
+        .items.map((r: { reportId: string }) => r.reportId),
+    ).toEqual([a.reportId]);
+    expect(
+      (await client.get('/reports?marketId=mock-scb-rate-cut-mar-2027')).json().items,
+    ).toHaveLength(1);
     expect((await client.get('/reports?limit=1&offset=1')).json().items).toHaveLength(1);
     expect((await client.get('/reports?status=NOPE')).statusCode).toBe(400);
   });
@@ -25,10 +52,19 @@ describe('report retrieval and history', () => {
     const { client } = await registeredClient(t.app);
     const e = (await client.post('/paper/entries', probabilityEntry())).json();
     const r = (await client.get(`/reports/${e.reportId}`)).json();
-    expect(Object.keys(r)).toEqual(['report', 'integrity', 'preTrade', 'execution', 'postTrade', 'timeline']);
-    expect(r.timeline.filter((x: { phase: string }) => x.phase === 'PRE_TRADE').map((x: { event_type: string }) => x.event_type)).toEqual([
-      'TradeReportCreated', 'TradeReportEntrySnapshotFrozen',
+    expect(Object.keys(r)).toEqual([
+      'report',
+      'integrity',
+      'preTrade',
+      'execution',
+      'postTrade',
+      'timeline',
     ]);
+    expect(
+      r.timeline
+        .filter((x: { phase: string }) => x.phase === 'PRE_TRADE')
+        .map((x: { event_type: string }) => x.event_type),
+    ).toEqual(['TradeReportCreated', 'TradeReportEntrySnapshotFrozen']);
     expect(r.postTrade.thesisOutcome).toBe('INCONCLUSIVE');
     expect(r.postTrade.analysisMethod).toMatch(/no generated narrative/);
     expect(r.report.narrativeStatus).toBe('NOT_REQUESTED');
@@ -42,11 +78,21 @@ describe('report retrieval and history', () => {
     const c = await t.db.connect();
     try {
       await c.query('BEGIN');
-      await c.query('ALTER TABLE trade_report_versions DISABLE TRIGGER trade_report_versions_append_only');
-      await c.query(`UPDATE trade_report_versions SET snapshot = jsonb_set(snapshot, '{rationale,summary}', '"rewritten after the fact"') WHERE report_id = $1`, [e.reportId]);
-      const { rows } = await c.query(`SELECT snapshot FROM trade_report_versions WHERE report_id = $1`, [e.reportId]);
+      await c.query(
+        'ALTER TABLE trade_report_versions DISABLE TRIGGER trade_report_versions_append_only',
+      );
+      await c.query(
+        `UPDATE trade_report_versions SET snapshot = jsonb_set(snapshot, '{rationale,summary}', '"rewritten after the fact"') WHERE report_id = $1`,
+        [e.reportId],
+      );
+      const { rows } = await c.query(
+        `SELECT snapshot FROM trade_report_versions WHERE report_id = $1`,
+        [e.reportId],
+      );
       const { snapshotHash, DecisionSnapshot } = await import('@synodos/domain');
-      const { rows: h } = await c.query(`SELECT snapshot_hash FROM trade_reports WHERE id = $1`, [e.reportId]);
+      const { rows: h } = await c.query(`SELECT snapshot_hash FROM trade_reports WHERE id = $1`, [
+        e.reportId,
+      ]);
       expect(snapshotHash(DecisionSnapshot.parse(rows[0].snapshot))).not.toBe(h[0].snapshot_hash);
     } finally {
       await c.query('ROLLBACK');
@@ -67,7 +113,13 @@ describe('exports', () => {
     expect(body.exportFormatVersion).toBe('tdr-export-v1');
     expect(body.preTrade.identification.userId).toBe('REDACTED');
     expect(res.body).not.toContain(userId);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM trade_report_exports WHERE user_id = $1 AND format = 'JSON'`, [userId])).toBe(1);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM trade_report_exports WHERE user_id = $1 AND format = 'JSON'`,
+        [userId],
+      ),
+    ).toBe(1);
   });
 
   it('exports CSV of fills and of history', async () => {
@@ -98,7 +150,11 @@ describe('settings and versioned risk policy', () => {
     const { client } = await registeredClient(t.app);
     const before = (await client.post('/paper/entries', probabilityEntry())).json();
     const s = (await client.get('/settings')).json();
-    expect(s.executionMode).toEqual({ mode: 'PAPER', liveTradingAvailable: false, note: 'Live trading is not part of this release.' });
+    expect(s.executionMode).toEqual({
+      mode: 'PAPER',
+      liveTradingAvailable: false,
+      note: 'Live trading is not part of this release.',
+    });
     const { policyId: _p, version: _v, ...policy } = s.riskPolicy;
     const upd = await client.put('/settings/risk-policy', { ...policy, maxSpread: '0.03' });
     expect(upd.statusCode).toBe(200);
@@ -109,17 +165,52 @@ describe('settings and versioned risk policy', () => {
 
   it('validates risk policy bounds', async () => {
     const { client } = await registeredClient(t.app);
-    const { policyId: _p, version: _v, ...policy } = (await client.get('/settings')).json().riskPolicy;
-    expect((await client.put('/settings/risk-policy', { ...policy, maxSpread: '2' })).statusCode).toBe(400);
-    expect((await client.put('/settings/risk-policy', { ...policy, maxLossPerTrade: '999', maxPositionNotional: '10' })).statusCode).toBe(400);
-    expect((await client.put('/settings/risk-policy', { ...policy, maxPositionNotional: 500 })).statusCode).toBe(400); // numbers rejected for money
+    const {
+      policyId: _p,
+      version: _v,
+      ...policy
+    } = (await client.get('/settings')).json().riskPolicy;
+    expect(
+      (await client.put('/settings/risk-policy', { ...policy, maxSpread: '2' })).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await client.put('/settings/risk-policy', {
+          ...policy,
+          maxLossPerTrade: '999',
+          maxPositionNotional: '10',
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await client.put('/settings/risk-policy', { ...policy, maxPositionNotional: 500 }))
+        .statusCode,
+    ).toBe(400); // numbers rejected for money
   });
 
   it('updates preferences with validation', async () => {
     const { client } = await registeredClient(t.app);
-    expect((await client.put('/settings/preferences', { displayName: 'Trader', timezone: 'Africa/Lagos', defaultTimeInForce: 'FOK', emailNotifications: false })).statusCode).toBe(200);
+    expect(
+      (
+        await client.put('/settings/preferences', {
+          displayName: 'Trader',
+          timezone: 'Africa/Lagos',
+          defaultTimeInForce: 'FOK',
+          emailNotifications: false,
+        })
+      ).statusCode,
+    ).toBe(200);
     expect((await client.get('/settings')).json().preferences.timezone).toBe('Africa/Lagos');
-    expect((await client.put('/settings/preferences', { displayName: 'x', timezone: 'Mars/Base', defaultTimeInForce: 'IOC', emailNotifications: true })).statusCode).toBe(400);
+    expect(
+      (
+        await client.put('/settings/preferences', {
+          displayName: 'x',
+          timezone: 'Mars/Base',
+          defaultTimeInForce: 'IOC',
+          emailNotifications: true,
+        })
+      ).statusCode,
+    ).toBe(400);
   });
 });
 
@@ -128,11 +219,15 @@ describe('markets, venues and portfolio', () => {
     const { client } = await registeredClient(t.app);
     const markets = (await client.get('/markets')).json().items;
     expect(markets.length).toBe(7);
-    expect(markets.every((m: { dataNotice: string }) => /SIMULATED DATA/.test(m.dataNotice))).toBe(true);
+    expect(markets.every((m: { dataNotice: string }) => /SIMULATED DATA/.test(m.dataNotice))).toBe(
+      true,
+    );
     const detail = (await client.get('/markets/mock-arvenia-election-2027')).json();
     expect(Object.keys(detail.books)).toEqual(['yes', 'no']);
     expect((await client.get('/markets/does-not-exist')).statusCode).toBe(404);
-    expect((await client.get('/markets/mock-arvenia-election-2027/history?minutes=30')).json().points).toHaveLength(31);
+    expect(
+      (await client.get('/markets/mock-arvenia-election-2027/history?minutes=30')).json().points,
+    ).toHaveLength(31);
     const venues = (await client.get('/venues')).json().items;
     const byId = Object.fromEntries(venues.map((v: { venue: string }) => [v.venue, v]));
     for (const v of ['polymarket', 'kalshi', 'opinion', 'predict_fun', 'sx_bet', 'robinhood']) {

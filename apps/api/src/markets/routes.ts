@@ -1,6 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { bookMetrics, evaluateDataRights, toDecimalString, type CanonicalMarket, type RightsDecision } from '@synodos/domain';
+import {
+  bookMetrics,
+  evaluateDataRights,
+  toDecimalString,
+  type CanonicalMarket,
+  type RightsDecision,
+} from '@synodos/domain';
 import { getVenueRecord, withTimeout, type MarketDataProvider } from '@synodos/venues';
 import type { Db } from '../db/pool';
 import { AppError } from '../errors';
@@ -13,15 +19,36 @@ const ListQuery = z.object({
   search: z.string().max(200).optional(),
 });
 
-export function registerMarketRoutes(app: FastifyInstance, db: Db, provider: MarketDataProvider, timeoutMs: number, now: () => Date): void {
+export function registerMarketRoutes(
+  app: FastifyInstance,
+  db: Db,
+  provider: MarketDataProvider,
+  timeoutMs: number,
+  now: () => Date,
+): void {
   const guard = { preHandler: requireAuth };
   const call = <T>(fn: () => Promise<T>) =>
     withTimeout(provider.venue, timeoutMs, fn).catch((err) => {
-      throw new AppError('PROVIDER_UNAVAILABLE', 503, 'Market data provider unavailable', undefined, { cause: err });
+      throw new AppError(
+        'PROVIDER_UNAVAILABLE',
+        503,
+        'Market data provider unavailable',
+        undefined,
+        { cause: err },
+      );
     });
 
-  async function displayRights(market: CanonicalMarket, category: 'ORDER_BOOKS' | 'MARKET_METADATA' | 'HISTORICAL'): Promise<RightsDecision> {
-    return evaluateDataRights(await loadDataRightsPolicy(db, market.venue), { venue: market.venue, category, purpose: 'CUSTOMER_DISPLAY', form: 'NORMALIZED', at: now() });
+  async function displayRights(
+    market: CanonicalMarket,
+    category: 'ORDER_BOOKS' | 'MARKET_METADATA' | 'HISTORICAL',
+  ): Promise<RightsDecision> {
+    return evaluateDataRights(await loadDataRightsPolicy(db, market.venue), {
+      venue: market.venue,
+      category,
+      purpose: 'CUSTOMER_DISPLAY',
+      form: 'NORMALIZED',
+      at: now(),
+    });
   }
 
   const dataNotice = (m: CanonicalMarket) =>
@@ -37,7 +64,12 @@ export function registerMarketRoutes(app: FastifyInstance, db: Db, provider: Mar
       const metaRights = await displayRights(m, 'MARKET_METADATA');
       // Permission-pending is shown as such; it does not imply the market is unavailable or illegal.
       if (metaRights.outcome !== 'ALLOW') {
-        items.push({ marketId: m.marketId, venue: m.venue, displayPermission: metaRights.outcome, reasonCodes: metaRights.reasonCodes });
+        items.push({
+          marketId: m.marketId,
+          venue: m.venue,
+          displayPermission: metaRights.outcome,
+          reasonCodes: metaRights.reasonCodes,
+        });
         continue;
       }
       const bookRights = await displayRights(m, 'ORDER_BOOKS');
@@ -45,11 +77,27 @@ export function registerMarketRoutes(app: FastifyInstance, db: Db, provider: Mar
       if (bookRights.outcome === 'ALLOW' && m.status !== 'RESOLVED') {
         const book = await call(() => provider.getOrderBook(m.marketId, 'yes'));
         const k = bookMetrics(book.bids, book.asks);
-        quote = { outcomeId: 'yes', bestBid: k.bestBid && toDecimalString(k.bestBid), bestAsk: k.bestAsk && toDecimalString(k.bestAsk), spread: k.spread && toDecimalString(k.spread), asOf: book.provenance.receivedAt };
+        quote = {
+          outcomeId: 'yes',
+          bestBid: k.bestBid && toDecimalString(k.bestBid),
+          bestAsk: k.bestAsk && toDecimalString(k.bestAsk),
+          spread: k.spread && toDecimalString(k.spread),
+          asOf: book.provenance.receivedAt,
+        };
       }
       items.push({
-        marketId: m.marketId, venue: m.venue, question: m.question, category: m.category, status: m.status, instrumentFamily: m.instrumentFamily,
-        closeTime: m.closeTime, dataClass: m.provenance.dataClass, dataNotice: dataNotice(m), displayPermission: 'ALLOW', bookPermission: bookRights.outcome, quote,
+        marketId: m.marketId,
+        venue: m.venue,
+        question: m.question,
+        category: m.category,
+        status: m.status,
+        instrumentFamily: m.instrumentFamily,
+        closeTime: m.closeTime,
+        dataClass: m.provenance.dataClass,
+        dataNotice: dataNotice(m),
+        displayPermission: 'ALLOW',
+        bookPermission: bookRights.outcome,
+        quote,
       });
     }
     return { items };
@@ -60,7 +108,12 @@ export function registerMarketRoutes(app: FastifyInstance, db: Db, provider: Mar
     const market = await call(() => provider.getMarket(marketId));
     if (!market) throw new AppError('NOT_FOUND', 404, 'Market not found');
     const metaRights = await displayRights(market, 'MARKET_METADATA');
-    if (metaRights.outcome !== 'ALLOW') return { marketId, displayPermission: metaRights.outcome, reasonCodes: metaRights.reasonCodes };
+    if (metaRights.outcome !== 'ALLOW')
+      return {
+        marketId,
+        displayPermission: metaRights.outcome,
+        reasonCodes: metaRights.reasonCodes,
+      };
     const bookRights = await displayRights(market, 'ORDER_BOOKS');
     const books: Record<string, unknown> = {};
     if (bookRights.outcome === 'ALLOW') {
@@ -69,23 +122,63 @@ export function registerMarketRoutes(app: FastifyInstance, db: Db, provider: Mar
         const k = bookMetrics(b.bids, b.asks);
         books[o.outcomeId] = {
           ...b,
-          metrics: { bestBid: k.bestBid && toDecimalString(k.bestBid), bestAsk: k.bestAsk && toDecimalString(k.bestAsk), spread: k.spread && toDecimalString(k.spread), mid: k.mid && toDecimalString(k.mid), imbalanceTop5: k.imbalance?.toFixed(4) ?? null },
+          metrics: {
+            bestBid: k.bestBid && toDecimalString(k.bestBid),
+            bestAsk: k.bestAsk && toDecimalString(k.bestAsk),
+            spread: k.spread && toDecimalString(k.spread),
+            mid: k.mid && toDecimalString(k.mid),
+            imbalanceTop5: k.imbalance?.toFixed(4) ?? null,
+          },
         };
       }
     }
-    const [fees, profile] = await Promise.all([call(() => provider.getFeeSchedule(marketId)), call(() => provider.getCapabilityProfile(marketId))]);
-    return { market, dataNotice: dataNotice(market), displayPermission: 'ALLOW', bookPermission: bookRights.outcome, books, feeSchedule: fees, capabilityProfile: profile };
+    const [fees, profile] = await Promise.all([
+      call(() => provider.getFeeSchedule(marketId)),
+      call(() => provider.getCapabilityProfile(marketId)),
+    ]);
+    return {
+      market,
+      dataNotice: dataNotice(market),
+      displayPermission: 'ALLOW',
+      bookPermission: bookRights.outcome,
+      books,
+      feeSchedule: fees,
+      capabilityProfile: profile,
+    };
   });
 
   app.get('/markets/:marketId/history', guard, async (req) => {
     const { marketId } = z.object({ marketId: z.string().min(1).max(200) }).parse(req.params);
-    const q = z.object({ outcomeId: z.string().max(50).default('yes'), minutes: z.coerce.number().int().min(1).max(7 * 24 * 60).default(120) }).parse(req.query);
+    const q = z
+      .object({
+        outcomeId: z.string().max(50).default('yes'),
+        minutes: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(7 * 24 * 60)
+          .default(120),
+      })
+      .parse(req.query);
     const market = await call(() => provider.getMarket(marketId));
     if (!market) throw new AppError('NOT_FOUND', 404, 'Market not found');
     const rights = await displayRights(market, 'HISTORICAL');
-    if (rights.outcome !== 'ALLOW') throw new AppError('DATA_RIGHTS_DENIED', 403, 'Display of historical data is not permitted', rights);
+    if (rights.outcome !== 'ALLOW')
+      throw new AppError(
+        'DATA_RIGHTS_DENIED',
+        403,
+        'Display of historical data is not permitted',
+        rights,
+      );
     const to = now();
-    const points = await call(() => provider.getPriceHistory(marketId, q.outcomeId, new Date(to.getTime() - q.minutes * 60_000), to));
+    const points = await call(() =>
+      provider.getPriceHistory(
+        marketId,
+        q.outcomeId,
+        new Date(to.getTime() - q.minutes * 60_000),
+        to,
+      ),
+    );
     return { marketId, outcomeId: q.outcomeId, dataClass: market.provenance.dataClass, points };
   });
 }

@@ -18,7 +18,11 @@ import { registerPortfolioRoutes } from './portfolio/routes';
 import { ReportService } from './reports/service';
 import { registerReportRoutes } from './reports/routes';
 import { registerSettingsRoutes } from './settings/routes';
-import { DEFAULT_PAPER_ASSUMPTIONS, PaperExecutionEngine, type ExecutionPort } from './trading/execution';
+import {
+  DEFAULT_PAPER_ASSUMPTIONS,
+  PaperExecutionEngine,
+  type ExecutionPort,
+} from './trading/execution';
 import { PaperTradingService } from './trading/paperService';
 import { TradeReportRepository } from './trading/repository';
 import { registerTradingRoutes } from './trading/routes';
@@ -42,7 +46,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: loggerOptions(config),
     genReqId: (req) => {
       const incoming = req.headers['x-request-id'];
-      return typeof incoming === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(incoming) ? incoming : randomUUID();
+      return typeof incoming === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(incoming)
+        ? incoming
+        : randomUUID();
     },
     bodyLimit: 256 * 1024,
     trustProxy: config.APP_ENV === 'staging' || config.APP_ENV === 'production',
@@ -53,7 +59,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   registerErrorHandler(app);
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(helmet, {
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+  });
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
 

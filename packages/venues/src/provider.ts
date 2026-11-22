@@ -64,7 +64,10 @@ export async function withTimeout<T>(venue: string, ms: number, fn: () => Promis
     return await Promise.race([
       fn(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new ProviderUnavailableError(venue, new Error(`timeout after ${ms}ms`))), ms);
+        timer = setTimeout(
+          () => reject(new ProviderUnavailableError(venue, new Error(`timeout after ${ms}ms`))),
+          ms,
+        );
       }),
     ]);
   } finally {

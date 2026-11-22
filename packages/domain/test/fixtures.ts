@@ -9,7 +9,12 @@ export const feeBps100: FeeSchedule = {
   source: 'unit test',
   effectiveFrom: '2026-01-01T00:00:00Z',
   components: [
-    { type: 'VENUE_TAKER', appliesTo: 'TAKER', model: { kind: 'NOTIONAL_BPS', bps: '100' }, rounding: { dp: 2, mode: 'UP' } },
+    {
+      type: 'VENUE_TAKER',
+      appliesTo: 'TAKER',
+      model: { kind: 'NOTIONAL_BPS', bps: '100' },
+      rounding: { dp: 2, mode: 'UP' },
+    },
   ],
 };
 

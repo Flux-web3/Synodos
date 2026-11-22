@@ -88,9 +88,16 @@ export function evaluateDataRights(
   policy: VenueDataRightsPolicy | null | undefined,
   req: RightsRequest,
 ): RightsDecision {
-  if (!policy) return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_POLICY'], policyId: null, policyVersion: null };
+  if (!policy)
+    return {
+      outcome: 'REVIEW_REQUIRED',
+      reasonCodes: ['NO_POLICY'],
+      policyId: null,
+      policyVersion: null,
+    };
   const base = { policyId: policy.policyId, policyVersion: policy.version };
-  if (policy.venue !== req.venue) return { outcome: 'DENY', reasonCodes: ['POLICY_VENUE_MISMATCH'], ...base };
+  if (policy.venue !== req.venue)
+    return { outcome: 'DENY', reasonCodes: ['POLICY_VENUE_MISMATCH'], ...base };
   switch (policy.status) {
     case 'BLOCKED_BY_TERMS':
       return { outcome: 'DENY', reasonCodes: ['BLOCKED_BY_PUBLISHED_TERMS'], ...base };
@@ -107,8 +114,10 @@ export function evaluateDataRights(
   if (policy.effectiveFrom && req.at < new Date(policy.effectiveFrom)) {
     return { outcome: 'DENY', reasonCodes: ['POLICY_NOT_YET_EFFECTIVE'], ...base };
   }
-  if (!policy.expiresAt) return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_EXPIRY_OR_REVIEW_DATE'], ...base };
-  if (req.at >= new Date(policy.expiresAt)) return { outcome: 'DENY', reasonCodes: ['POLICY_EXPIRED'], ...base };
+  if (!policy.expiresAt)
+    return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_EXPIRY_OR_REVIEW_DATE'], ...base };
+  if (req.at >= new Date(policy.expiresAt))
+    return { outcome: 'DENY', reasonCodes: ['POLICY_EXPIRED'], ...base };
   const grant = policy.grants.find((g) => g.category === req.category);
   if (!grant) return { outcome: 'DENY', reasonCodes: ['CATEGORY_NOT_GRANTED'], ...base };
   const codes: string[] = [];
@@ -124,14 +133,25 @@ export function evaluateDataRights(
  */
 export function combineRightsDecisions(decisions: RightsDecision[]): RightsDecision {
   if (decisions.length === 0) {
-    return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_SOURCES'], policyId: null, policyVersion: null };
+    return {
+      outcome: 'REVIEW_REQUIRED',
+      reasonCodes: ['NO_SOURCES'],
+      policyId: null,
+      policyVersion: null,
+    };
   }
   const rank: Record<RightsOutcome, number> = { ALLOW: 0, REVIEW_REQUIRED: 1, DENY: 2 };
   const worst = decisions.reduce((a, b) => (rank[b.outcome] > rank[a.outcome] ? b : a));
   return {
     outcome: worst.outcome,
-    reasonCodes: [...new Set(decisions.filter((d) => d.outcome === worst.outcome).flatMap((d) => d.reasonCodes))],
+    reasonCodes: [
+      ...new Set(
+        decisions.filter((d) => d.outcome === worst.outcome).flatMap((d) => d.reasonCodes),
+      ),
+    ],
     policyId: decisions.length === 1 ? worst.policyId : 'COMBINED',
-    policyVersion: decisions.map((d) => `${d.policyId ?? 'none'}@${d.policyVersion ?? 'none'}`).join(','),
+    policyVersion: decisions
+      .map((d) => `${d.policyId ?? 'none'}@${d.policyVersion ?? 'none'}`)
+      .join(','),
   };
 }

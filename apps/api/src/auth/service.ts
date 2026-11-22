@@ -8,7 +8,10 @@ import type { Mailer } from '../mail/mailer';
 import { defaultRiskPolicy } from '../trading/defaults';
 import { getDummyHash, hashPassword, newToken, tokenHash, verifyPassword } from './crypto';
 
-export const Email = z.email().max(320).transform((e) => e.trim());
+export const Email = z
+  .email()
+  .max(320)
+  .transform((e) => e.trim());
 // NIST SP 800-63B: length over composition rules. 128 cap bounds hashing cost.
 export const Password = z.string().min(12, 'Password must be at least 12 characters').max(128);
 
@@ -44,7 +47,11 @@ export class IdentityService {
     }
   }
 
-  async register(input: { email: string; password: string; displayName: string | null }): Promise<{ user: AuthUser; token: string }> {
+  async register(input: {
+    email: string;
+    password: string;
+    displayName: string | null;
+  }): Promise<{ user: AuthUser; token: string }> {
     const email = Email.parse(input.email);
     Password.parse(input.password);
     this.assertPasswordAcceptable(input.password, email);
@@ -71,8 +78,16 @@ export class IdentityService {
           [p[0]!.id, userId, this.config.PAPER_STARTING_CASH],
         );
         const token = await this.createSession(tx, userId);
-        await audit(tx, { actorType: 'USER', actorId: userId, subjectUserId: userId, action: 'auth.registered' });
-        return { user: { id: userId, email, displayName: input.displayName, emailVerified: false }, token };
+        await audit(tx, {
+          actorType: 'USER',
+          actorId: userId,
+          subjectUserId: userId,
+          action: 'auth.registered',
+        });
+        return {
+          user: { id: userId, email, displayName: input.displayName, emailVerified: false },
+          token,
+        };
       });
     } catch (err) {
       if ((err as { code?: string }).code === '23505') {
@@ -83,9 +98,19 @@ export class IdentityService {
     }
   }
 
-  async login(input: { email: string; password: string }): Promise<{ user: AuthUser; token: string }> {
+  async login(input: {
+    email: string;
+    password: string;
+  }): Promise<{ user: AuthUser; token: string }> {
     const email = normalize(input.email);
-    const { rows } = await this.db.query<{ id: string; email: string; display_name: string | null; password_hash: string; status: string; email_verified_at: Date | null }>(
+    const { rows } = await this.db.query<{
+      id: string;
+      email: string;
+      display_name: string | null;
+      password_hash: string;
+      status: string;
+      email_verified_at: Date | null;
+    }>(
       'SELECT id, email, display_name, password_hash, status, email_verified_at FROM users WHERE email_normalized = $1',
       [email],
     );
@@ -96,15 +121,33 @@ export class IdentityService {
     }
     const ok = await verifyPassword(row.password_hash, input.password);
     if (!ok || row.status !== 'ACTIVE') {
-      await audit(this.db, { actorType: 'USER', actorId: null, subjectUserId: row.id, action: 'auth.login_failed' });
+      await audit(this.db, {
+        actorType: 'USER',
+        actorId: null,
+        subjectUserId: row.id,
+        action: 'auth.login_failed',
+      });
       throw INVALID_CREDENTIALS();
     }
     const token = await withTransaction(this.db, async (tx) => {
       const t = await this.createSession(tx, row.id);
-      await audit(tx, { actorType: 'USER', actorId: row.id, subjectUserId: row.id, action: 'auth.login' });
+      await audit(tx, {
+        actorType: 'USER',
+        actorId: row.id,
+        subjectUserId: row.id,
+        action: 'auth.login',
+      });
       return t;
     });
-    return { user: { id: row.id, email: row.email, displayName: row.display_name, emailVerified: !!row.email_verified_at }, token };
+    return {
+      user: {
+        id: row.id,
+        email: row.email,
+        displayName: row.display_name,
+        emailVerified: !!row.email_verified_at,
+      },
+      token,
+    };
   }
 
   private async createSession(q: Queryable, userId: string): Promise<string> {
@@ -112,7 +155,12 @@ export class IdentityService {
     const now = Date.now();
     await q.query(
       `INSERT INTO sessions (user_id, token_hash, idle_expires_at, absolute_expires_at) VALUES ($1, $2, $3, $4)`,
-      [userId, tokenHash(token), new Date(now + this.config.SESSION_IDLE_HOURS * 3600_000), new Date(now + this.config.SESSION_ABSOLUTE_DAYS * 86_400_000)],
+      [
+        userId,
+        tokenHash(token),
+        new Date(now + this.config.SESSION_IDLE_HOURS * 3600_000),
+        new Date(now + this.config.SESSION_ABSOLUTE_DAYS * 86_400_000),
+      ],
     );
     return token;
   }
@@ -121,8 +169,13 @@ export class IdentityService {
   async authenticate(token: string | undefined): Promise<SessionContext | null> {
     if (!token || token.length > 200) return null;
     const { rows } = await this.db.query<{
-      session_id: string; user_id: string; email: string; display_name: string | null; email_verified_at: Date | null;
-      last_seen_at: Date; absolute_expires_at: Date;
+      session_id: string;
+      user_id: string;
+      email: string;
+      display_name: string | null;
+      email_verified_at: Date | null;
+      last_seen_at: Date;
+      absolute_expires_at: Date;
     }>(
       `SELECT s.id AS session_id, u.id AS user_id, u.email, u.display_name, u.email_verified_at, s.last_seen_at, s.absolute_expires_at
          FROM sessions s JOIN users u ON u.id = s.user_id
@@ -133,18 +186,39 @@ export class IdentityService {
     const r = rows[0];
     if (!r) return null;
     if (Date.now() - r.last_seen_at.getTime() > 5 * 60_000) {
-      const idle = new Date(Math.min(Date.now() + this.config.SESSION_IDLE_HOURS * 3600_000, r.absolute_expires_at.getTime()));
-      await this.db.query('UPDATE sessions SET last_seen_at = now(), idle_expires_at = $2 WHERE id = $1', [r.session_id, idle]);
+      const idle = new Date(
+        Math.min(
+          Date.now() + this.config.SESSION_IDLE_HOURS * 3600_000,
+          r.absolute_expires_at.getTime(),
+        ),
+      );
+      await this.db.query(
+        'UPDATE sessions SET last_seen_at = now(), idle_expires_at = $2 WHERE id = $1',
+        [r.session_id, idle],
+      );
     }
     return {
       sessionId: r.session_id,
-      user: { id: r.user_id, email: r.email, displayName: r.display_name, emailVerified: !!r.email_verified_at },
+      user: {
+        id: r.user_id,
+        email: r.email,
+        displayName: r.display_name,
+        emailVerified: !!r.email_verified_at,
+      },
     };
   }
 
   async logout(ctx: SessionContext): Promise<void> {
-    await this.db.query(`UPDATE sessions SET revoked_at = now(), revoked_reason = 'LOGOUT' WHERE id = $1 AND revoked_at IS NULL`, [ctx.sessionId]);
-    await audit(this.db, { actorType: 'USER', actorId: ctx.user.id, subjectUserId: ctx.user.id, action: 'auth.logout' });
+    await this.db.query(
+      `UPDATE sessions SET revoked_at = now(), revoked_reason = 'LOGOUT' WHERE id = $1 AND revoked_at IS NULL`,
+      [ctx.sessionId],
+    );
+    await audit(this.db, {
+      actorType: 'USER',
+      actorId: ctx.user.id,
+      subjectUserId: ctx.user.id,
+      action: 'auth.logout',
+    });
   }
 
   /** Always resolves without revealing whether the account exists. */
@@ -160,13 +234,24 @@ export class IdentityService {
     const token = newToken();
     await withTransaction(this.db, async (tx) => {
       // Only the newest token is valid.
-      await tx.query('UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [user.id]);
-      await tx.query('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)', [
-        user.id,
-        tokenHash(token),
-        new Date(Date.now() + this.config.PASSWORD_RESET_TTL_MINUTES * 60_000),
-      ]);
-      await audit(tx, { actorType: 'USER', actorId: null, subjectUserId: user.id, action: 'auth.password_reset_requested' });
+      await tx.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id],
+      );
+      await tx.query(
+        'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
+        [
+          user.id,
+          tokenHash(token),
+          new Date(Date.now() + this.config.PASSWORD_RESET_TTL_MINUTES * 60_000),
+        ],
+      );
+      await audit(tx, {
+        actorType: 'USER',
+        actorId: null,
+        subjectUserId: user.id,
+        action: 'auth.password_reset_requested',
+      });
     });
     // Token travels in the URL fragment: browsers do not send fragments to servers or in Referer headers.
     await this.mailer.send({
@@ -190,29 +275,56 @@ export class IdentityService {
       if (!t) throw new AppError('VALIDATION_FAILED', 400, 'Reset link is invalid or has expired');
       this.assertPasswordAcceptable(newPassword, t.email);
       await tx.query('UPDATE password_reset_tokens SET used_at = now() WHERE id = $1', [t.id]);
-      await tx.query('UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1', [t.user_id, passwordHash]);
-      await tx.query(`UPDATE sessions SET revoked_at = now(), revoked_reason = 'PASSWORD_RESET' WHERE user_id = $1 AND revoked_at IS NULL`, [t.user_id]);
-      await audit(tx, { actorType: 'USER', actorId: t.user_id, subjectUserId: t.user_id, action: 'auth.password_reset_completed' });
+      await tx.query(
+        'UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1',
+        [t.user_id, passwordHash],
+      );
+      await tx.query(
+        `UPDATE sessions SET revoked_at = now(), revoked_reason = 'PASSWORD_RESET' WHERE user_id = $1 AND revoked_at IS NULL`,
+        [t.user_id],
+      );
+      await audit(tx, {
+        actorType: 'USER',
+        actorId: t.user_id,
+        subjectUserId: t.user_id,
+        action: 'auth.password_reset_completed',
+      });
       return t.email;
     });
-    await this.mailer.send({ to: email, kind: 'PASSWORD_CHANGED', subject: 'Your SYNODOS password was changed', text: 'Your password was just reset. All sessions were signed out. If this was not you, reset your password immediately.' });
+    await this.mailer.send({
+      to: email,
+      kind: 'PASSWORD_CHANGED',
+      subject: 'Your SYNODOS password was changed',
+      text: 'Your password was just reset. All sessions were signed out. If this was not you, reset your password immediately.',
+    });
   }
 
   async changePassword(ctx: SessionContext, current: string, next: string): Promise<void> {
     Password.parse(next);
-    const { rows } = await this.db.query<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [ctx.user.id]);
+    const { rows } = await this.db.query<{ password_hash: string }>(
+      'SELECT password_hash FROM users WHERE id = $1',
+      [ctx.user.id],
+    );
     if (!rows[0] || !(await verifyPassword(rows[0].password_hash, current))) {
       throw new AppError('UNAUTHENTICATED', 401, 'Current password is incorrect');
     }
     this.assertPasswordAcceptable(next, ctx.user.email);
     const passwordHash = await hashPassword(next);
     await withTransaction(this.db, async (tx) => {
-      await tx.query('UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1', [ctx.user.id, passwordHash]);
+      await tx.query(
+        'UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1',
+        [ctx.user.id, passwordHash],
+      );
       await tx.query(
         `UPDATE sessions SET revoked_at = now(), revoked_reason = 'PASSWORD_CHANGED' WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,
         [ctx.user.id, ctx.sessionId],
       );
-      await audit(tx, { actorType: 'USER', actorId: ctx.user.id, subjectUserId: ctx.user.id, action: 'auth.password_changed' });
+      await audit(tx, {
+        actorType: 'USER',
+        actorId: ctx.user.id,
+        subjectUserId: ctx.user.id,
+        action: 'auth.password_changed',
+      });
     });
   }
 }

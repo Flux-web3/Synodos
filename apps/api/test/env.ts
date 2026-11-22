@@ -1,6 +1,8 @@
 import { loadConfig, type AppConfig } from '../src/config';
 
-export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
+export const TEST_DATABASE_URL =
+  process.env.TEST_DATABASE_URL ??
+  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return loadConfig({

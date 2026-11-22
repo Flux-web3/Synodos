@@ -18,7 +18,12 @@ const Nullable = <T extends z.ZodTypeAny>(t: T) => t.nullable();
 export const DecisionSnapshot = z.object({
   schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
   // 1. identification
-  identification: z.object({ reportId: z.uuid(), decisionId: z.uuid(), userId: z.uuid(), mode: z.literal('PAPER') }),
+  identification: z.object({
+    reportId: z.uuid(),
+    decisionId: z.uuid(),
+    userId: z.uuid(),
+    mode: z.literal('PAPER'),
+  }),
   // 2. engine & strategy
   strategy: z.object({
     engine: Engine,
@@ -99,7 +104,10 @@ export const DecisionSnapshot = z.object({
     userAssumptions: z.array(z.string()),
     systemAssumptions: z.array(z.string()),
     uncertainties: z.array(z.string()),
-    confidence: z.object({ userStated: z.enum(['LOW', 'MEDIUM', 'HIGH']), dataQuality: z.string() }),
+    confidence: z.object({
+      userStated: z.enum(['LOW', 'MEDIUM', 'HIGH']),
+      dataQuality: z.string(),
+    }),
   }),
   // 17. liquidity & slippage
   liquidity: z.object({
@@ -131,11 +139,21 @@ export const DecisionSnapshot = z.object({
     policyId: z.string(),
     policyVersion: z.number(),
     serviceVersion: z.string(),
-    dataRights: z.object({ outcome: z.string(), reasonCodes: z.array(z.string()), policyId: Nullable(z.string()), policyVersion: Nullable(z.string()) }),
+    dataRights: z.object({
+      outcome: z.string(),
+      reasonCodes: z.array(z.string()),
+      policyId: Nullable(z.string()),
+      policyVersion: Nullable(z.string()),
+    }),
     capabilityProfile: z.object({ profileId: z.string(), version: z.string() }),
   }),
   // 20. sizing
-  sizing: z.object({ method: z.string(), maxQuantityWithinLimits: DecimalString, bindingConstraint: z.string(), formula: z.string() }),
+  sizing: z.object({
+    method: z.string(),
+    maxQuantityWithinLimits: DecimalString,
+    bindingConstraint: z.string(),
+    formula: z.string(),
+  }),
   // 21–23. entry, exit, stop conditions
   conditions: z.object({
     entry: z.string(),
@@ -154,7 +172,12 @@ export const DecisionSnapshot = z.object({
     probabilityModel: Nullable(z.string()),
   }),
   // paper simulation assumptions (Notion 13 §3C)
-  simulation: z.object({ fillModel: z.string(), simulatedLatencyMs: z.number(), depthHaircut: DecimalString, label: z.literal('PAPER / SIMULATED') }),
+  simulation: z.object({
+    fillModel: z.string(),
+    simulatedLatencyMs: z.number(),
+    depthHaircut: DecimalString,
+    label: z.literal('PAPER / SIMULATED'),
+  }),
   // 26. decision timestamp
   decidedAt: IsoDateTime,
   /** Required report fields with no data at decision time — flagged, never silently omitted. */

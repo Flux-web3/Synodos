@@ -24,11 +24,16 @@ export class ConsoleMailer implements Mailer {
   ) {}
   async send(message: MailMessage): Promise<void> {
     if (this.appEnv !== 'local' && this.appEnv !== 'test') {
-      this.log.error({ kind: message.kind }, 'no production mail transport configured; message not sent');
+      this.log.error(
+        { kind: message.kind },
+        'no production mail transport configured; message not sent',
+      );
       return;
     }
     this.log.info({ kind: message.kind }, 'dev mail generated (printed to stdout, not logged)');
-    process.stdout.write(`\n--- DEV MAIL to ${message.to} ---\n${message.subject}\n${message.text}\n--- END ---\n`);
+    process.stdout.write(
+      `\n--- DEV MAIL to ${message.to} ---\n${message.subject}\n${message.text}\n--- END ---\n`,
+    );
   }
 }
 

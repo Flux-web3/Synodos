@@ -14,7 +14,12 @@ export interface PositionState {
   feesPaid: Decimal;
 }
 
-export const EMPTY_POSITION: PositionState = { quantity: ZERO, costBasis: ZERO, realizedPnl: ZERO, feesPaid: ZERO };
+export const EMPTY_POSITION: PositionState = {
+  quantity: ZERO,
+  costBasis: ZERO,
+  realizedPnl: ZERO,
+  feesPaid: ZERO,
+};
 
 export interface AccountingFill {
   side: 'BUY' | 'SELL';
@@ -80,7 +85,11 @@ export interface Mark {
 }
 
 /** Conservative mark: what could actually be realized now, not midpoint or last trade. */
-export function markToExecutableBid(pos: PositionState, bids: readonly BookLevel[], fees: FeeSchedule): Mark {
+export function markToExecutableBid(
+  pos: PositionState,
+  bids: readonly BookLevel[],
+  fees: FeeSchedule,
+): Mark {
   if (pos.quantity.isZero()) {
     return {
       liquidationValue: ZERO,
@@ -110,7 +119,12 @@ export function settle(pos: PositionState, won: boolean, payoutIfTrue: Decimal):
   const payout = won ? payoutIfTrue.times(pos.quantity) : ZERO;
   const realized = payout.minus(pos.costBasis);
   return {
-    position: { quantity: ZERO, costBasis: ZERO, realizedPnl: pos.realizedPnl.plus(realized), feesPaid: pos.feesPaid },
+    position: {
+      quantity: ZERO,
+      costBasis: ZERO,
+      realizedPnl: pos.realizedPnl.plus(realized),
+      feesPaid: pos.feesPaid,
+    },
     realizedPnlDelta: realized,
     cashDelta: payout,
   };

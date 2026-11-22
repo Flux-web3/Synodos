@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bookMetrics, dec, evaluateProbabilityEntry, evaluateScalpRoundTrip, maxQuantityWithinLimits, walkBook } from '../src';
+import {
+  bookMetrics,
+  dec,
+  evaluateProbabilityEntry,
+  evaluateScalpRoundTrip,
+  maxQuantityWithinLimits,
+  walkBook,
+} from '../src';
 import { feeBps100, noFees } from './fixtures';
 
 const asks = [
@@ -20,7 +27,11 @@ describe('walkBook', () => {
     expect(r.averagePrice!.toFixed()).toBe('0.41');
   });
   it('applies a depth haircut and rejects unsorted books', () => {
-    expect(walkBook(asks, 'BUY', dec('100'), dec('0.45'), dec('0.5')).slices.map((s) => s.quantity.toFixed())).toEqual(['50', '50']);
+    expect(
+      walkBook(asks, 'BUY', dec('100'), dec('0.45'), dec('0.5')).slices.map((s) =>
+        s.quantity.toFixed(),
+      ),
+    ).toEqual(['50', '50']);
     expect(() => walkBook([...asks].reverse(), 'BUY', dec('1'), dec('1'))).toThrow(/sorted/);
   });
   it('computes descriptive book metrics', () => {
@@ -65,7 +76,15 @@ describe('evaluateProbabilityEntry', () => {
     expect(r.maxGain.toFixed()).toBe('88.39');
   });
   it('gives no hypothetical P&L to an unfillable remainder', () => {
-    const p = evaluateProbabilityEntry({ probability: dec('0.9'), payoutIfTrue: dec('1'), quantity: dec('1000'), limitPrice: dec('0.41'), asks, bids, feeSchedule: noFees });
+    const p = evaluateProbabilityEntry({
+      probability: dec('0.9'),
+      payoutIfTrue: dec('1'),
+      quantity: dec('1000'),
+      limitPrice: dec('0.41'),
+      asks,
+      bids,
+      feeSchedule: noFees,
+    });
     expect(p.expectedFillQuantity.toFixed()).toBe('100');
     expect(p.unfilledQuantity.toFixed()).toBe('900');
     expect(p.grossEv.toFixed()).toBe('50'); // 0.9×100 − 40
@@ -112,14 +131,30 @@ describe('evaluateScalpRoundTrip', () => {
   });
   it('rejects a stop at or above the target', () => {
     expect(() =>
-      evaluateScalpRoundTrip({ quantity: dec('1'), limitPrice: dec('0.5'), asks, bids, targetExitPrice: dec('0.4'), stopExitPrice: dec('0.4'), assumedTargetProbability: null, tickSize: dec('0.01'), feeSchedule: noFees }),
+      evaluateScalpRoundTrip({
+        quantity: dec('1'),
+        limitPrice: dec('0.5'),
+        asks,
+        bids,
+        targetExitPrice: dec('0.4'),
+        stopExitPrice: dec('0.4'),
+        assumedTargetProbability: null,
+        tickSize: dec('0.01'),
+        feeSchedule: noFees,
+      }),
     ).toThrow(/stop/);
   });
 });
 
 describe('maxQuantityWithinLimits', () => {
   it('floors to the quantity step under the binding cap', () => {
-    const r = maxQuantityWithinLimits({ unitCost: dec('0.4107'), quantityStep: dec('1'), maxPositionNotional: dec('500'), maxLossPerTrade: dec('100'), availableCash: dec('10000') });
+    const r = maxQuantityWithinLimits({
+      unitCost: dec('0.4107'),
+      quantityStep: dec('1'),
+      maxPositionNotional: dec('500'),
+      maxLossPerTrade: dec('100'),
+      availableCash: dec('10000'),
+    });
     expect(r.bindingConstraint).toBe('MAX_LOSS_PER_TRADE');
     expect(r.maxQuantity.toFixed()).toBe('243'); // 100 / 0.4107 = 243.49
   });

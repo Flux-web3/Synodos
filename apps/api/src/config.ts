@@ -8,7 +8,9 @@ const EnvSchema = z
     APP_ENV: z.enum(['local', 'test', 'staging', 'production']),
     HOST: z.string().default('127.0.0.1'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
     DATABASE_URL: z.string().url(),
     DATABASE_SSL: z.enum(['disable', 'require', 'verify-full']).default('disable'),
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
@@ -27,20 +29,38 @@ const EnvSchema = z
   .superRefine((env, ctx) => {
     const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';
     if (deployed && env.DATABASE_SSL === 'disable') {
-      ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'TLS is required outside local/test' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATABASE_SSL'],
+        message: 'TLS is required outside local/test',
+      });
     }
     if (deployed && env.COOKIE_SECURE === false) {
-      ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'Secure cookies are required outside local/test' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: 'Secure cookies are required outside local/test',
+      });
     }
     if (deployed && env.MAIL_TRANSPORT !== 'console') {
-      ctx.addIssue({ code: 'custom', path: ['MAIL_TRANSPORT'], message: 'memory mailer is test-only' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_TRANSPORT'],
+        message: 'memory mailer is test-only',
+      });
     }
     if (deployed && !env.WEB_ORIGIN.startsWith('https://')) {
-      ctx.addIssue({ code: 'custom', path: ['WEB_ORIGIN'], message: 'WEB_ORIGIN must be https outside local/test' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEB_ORIGIN'],
+        message: 'WEB_ORIGIN must be https outside local/test',
+      });
     }
   });
 
-export type AppConfig = Omit<z.infer<typeof EnvSchema>, 'COOKIE_SECURE'> & { COOKIE_SECURE: boolean };
+export type AppConfig = Omit<z.infer<typeof EnvSchema>, 'COOKIE_SECURE'> & {
+  COOKIE_SECURE: boolean;
+};
 
 /** Parse and validate configuration once at startup; invalid config aborts the process. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {

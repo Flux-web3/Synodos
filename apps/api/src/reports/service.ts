@@ -14,7 +14,17 @@ import { AppError } from '../errors';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { toCsv } from './csv';
 
-const REPORT_STATUSES = ['PENDING_EXECUTION', 'OPEN', 'CLOSING', 'CLOSED', 'SETTLED', 'UNFILLED', 'CANCELLED', 'FAILED', 'RECONCILIATION_REQUIRED'] as const;
+const REPORT_STATUSES = [
+  'PENDING_EXECUTION',
+  'OPEN',
+  'CLOSING',
+  'CLOSED',
+  'SETTLED',
+  'UNFILLED',
+  'CANCELLED',
+  'FAILED',
+  'RECONCILIATION_REQUIRED',
+] as const;
 
 export interface ReportListFilter {
   status?: string;
@@ -49,7 +59,17 @@ export class ReportService {
           AND ($4::text IS NULL OR r.trade_type = $4) AND ($5::text IS NULL OR r.market_id = $5)
           AND ($6::timestamptz IS NULL OR r.created_at >= $6) AND ($7::timestamptz IS NULL OR r.created_at < $7)
         ORDER BY r.created_at DESC LIMIT $8 OFFSET $9`,
-      [userId, f.status ?? null, f.engine ?? null, f.tradeType ?? null, f.marketId ?? null, f.from ?? null, f.to ?? null, f.limit, f.offset],
+      [
+        userId,
+        f.status ?? null,
+        f.engine ?? null,
+        f.tradeType ?? null,
+        f.marketId ?? null,
+        f.from ?? null,
+        f.to ?? null,
+        f.limit,
+        f.offset,
+      ],
     );
     return rows.map((r) => ({
       reportId: r.id,
@@ -78,10 +98,24 @@ export class ReportService {
       [userId, limit],
     );
     return rows.map((d) => ({
-      decisionId: d.id, purpose: d.purpose, engine: d.engine, tradeType: d.trade_type, marketId: d.market_id, outcomeId: d.outcome_id,
-      decision: d.decision, reasonCodes: d.reason_codes, riskPolicyVersion: d.risk_policy_version, createdAt: d.created_at, reportId: d.report_id,
+      decisionId: d.id,
+      purpose: d.purpose,
+      engine: d.engine,
+      tradeType: d.trade_type,
+      marketId: d.market_id,
+      outcomeId: d.outcome_id,
+      decision: d.decision,
+      reasonCodes: d.reason_codes,
+      riskPolicyVersion: d.risk_policy_version,
+      createdAt: d.created_at,
+      reportId: d.report_id,
       // Rejected candidates are decisions, never "trades".
-      classification: d.decision === 'REJECT' ? 'REJECTED_CANDIDATE' : d.purpose === 'ENTRY' ? 'AUTHORIZED_ENTRY' : 'AUTHORIZED_EXIT',
+      classification:
+        d.decision === 'REJECT'
+          ? 'REJECTED_CANDIDATE'
+          : d.purpose === 'ENTRY'
+            ? 'AUTHORIZED_ENTRY'
+            : 'AUTHORIZED_EXIT',
     }));
   }
 
@@ -101,29 +135,56 @@ export class ReportService {
       storedHash: r.snapshot_hash as string,
       versionHash: r.version_hash as string,
       recomputedHash: recomputed,
-      status: recomputed === r.snapshot_hash && r.snapshot_hash === r.version_hash ? 'VERIFIED' : 'MISMATCH',
+      status:
+        recomputed === r.snapshot_hash && r.snapshot_hash === r.version_hash
+          ? 'VERIFIED'
+          : 'MISMATCH',
       schemaVersion: r.schema_version as string,
     };
 
     const [orders, orderEvents, fills, events, posRows] = await Promise.all([
-      this.db.query(`SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
+      this.db.query(
+        `SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
                             capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version, created_at, updated_at
-                       FROM orders WHERE report_id = $1 ORDER BY created_at`, [reportId]),
-      this.db.query(`SELECT e.order_id, e.from_status, e.to_status, e.reason, e.actor, e.occurred_at FROM order_events e JOIN orders o ON o.id = e.order_id
-                      WHERE o.report_id = $1 ORDER BY e.id`, [reportId]),
-      this.db.query(`SELECT f.id, f.order_id, o.purpose, f.sequence, f.side, f.price, f.quantity, f.liquidity, f.fees, f.fee_total, f.simulated,
+                       FROM orders WHERE report_id = $1 ORDER BY created_at`,
+        [reportId],
+      ),
+      this.db.query(
+        `SELECT e.order_id, e.from_status, e.to_status, e.reason, e.actor, e.occurred_at FROM order_events e JOIN orders o ON o.id = e.order_id
+                      WHERE o.report_id = $1 ORDER BY e.id`,
+        [reportId],
+      ),
+      this.db.query(
+        `SELECT f.id, f.order_id, o.purpose, f.sequence, f.side, f.price, f.quantity, f.liquidity, f.fees, f.fee_total, f.simulated,
                             f.fill_model_version, f.book_snapshot_id, f.occurred_at
-                       FROM fills f JOIN orders o ON o.id = f.order_id WHERE f.report_id = $1 ORDER BY f.occurred_at, o.created_at, f.sequence`, [reportId]),
-      this.db.query(`SELECT sequence, event_type, phase, payload, actor, occurred_at FROM trade_report_events WHERE report_id = $1 ORDER BY sequence`, [reportId]),
-      this.db.query(`SELECT id, quantity, cost_basis, realized_pnl, fees_paid, status, opened_at, closed_at FROM positions WHERE report_id = $1`, [reportId]),
+                       FROM fills f JOIN orders o ON o.id = f.order_id WHERE f.report_id = $1 ORDER BY f.occurred_at, o.created_at, f.sequence`,
+        [reportId],
+      ),
+      this.db.query(
+        `SELECT sequence, event_type, phase, payload, actor, occurred_at FROM trade_report_events WHERE report_id = $1 ORDER BY sequence`,
+        [reportId],
+      ),
+      this.db.query(
+        `SELECT id, quantity, cost_basis, realized_pnl, fees_paid, status, opened_at, closed_at FROM positions WHERE report_id = $1`,
+        [reportId],
+      ),
     ]);
 
-    const sumBy = (rowsIn: { side: string; price: string; quantity: string; fee_total: string }[], side: string) => {
+    const sumBy = (
+      rowsIn: { side: string; price: string; quantity: string; fee_total: string }[],
+      side: string,
+    ) => {
       const sel = rowsIn.filter((f) => f.side === side);
       const qty = sel.reduce((a, f) => a.plus(dec(f.quantity)), ZERO);
       const notional = sel.reduce((a, f) => a.plus(dec(f.price).times(dec(f.quantity))), ZERO);
       const fees = sel.reduce((a, f) => a.plus(dec(f.fee_total)), ZERO);
-      return { fills: sel.length, quantity: toDecimalString(qty), notional: toDecimalString(notional), fees: toDecimalString(fees), averagePrice: qty.isZero() ? null : notional.dividedBy(qty).toFixed(6) };
+      return {
+        fills: sel.length,
+        quantity: toDecimalString(qty),
+        notional: toDecimalString(notional),
+        fees: toDecimalString(fees),
+        averagePrice: qty.isZero() ? null : notional.dividedBy(qty).toFixed(6),
+      };
     };
     const entry = sumBy(fills.rows, 'BUY');
     const exit = sumBy(fills.rows, 'SELL');
@@ -132,10 +193,19 @@ export class ReportService {
     let mark: unknown = null;
     if (opts.mark && position && position.status === 'OPEN') {
       try {
-        const book = await withTimeout(this.provider.venue, this.providerTimeoutMs, () => this.provider.getOrderBook(r.market_id, r.outcome_id));
-        const fees = await withTimeout(this.provider.venue, this.providerTimeoutMs, () => this.provider.getFeeSchedule(r.market_id));
+        const book = await withTimeout(this.provider.venue, this.providerTimeoutMs, () =>
+          this.provider.getOrderBook(r.market_id, r.outcome_id),
+        );
+        const fees = await withTimeout(this.provider.venue, this.providerTimeoutMs, () =>
+          this.provider.getFeeSchedule(r.market_id),
+        );
         const m = markToExecutableBid(
-          { quantity: dec(position.quantity), costBasis: dec(position.cost_basis), realizedPnl: dec(position.realized_pnl), feesPaid: dec(position.fees_paid) },
+          {
+            quantity: dec(position.quantity),
+            costBasis: dec(position.cost_basis),
+            realizedPnl: dec(position.realized_pnl),
+            feesPaid: dec(position.fees_paid),
+          },
           book.bids,
           fees,
         );
@@ -149,7 +219,10 @@ export class ReportService {
           fullyLiquidatable: m.fullyLiquidatable,
         };
       } catch {
-        mark = { kind: 'UNAVAILABLE', reason: 'Market data provider unavailable; no mark computed' };
+        mark = {
+          kind: 'UNAVAILABLE',
+          reason: 'Market data provider unavailable; no mark computed',
+        };
       }
     }
 
@@ -160,9 +233,14 @@ export class ReportService {
     const facts: string[] = [];
     facts.push(`Entry filled ${entry.quantity} of ${snapshot.order.requestedQuantity} requested.`);
     if (expectedAvg && entry.averagePrice) {
-      facts.push(`Actual average entry price ${entry.averagePrice} vs pre-trade estimate ${dec(expectedAvg).toFixed(6)} (difference ${dec(entry.averagePrice).minus(dec(expectedAvg)).toFixed(6)}).`);
+      facts.push(
+        `Actual average entry price ${entry.averagePrice} vs pre-trade estimate ${dec(expectedAvg).toFixed(6)} (difference ${dec(entry.averagePrice).minus(dec(expectedAvg)).toFixed(6)}).`,
+      );
     }
-    if (r.status === 'CLOSED') facts.push(`Position closed; realized net P&L ${toDecimalString(realized)} after ${toDecimalString(dec(position!.fees_paid))} in fees.`);
+    if (r.status === 'CLOSED')
+      facts.push(
+        `Position closed; realized net P&L ${toDecimalString(realized)} after ${toDecimalString(dec(position!.fees_paid))} in fees.`,
+      );
     facts.push(
       snapshot.market.status === 'RESOLVED'
         ? 'Market resolved; forecast scoring is available once settlement is recorded.'
@@ -171,14 +249,26 @@ export class ReportService {
 
     return {
       report: {
-        reportId: r.id, label: 'PAPER / SIMULATED', mode: r.mode, status: r.status, engine: r.engine, tradeType: r.trade_type,
-        marketId: r.market_id, outcomeId: r.outcome_id, createdAt: r.created_at, updatedAt: r.updated_at, closedAt: r.closed_at,
+        reportId: r.id,
+        label: 'PAPER / SIMULATED',
+        mode: r.mode,
+        status: r.status,
+        engine: r.engine,
+        tradeType: r.trade_type,
+        marketId: r.market_id,
+        outcomeId: r.outcome_id,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        closedAt: r.closed_at,
         narrativeStatus: r.narrative_status,
       },
       integrity,
       preTrade: snapshot,
       execution: {
-        orders: orders.rows.map((o) => ({ ...o, events: orderEvents.rows.filter((e) => e.order_id === o.id) })),
+        orders: orders.rows.map((o) => ({
+          ...o,
+          events: orderEvents.rows.filter((e) => e.order_id === o.id),
+        })),
         fills: fills.rows,
         entry,
         exit,
@@ -188,33 +278,71 @@ export class ReportService {
         mark,
         realizedPnl: position ? position.realized_pnl : '0',
         feesPaid: position ? position.fees_paid : '0',
-        returnOnCost: position && r.status === 'CLOSED' && !costIn.isZero() ? realized.dividedBy(costIn).toFixed(6) : null,
+        returnOnCost:
+          position && r.status === 'CLOSED' && !costIn.isZero()
+            ? realized.dividedBy(costIn).toFixed(6)
+            : null,
         exitReason: closedEvent?.payload?.exitReason ?? null,
         holdingSeconds: closedEvent?.payload?.holdingSeconds ?? null,
         thesisOutcome: 'INCONCLUSIVE',
         analysis: facts,
-        analysisMethod: 'Deterministic facts derived from persisted fills and ledger entries; no generated narrative.',
+        analysisMethod:
+          'Deterministic facts derived from persisted fills and ledger entries; no generated narrative.',
       },
       timeline: events.rows,
     };
   }
 
   private async assertExportRights(userId: string, marketId: string): Promise<void> {
-    const { rows } = await this.db.query<{ venue_id: string }>('SELECT venue_id FROM markets WHERE market_id = $1', [marketId]);
+    const { rows } = await this.db.query<{ venue_id: string }>(
+      'SELECT venue_id FROM markets WHERE market_id = $1',
+      [marketId],
+    );
     const venue = rows[0]?.venue_id as Parameters<typeof loadDataRightsPolicy>[1] | undefined;
     if (!venue) throw new AppError('NOT_FOUND', 404, 'Market not found');
     const decision = evaluateDataRights(await loadDataRightsPolicy(this.db, venue), {
-      venue, category: 'ORDER_BOOKS', purpose: 'EXPORT', form: 'NORMALIZED', at: this.now(),
+      venue,
+      category: 'ORDER_BOOKS',
+      purpose: 'EXPORT',
+      form: 'NORMALIZED',
+      at: this.now(),
     });
     if (decision.outcome !== 'ALLOW') {
-      await audit(this.db, { actorType: 'USER', actorId: userId, subjectUserId: userId, action: 'report.export_denied', metadata: { venue, reasonCodes: decision.reasonCodes } });
-      throw new AppError('DATA_RIGHTS_DENIED', 403, 'Export blocked: venue data-rights policy does not permit export', decision);
+      await audit(this.db, {
+        actorType: 'USER',
+        actorId: userId,
+        subjectUserId: userId,
+        action: 'report.export_denied',
+        metadata: { venue, reasonCodes: decision.reasonCodes },
+      });
+      throw new AppError(
+        'DATA_RIGHTS_DENIED',
+        403,
+        'Export blocked: venue data-rights policy does not permit export',
+        decision,
+      );
     }
   }
 
-  private async recordExport(userId: string, reportId: string | null, format: 'JSON' | 'CSV', scope: 'REPORT' | 'HISTORY'): Promise<void> {
-    await this.db.query('INSERT INTO trade_report_exports (user_id, report_id, format, scope) VALUES ($1, $2, $3, $4)', [userId, reportId, format, scope]);
-    await audit(this.db, { actorType: 'USER', actorId: userId, subjectUserId: userId, action: 'report.exported', entityType: 'trade_report', entityId: reportId ?? 'history', metadata: { format, scope } });
+  private async recordExport(
+    userId: string,
+    reportId: string | null,
+    format: 'JSON' | 'CSV',
+    scope: 'REPORT' | 'HISTORY',
+  ): Promise<void> {
+    await this.db.query(
+      'INSERT INTO trade_report_exports (user_id, report_id, format, scope) VALUES ($1, $2, $3, $4)',
+      [userId, reportId, format, scope],
+    );
+    await audit(this.db, {
+      actorType: 'USER',
+      actorId: userId,
+      subjectUserId: userId,
+      action: 'report.exported',
+      entityType: 'trade_report',
+      entityId: reportId ?? 'history',
+      metadata: { format, scope },
+    });
   }
 
   async exportJson(userId: string, reportId: string) {
@@ -222,8 +350,16 @@ export class ReportService {
     await this.assertExportRights(userId, view.report.marketId);
     await this.recordExport(userId, reportId, 'JSON', 'REPORT');
     // Redaction: internal user id is replaced; no secrets exist in reports by construction.
-    const preTrade = { ...view.preTrade, identification: { ...view.preTrade.identification, userId: 'REDACTED' } };
-    return { exportedAt: this.now().toISOString(), exportFormatVersion: 'tdr-export-v1', ...view, preTrade };
+    const preTrade = {
+      ...view.preTrade,
+      identification: { ...view.preTrade.identification, userId: 'REDACTED' },
+    };
+    return {
+      exportedAt: this.now().toISOString(),
+      exportFormatVersion: 'tdr-export-v1',
+      ...view,
+      preTrade,
+    };
   }
 
   async exportCsv(userId: string, reportId: string): Promise<string> {
@@ -231,8 +367,36 @@ export class ReportService {
     await this.assertExportRights(userId, view.report.marketId);
     await this.recordExport(userId, reportId, 'CSV', 'REPORT');
     return toCsv(
-      ['report_id', 'label', 'record_type', 'purpose', 'order_id', 'sequence', 'side', 'price', 'quantity', 'fee_total', 'fill_model', 'book_snapshot_id', 'occurred_at'],
-      view.execution.fills.map((f) => [view.report.reportId, 'PAPER / SIMULATED', 'FILL', f.purpose, f.order_id, f.sequence, f.side, f.price, f.quantity, f.fee_total, f.fill_model_version, f.book_snapshot_id, f.occurred_at]),
+      [
+        'report_id',
+        'label',
+        'record_type',
+        'purpose',
+        'order_id',
+        'sequence',
+        'side',
+        'price',
+        'quantity',
+        'fee_total',
+        'fill_model',
+        'book_snapshot_id',
+        'occurred_at',
+      ],
+      view.execution.fills.map((f) => [
+        view.report.reportId,
+        'PAPER / SIMULATED',
+        'FILL',
+        f.purpose,
+        f.order_id,
+        f.sequence,
+        f.side,
+        f.price,
+        f.quantity,
+        f.fee_total,
+        f.fill_model_version,
+        f.book_snapshot_id,
+        f.occurred_at,
+      ]),
     );
   }
 
@@ -241,8 +405,38 @@ export class ReportService {
     for (const m of new Set(list.map((l) => l.marketId))) await this.assertExportRights(userId, m);
     await this.recordExport(userId, null, 'CSV', 'HISTORY');
     return toCsv(
-      ['report_id', 'label', 'status', 'engine', 'trade_type', 'market_id', 'outcome_id', 'question', 'created_at', 'closed_at', 'entry_filled_quantity', 'open_quantity', 'realized_pnl', 'fees_paid'],
-      list.map((l) => [l.reportId, l.label, l.status, l.engine, l.tradeType, l.marketId, l.outcomeId, l.question, l.createdAt, l.closedAt, l.entryFilledQuantity, l.openQuantity, l.realizedPnl, l.feesPaid]),
+      [
+        'report_id',
+        'label',
+        'status',
+        'engine',
+        'trade_type',
+        'market_id',
+        'outcome_id',
+        'question',
+        'created_at',
+        'closed_at',
+        'entry_filled_quantity',
+        'open_quantity',
+        'realized_pnl',
+        'fees_paid',
+      ],
+      list.map((l) => [
+        l.reportId,
+        l.label,
+        l.status,
+        l.engine,
+        l.tradeType,
+        l.marketId,
+        l.outcomeId,
+        l.question,
+        l.createdAt,
+        l.closedAt,
+        l.entryFilledQuantity,
+        l.openQuantity,
+        l.realizedPnl,
+        l.feesPaid,
+      ]),
     );
   }
 }

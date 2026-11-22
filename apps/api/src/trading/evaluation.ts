@@ -27,13 +27,19 @@ import {
   type ScalpRoundTripEvaluation,
   type SizingResult,
 } from '@synodos/domain';
-import { MarketNotFoundError, ProviderUnavailableError, withTimeout, type MarketDataProvider } from '@synodos/venues';
+import {
+  MarketNotFoundError,
+  ProviderUnavailableError,
+  withTimeout,
+  type MarketDataProvider,
+} from '@synodos/venues';
 import type { Db } from '../db/pool';
 import { AppError } from '../errors';
 import { loadDataRightsPolicy } from './referenceData';
 import { accountMetrics, getPortfolio, loadRiskPolicy, type PortfolioRow } from './repository';
 
-export const ser = (d: Decimal | null | undefined): string | null => (d == null ? null : toDecimalString(d));
+export const ser = (d: Decimal | null | undefined): string | null =>
+  d == null ? null : toDecimalString(d);
 
 export interface MarketContext {
   market: CanonicalMarket;
@@ -44,7 +50,12 @@ export interface MarketContext {
 }
 
 /** Fetch everything a decision needs from the provider, with explicit timeouts. */
-export async function loadMarketContext(provider: MarketDataProvider, timeoutMs: number, marketId: string, outcomeId: string): Promise<MarketContext> {
+export async function loadMarketContext(
+  provider: MarketDataProvider,
+  timeoutMs: number,
+  marketId: string,
+  outcomeId: string,
+): Promise<MarketContext> {
   try {
     const market = await withTimeout(provider.venue, timeoutMs, () => provider.getMarket(marketId));
     if (!market) throw new AppError('NOT_FOUND', 404, 'Market not found');
@@ -58,14 +69,32 @@ export async function loadMarketContext(provider: MarketDataProvider, timeoutMs:
     return { market, outcome, book, feeSchedule, profile };
   } catch (err) {
     if (err instanceof AppError) throw err;
-    if (err instanceof MarketNotFoundError) throw new AppError('NOT_FOUND', 404, 'Market not found');
-    if (err instanceof ProviderUnavailableError) throw new AppError('PROVIDER_UNAVAILABLE', 503, 'Market data provider unavailable; no trade evaluated', undefined, { cause: err });
-    throw new AppError('PROVIDER_UNAVAILABLE', 503, 'Market data provider error; no trade evaluated', undefined, { cause: err });
+    if (err instanceof MarketNotFoundError)
+      throw new AppError('NOT_FOUND', 404, 'Market not found');
+    if (err instanceof ProviderUnavailableError)
+      throw new AppError(
+        'PROVIDER_UNAVAILABLE',
+        503,
+        'Market data provider unavailable; no trade evaluated',
+        undefined,
+        { cause: err },
+      );
+    throw new AppError(
+      'PROVIDER_UNAVAILABLE',
+      503,
+      'Market data provider error; no trade evaluated',
+      undefined,
+      { cause: err },
+    );
   }
 }
 
 /** Rights needed to use a book for a trade decision that is persisted and shown back to the user. */
-export async function tradeDataRights(db: Db, market: CanonicalMarket, at: Date): Promise<RightsDecision> {
+export async function tradeDataRights(
+  db: Db,
+  market: CanonicalMarket,
+  at: Date,
+): Promise<RightsDecision> {
   const policy = await loadDataRightsPolicy(db, market.venue);
   const uses = [
     { category: 'ORDER_BOOKS', purpose: 'RESEARCH_MODEL_INPUT', form: 'NORMALIZED' },
@@ -74,7 +103,9 @@ export async function tradeDataRights(db: Db, market: CanonicalMarket, at: Date)
     { category: 'ORDER_BOOKS', purpose: 'CUSTOMER_DISPLAY', form: 'NORMALIZED' },
     { category: 'MARKET_METADATA', purpose: 'PERSISTENCE', form: 'NORMALIZED' },
   ] as const;
-  return combineRightsDecisions(uses.map((u) => evaluateDataRights(policy, { venue: market.venue, ...u, at })));
+  return combineRightsDecisions(
+    uses.map((u) => evaluateDataRights(policy, { venue: market.venue, ...u, at })),
+  );
 }
 
 export interface EntryEvaluation {
@@ -94,9 +125,17 @@ export interface EntryEvaluation {
   risk: RiskDecision;
 }
 
-type EntryInput = Pick<PaperPreviewRequest, 'engine' | 'marketId' | 'outcomeId' | 'quantity' | 'limitPrice' | 'timeInForce'> & {
+type EntryInput = Pick<
+  PaperPreviewRequest,
+  'engine' | 'marketId' | 'outcomeId' | 'quantity' | 'limitPrice' | 'timeInForce'
+> & {
   probability: { value: string } | null;
-  scalp: { targetExitPrice: string; stopExitPrice: string; maxHoldSeconds: number; assumedTargetProbability: string | null } | null;
+  scalp: {
+    targetExitPrice: string;
+    stopExitPrice: string;
+    maxHoldSeconds: number;
+    assumedTargetProbability: string | null;
+  } | null;
   /** The user's thesis-invalidation / exit conditions text; required by risk for probability trades. */
   exitConditions: string | null;
 };
@@ -106,7 +145,13 @@ type EntryInput = Pick<PaperPreviewRequest, 'engine' | 'marketId' | 'outcomeId' 
  * numbers in the preview and in the frozen report snapshot.
  */
 export async function evaluateEntry(
-  deps: { db: Db; provider: MarketDataProvider; providerTimeoutMs: number; now: () => Date; depthHaircut: string },
+  deps: {
+    db: Db;
+    provider: MarketDataProvider;
+    providerTimeoutMs: number;
+    now: () => Date;
+    depthHaircut: string;
+  },
   userId: string,
   input: EntryInput,
 ): Promise<EntryEvaluation> {
@@ -115,10 +160,17 @@ export async function evaluateEntry(
   if (quantity.lessThanOrEqualTo(0) || limitPrice.lessThanOrEqualTo(0)) {
     throw new AppError('VALIDATION_FAILED', 400, 'quantity and limitPrice must be positive');
   }
-  if (input.engine === 'PROBABILITY' && !input.probability) throw new AppError('VALIDATION_FAILED', 400, 'Probability estimate required');
-  if (input.engine === 'SCALP' && !input.scalp) throw new AppError('VALIDATION_FAILED', 400, 'Scalp exit plan required');
+  if (input.engine === 'PROBABILITY' && !input.probability)
+    throw new AppError('VALIDATION_FAILED', 400, 'Probability estimate required');
+  if (input.engine === 'SCALP' && !input.scalp)
+    throw new AppError('VALIDATION_FAILED', 400, 'Scalp exit plan required');
 
-  const ctx = await loadMarketContext(deps.provider, deps.providerTimeoutMs, input.marketId, input.outcomeId);
+  const ctx = await loadMarketContext(
+    deps.provider,
+    deps.providerTimeoutMs,
+    input.marketId,
+    input.outcomeId,
+  );
   const now = deps.now();
   const order: OrderRequest = {
     side: 'BUY',
@@ -162,7 +214,9 @@ export async function evaluateEntry(
           bids: ctx.book.bids,
           targetExitPrice: dec(s.targetExitPrice),
           stopExitPrice: dec(s.stopExitPrice),
-          assumedTargetProbability: s.assumedTargetProbability ? dec(s.assumedTargetProbability) : null,
+          assumedTargetProbability: s.assumedTargetProbability
+            ? dec(s.assumedTargetProbability)
+            : null,
           tickSize: dec(ctx.market.tickSize),
           feeSchedule: ctx.feeSchedule,
           depthHaircut: dec(deps.depthHaircut),
@@ -177,7 +231,11 @@ export async function evaluateEntry(
 
   const metrics = bookMetrics(ctx.book.bids, ctx.book.asks);
   const filled = probability?.expectedFillQuantity ?? scalp?.expectedFillQuantity ?? null;
-  const expectedCost = probability ? probability.expectedNotional.plus(probability.expectedFeesTotal) : scalp ? scalp.entryCost : null;
+  const expectedCost = probability
+    ? probability.expectedNotional.plus(probability.expectedFeesTotal)
+    : scalp
+      ? scalp.entryCost
+      : null;
   const sizing =
     expectedCost && filled && filled.greaterThan(0)
       ? maxQuantityWithinLimits({
@@ -194,7 +252,11 @@ export async function evaluateEntry(
       mode: 'PAPER',
       engine: input.engine,
       now,
-      market: { status: ctx.market.status, instrumentFamily: ctx.market.instrumentFamily, closeTime: new Date(ctx.market.closeTime) },
+      market: {
+        status: ctx.market.status,
+        instrumentFamily: ctx.market.instrumentFamily,
+        closeTime: new Date(ctx.market.closeTime),
+      },
       bookReceivedAt: new Date(ctx.book.provenance.receivedAt),
       dataRights: rights,
       capability,
@@ -217,12 +279,31 @@ export async function evaluateEntry(
         stopLoss: input.scalp ? dec(input.scalp.stopExitPrice) : null,
         maxHoldSeconds: input.scalp?.maxHoldSeconds ?? null,
       },
-      account: { availableCash: dec(account.cash), marketExposure: dec(account.marketExposure), realizedPnlToday: dec(account.realizedToday) },
+      account: {
+        availableCash: dec(account.cash),
+        marketExposure: dec(account.marketExposure),
+        realizedPnlToday: dec(account.realizedToday),
+      },
     },
     policy,
   );
 
-  return { now, ctx, order, rights, capability, feeScheduleKnown, probability, scalp, expectedCost, sizing, account, portfolio, policy, risk };
+  return {
+    now,
+    ctx,
+    order,
+    rights,
+    capability,
+    feeScheduleKnown,
+    probability,
+    scalp,
+    expectedCost,
+    sizing,
+    account,
+    portfolio,
+    policy,
+    risk,
+  };
 }
 
 /** JSON-safe view of an evaluation (decimal strings only). Used for previews and the decision log. */
@@ -234,7 +315,12 @@ export function serializeEvaluation(e: EntryEvaluation) {
     label: 'PAPER / SIMULATED',
     dataClass: e.ctx.book.provenance.dataClass,
     evaluatedAt: e.now.toISOString(),
-    market: { marketId: e.ctx.market.marketId, question: e.ctx.market.question, status: e.ctx.market.status, instrumentFamily: e.ctx.market.instrumentFamily },
+    market: {
+      marketId: e.ctx.market.marketId,
+      question: e.ctx.market.question,
+      status: e.ctx.market.status,
+      instrumentFamily: e.ctx.market.instrumentFamily,
+    },
     outcome: { outcomeId: e.ctx.outcome.outcomeId, label: e.ctx.outcome.label },
     book: {
       snapshotId: e.ctx.book.snapshotId,
@@ -280,10 +366,23 @@ export function serializeEvaluation(e: EntryEvaluation) {
       assumptionWeightedEv: ser(s.assumptionWeightedEv),
       assumptions: s.assumptions,
     },
-    capability: { profileId: e.ctx.profile.profileId, version: e.ctx.profile.version, ...e.capability },
+    capability: {
+      profileId: e.ctx.profile.profileId,
+      version: e.ctx.profile.version,
+      ...e.capability,
+    },
     dataRights: e.rights,
-    feeSchedule: { scheduleId: e.ctx.feeSchedule.scheduleId, version: e.ctx.feeSchedule.version, status: e.ctx.feeSchedule.status, source: e.ctx.feeSchedule.source },
-    sizing: e.sizing && { maxQuantityWithinLimits: ser(e.sizing.maxQuantity), bindingConstraint: e.sizing.bindingConstraint, formula: e.sizing.formula },
+    feeSchedule: {
+      scheduleId: e.ctx.feeSchedule.scheduleId,
+      version: e.ctx.feeSchedule.version,
+      status: e.ctx.feeSchedule.status,
+      source: e.ctx.feeSchedule.source,
+    },
+    sizing: e.sizing && {
+      maxQuantityWithinLimits: ser(e.sizing.maxQuantity),
+      bindingConstraint: e.sizing.bindingConstraint,
+      formula: e.sizing.formula,
+    },
     account: e.account,
     risk: e.risk,
   };

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { combineRightsDecisions, evaluateDataRights, type RightsRequest, type VenueDataRightsPolicy } from '../src';
+import {
+  combineRightsDecisions,
+  evaluateDataRights,
+  type RightsRequest,
+  type VenueDataRightsPolicy,
+} from '../src';
 
 const granted: VenueDataRightsPolicy = {
   policyId: 'mock-synthetic',
@@ -12,7 +17,13 @@ const granted: VenueDataRightsPolicy = {
   licenseeLegalEntity: null,
   customerClassification: 'INTERNAL_DEVELOPMENT',
   territories: ['*'],
-  grants: [{ category: 'ORDER_BOOKS', purposes: ['INGESTION', 'CUSTOMER_DISPLAY'], forms: ['RAW', 'NORMALIZED'] }],
+  grants: [
+    {
+      category: 'ORDER_BOOKS',
+      purposes: ['INGESTION', 'CUSTOMER_DISPLAY'],
+      forms: ['RAW', 'NORMALIZED'],
+    },
+  ],
   status: 'GRANTED',
   writtenApprovalReference: 'synthetic',
   effectiveFrom: '2026-01-01T00:00:00Z',
@@ -20,26 +31,53 @@ const granted: VenueDataRightsPolicy = {
   reviewer: 'eng',
   notes: '',
 };
-const req: RightsRequest = { venue: 'mock', category: 'ORDER_BOOKS', purpose: 'CUSTOMER_DISPLAY', form: 'NORMALIZED', at: new Date('2026-11-22T00:00:00Z') };
+const req: RightsRequest = {
+  venue: 'mock',
+  category: 'ORDER_BOOKS',
+  purpose: 'CUSTOMER_DISPLAY',
+  form: 'NORMALIZED',
+  at: new Date('2026-11-22T00:00:00Z'),
+};
 
 describe('data-rights policy', () => {
   it('allows only an explicit, current, written grant', () => {
     expect(evaluateDataRights(granted, req).outcome).toBe('ALLOW');
   });
   it('fails closed for missing, unknown, agreement-required and blocked policies', () => {
-    expect(evaluateDataRights(null, req)).toMatchObject({ outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_POLICY'] });
-    expect(evaluateDataRights({ ...granted, status: 'UNKNOWN' }, req).outcome).toBe('REVIEW_REQUIRED');
-    expect(evaluateDataRights({ ...granted, status: 'WRITTEN_AGREEMENT_REQUIRED' }, req).outcome).toBe('REVIEW_REQUIRED');
-    expect(evaluateDataRights({ ...granted, status: 'BLOCKED_BY_TERMS' }, req).outcome).toBe('DENY');
-    expect(evaluateDataRights({ ...granted, writtenApprovalReference: null }, req).reasonCodes).toEqual(['NO_WRITTEN_APPROVAL_REFERENCE']);
+    expect(evaluateDataRights(null, req)).toMatchObject({
+      outcome: 'REVIEW_REQUIRED',
+      reasonCodes: ['NO_POLICY'],
+    });
+    expect(evaluateDataRights({ ...granted, status: 'UNKNOWN' }, req).outcome).toBe(
+      'REVIEW_REQUIRED',
+    );
+    expect(
+      evaluateDataRights({ ...granted, status: 'WRITTEN_AGREEMENT_REQUIRED' }, req).outcome,
+    ).toBe('REVIEW_REQUIRED');
+    expect(evaluateDataRights({ ...granted, status: 'BLOCKED_BY_TERMS' }, req).outcome).toBe(
+      'DENY',
+    );
+    expect(
+      evaluateDataRights({ ...granted, writtenApprovalReference: null }, req).reasonCodes,
+    ).toEqual(['NO_WRITTEN_APPROVAL_REFERENCE']);
   });
   it('denies expired, not-yet-effective, wrong venue and ungranted uses', () => {
-    expect(evaluateDataRights(granted, { ...req, at: new Date('2027-01-01T00:00:00Z') }).reasonCodes).toEqual(['POLICY_EXPIRED']);
-    expect(evaluateDataRights(granted, { ...req, at: new Date('2025-12-31T00:00:00Z') }).reasonCodes).toEqual(['POLICY_NOT_YET_EFFECTIVE']);
+    expect(
+      evaluateDataRights(granted, { ...req, at: new Date('2027-01-01T00:00:00Z') }).reasonCodes,
+    ).toEqual(['POLICY_EXPIRED']);
+    expect(
+      evaluateDataRights(granted, { ...req, at: new Date('2025-12-31T00:00:00Z') }).reasonCodes,
+    ).toEqual(['POLICY_NOT_YET_EFFECTIVE']);
     expect(evaluateDataRights(granted, { ...req, venue: 'polymarket' }).outcome).toBe('DENY');
-    expect(evaluateDataRights(granted, { ...req, purpose: 'EXPORT' }).reasonCodes).toEqual(['PURPOSE_NOT_GRANTED']);
-    expect(evaluateDataRights(granted, { ...req, form: 'DERIVED' }).reasonCodes).toEqual(['FORM_NOT_GRANTED']);
-    expect(evaluateDataRights(granted, { ...req, category: 'TRADES' }).reasonCodes).toEqual(['CATEGORY_NOT_GRANTED']);
+    expect(evaluateDataRights(granted, { ...req, purpose: 'EXPORT' }).reasonCodes).toEqual([
+      'PURPOSE_NOT_GRANTED',
+    ]);
+    expect(evaluateDataRights(granted, { ...req, form: 'DERIVED' }).reasonCodes).toEqual([
+      'FORM_NOT_GRANTED',
+    ]);
+    expect(evaluateDataRights(granted, { ...req, category: 'TRADES' }).reasonCodes).toEqual([
+      'CATEGORY_NOT_GRANTED',
+    ]);
   });
   it('derived data inherits the most restrictive source decision', () => {
     const allow = evaluateDataRights(granted, req);

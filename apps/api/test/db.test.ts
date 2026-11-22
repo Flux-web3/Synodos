@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, resolveMigrationsDir } from '../src/db/migrate';
-import { count, exitRequest, makeApp, probabilityEntry, registeredClient, type TestContext } from './helpers';
+import {
+  count,
+  exitRequest,
+  makeApp,
+  probabilityEntry,
+  registeredClient,
+  type TestContext,
+} from './helpers';
 
 let t: TestContext;
 let reportId: string;
@@ -32,22 +39,32 @@ describe('migrations', () => {
 });
 
 describe('database-level invariants', () => {
-  const rejects = (sql: string, params: unknown[] = []) => expect(t.db.query(sql, params)).rejects.toThrow();
+  const rejects = (sql: string, params: unknown[] = []) =>
+    expect(t.db.query(sql, params)).rejects.toThrow();
 
   it('append-only tables reject UPDATE, DELETE and TRUNCATE', async () => {
     await rejects(`UPDATE fills SET price = 0.99 WHERE report_id = $1`, [reportId]);
     await rejects(`DELETE FROM ledger_entries`);
-    await rejects(`UPDATE trade_report_versions SET snapshot = '{}'::jsonb WHERE report_id = $1`, [reportId]);
+    await rejects(`UPDATE trade_report_versions SET snapshot = '{}'::jsonb WHERE report_id = $1`, [
+      reportId,
+    ]);
     await rejects(`DELETE FROM trade_report_events WHERE report_id = $1`, [reportId]);
     await rejects(`UPDATE audit_events SET action = 'x'`);
     await rejects(`TRUNCATE fills CASCADE`);
     await rejects(`TRUNCATE trade_report_versions CASCADE`);
-    expect(await count(t.db, 'SELECT COUNT(*) AS n FROM fills WHERE report_id = $1', [reportId])).toBeGreaterThan(0);
+    expect(
+      await count(t.db, 'SELECT COUNT(*) AS n FROM fills WHERE report_id = $1', [reportId]),
+    ).toBeGreaterThan(0);
   });
 
   it('trade report identity and frozen hash cannot change; reports cannot be deleted', async () => {
-    await rejects(`UPDATE trade_reports SET snapshot_hash = repeat('0', 64) WHERE id = $1`, [reportId]);
-    await rejects(`UPDATE trade_reports SET market_id = 'mock-scb-rate-cut-mar-2027' WHERE id = $1`, [reportId]);
+    await rejects(`UPDATE trade_reports SET snapshot_hash = repeat('0', 64) WHERE id = $1`, [
+      reportId,
+    ]);
+    await rejects(
+      `UPDATE trade_reports SET market_id = 'mock-scb-rate-cut-mar-2027' WHERE id = $1`,
+      [reportId],
+    );
     await rejects(`DELETE FROM trade_reports WHERE id = $1`, [reportId]);
   });
 

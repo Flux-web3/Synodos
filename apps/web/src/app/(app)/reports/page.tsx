@@ -1,0 +1,120 @@
+'use client';
+
+import { useMemo, useState, type FormEvent } from 'react';
+import { ReportTable } from '@/components/ReportTable';
+import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
+import type { ReportListItem } from '@/lib/types';
+import { useApi } from '@/lib/useApi';
+
+const STATUSES = [
+  'OPEN',
+  'CLOSING',
+  'CLOSED',
+  'SETTLED',
+  'UNFILLED',
+  'CANCELLED',
+  'FAILED',
+  'RECONCILIATION_REQUIRED',
+  'PENDING_EXECUTION',
+];
+const TYPES = [
+  'PROBABILITY_VALUE',
+  'SCALP_MOMENTUM',
+  'ORDER_BOOK_IMBALANCE',
+  'VOLATILITY_BREAKOUT',
+  'LOW_PRICE_MOMENTUM_SCALP',
+  'LOW_PRICE_MEAN_REVERSION_SCALP',
+];
+
+export default function ReportsPage() {
+  const [filters, setFilters] = useState({
+    status: '',
+    engine: '',
+    tradeType: '',
+    from: '',
+    to: '',
+  });
+  const [applied, setApplied] = useState(filters);
+  const query = useMemo(() => {
+    const q = new URLSearchParams({ limit: '200' });
+    if (applied.status) q.set('status', applied.status);
+    if (applied.engine) q.set('engine', applied.engine);
+    if (applied.tradeType) q.set('tradeType', applied.tradeType);
+    if (applied.from) q.set('from', new Date(`${applied.from}T00:00:00`).toISOString());
+    if (applied.to) q.set('to', new Date(`${applied.to}T23:59:59`).toISOString());
+    return `/reports?${q.toString()}`;
+  }, [applied]);
+  const { data, error, loading } = useApi<{ items: ReportListItem[] }>(query);
+  const set = (k: keyof typeof filters) => (e: { target: { value: string } }) =>
+    setFilters({ ...filters, [k]: e.target.value });
+
+  function apply(e: FormEvent) {
+    e.preventDefault();
+    setApplied(filters);
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Trade Decision Reports</h1>
+          <p className="muted">
+            Every paper trade has an immutable report frozen before its order was submitted.
+          </p>
+        </div>
+        <a className="btn btn-secondary" href="/api/reports/export.csv">
+          Export history (CSV)
+        </a>
+      </div>
+      <form className="card row" onSubmit={apply} aria-label="Filter reports">
+        <div className="field">
+          <label htmlFor="f-status">Status</label>
+          <select id="f-status" value={filters.status} onChange={set('status')}>
+            <option value="">All</option>
+            {STATUSES.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="f-engine">Engine</label>
+          <select id="f-engine" value={filters.engine} onChange={set('engine')}>
+            <option value="">All</option>
+            <option>PROBABILITY</option>
+            <option>SCALP</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="f-type">Trade type</label>
+          <select id="f-type" value={filters.tradeType} onChange={set('tradeType')}>
+            <option value="">All</option>
+            {TYPES.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="f-from">From</label>
+          <input id="f-from" type="date" value={filters.from} onChange={set('from')} />
+        </div>
+        <div className="field">
+          <label htmlFor="f-to">To</label>
+          <input id="f-to" type="date" value={filters.to} onChange={set('to')} />
+        </div>
+        <button className="btn btn-secondary" type="submit">
+          Apply
+        </button>
+      </form>
+      <ErrorNotice error={error} />
+      <section className="card">
+        {loading && !data ? (
+          <Loading />
+        ) : data?.items.length ? (
+          <ReportTable items={data.items} />
+        ) : (
+          <EmptyState>No reports match these filters.</EmptyState>
+        )}
+      </section>
+    </>
+  );
+}

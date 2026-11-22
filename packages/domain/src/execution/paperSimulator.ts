@@ -66,7 +66,13 @@ export function simulateTakerOrder(args: {
     throw new CapabilityRejectedError(['TIME_IN_FORCE_NOT_SIMULATED']);
   }
   const levels = order.side === 'BUY' ? book.asks : book.bids;
-  const walk = walkBook(levels, order.side, order.quantity, order.limitPrice, assumptions.depthHaircut ?? ONE);
+  const walk = walkBook(
+    levels,
+    order.side,
+    order.quantity,
+    order.limitPrice,
+    assumptions.depthHaircut ?? ONE,
+  );
   const fullyFillable = walk.filledQuantity.equals(order.quantity);
   const base = {
     modelVersion: PAPER_FILL_MODEL_VERSION,
@@ -84,7 +90,9 @@ export function simulateTakerOrder(args: {
       remainingQuantity: order.quantity,
       averagePrice: null,
       slippagePerUnit: null,
-      cancelReason: walk.filledQuantity.isZero() ? 'NO_LIQUIDITY_WITHIN_LIMIT' : 'FOK_NOT_FULLY_FILLABLE',
+      cancelReason: walk.filledQuantity.isZero()
+        ? 'NO_LIQUIDITY_WITHIN_LIMIT'
+        : 'FOK_NOT_FULLY_FILLABLE',
     };
   }
 

@@ -18,7 +18,15 @@ export const ProbabilityString = DecimalString.refine(
 
 export const IsoDateTime = z.iso.datetime({ offset: true });
 
-export const VenueId = z.enum(['polymarket', 'kalshi', 'opinion', 'predict_fun', 'sx_bet', 'robinhood', 'mock']);
+export const VenueId = z.enum([
+  'polymarket',
+  'kalshi',
+  'opinion',
+  'predict_fun',
+  'sx_bet',
+  'robinhood',
+  'mock',
+]);
 export type VenueId = z.infer<typeof VenueId>;
 
 /**

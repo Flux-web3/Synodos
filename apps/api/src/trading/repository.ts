@@ -1,4 +1,9 @@
-import { RiskPolicy, type CanonicalMarket, type OrderBookSnapshot, type OrderStatus } from '@synodos/domain';
+import {
+  RiskPolicy,
+  type CanonicalMarket,
+  type OrderBookSnapshot,
+  type OrderStatus,
+} from '@synodos/domain';
 import { assertPath } from '@synodos/domain';
 import type { Queryable, Tx } from '../db/pool';
 import { AppError } from '../errors';
@@ -9,7 +14,20 @@ export async function upsertMarket(q: Queryable, m: CanonicalMarket): Promise<vo
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      ON CONFLICT (market_id) DO UPDATE SET status = EXCLUDED.status, question = EXCLUDED.question, category = EXCLUDED.category,
        close_time = EXCLUDED.close_time, rules_hash = EXCLUDED.rules_hash, canonical = EXCLUDED.canonical, last_updated_at = now()`,
-    [m.marketId, m.venue, m.venueMarketId, m.eventId, m.question, m.category, m.instrumentFamily, m.status, m.closeTime, m.provenance.dataClass, m.resolution.rulesHash, JSON.stringify(m)],
+    [
+      m.marketId,
+      m.venue,
+      m.venueMarketId,
+      m.eventId,
+      m.question,
+      m.category,
+      m.instrumentFamily,
+      m.status,
+      m.closeTime,
+      m.provenance.dataClass,
+      m.resolution.rulesHash,
+      JSON.stringify(m),
+    ],
   );
 }
 
@@ -17,7 +35,15 @@ export async function insertSnapshot(q: Queryable, b: OrderBookSnapshot): Promis
   await q.query(
     `INSERT INTO market_snapshots (snapshot_id, market_id, outcome_id, data_class, source_timestamp, received_at, book)
      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (snapshot_id) DO NOTHING`,
-    [b.snapshotId, b.marketId, b.outcomeId, b.provenance.dataClass, b.provenance.sourceTimestamp, b.provenance.receivedAt, JSON.stringify(b)],
+    [
+      b.snapshotId,
+      b.marketId,
+      b.outcomeId,
+      b.provenance.dataClass,
+      b.provenance.sourceTimestamp,
+      b.provenance.receivedAt,
+      JSON.stringify(b),
+    ],
   );
 }
 
@@ -28,12 +54,19 @@ export interface PortfolioRow {
 }
 
 export async function getPortfolio(q: Queryable, userId: string): Promise<PortfolioRow> {
-  const { rows } = await q.query<PortfolioRow>(`SELECT id, starting_cash, base_currency FROM portfolios WHERE user_id = $1 AND mode = 'PAPER'`, [userId]);
+  const { rows } = await q.query<PortfolioRow>(
+    `SELECT id, starting_cash, base_currency FROM portfolios WHERE user_id = $1 AND mode = 'PAPER'`,
+    [userId],
+  );
   if (!rows[0]) throw new AppError('INTERNAL', 500, 'Paper portfolio missing for user');
   return rows[0];
 }
 
-export async function accountMetrics(q: Queryable, portfolioId: string, marketId: string): Promise<{ cash: string; marketExposure: string; realizedToday: string }> {
+export async function accountMetrics(
+  q: Queryable,
+  portfolioId: string,
+  marketId: string,
+): Promise<{ cash: string; marketExposure: string; realizedToday: string }> {
   const { rows } = await q.query<{ cash: string; exposure: string; realized_today: string }>(
     `SELECT
        (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE portfolio_id = $1) AS cash,
@@ -59,15 +92,41 @@ export async function loadRiskPolicy(q: Queryable, userId: string): Promise<Risk
 export async function insertDecision(
   q: Queryable,
   d: {
-    id: string; userId: string; portfolioId: string; purpose: 'ENTRY' | 'EXIT'; engine: string; tradeType: string;
-    marketId: string; outcomeId: string; decision: 'ALLOW' | 'REJECT'; reasonCodes: string[];
-    riskPolicyId: string; riskPolicyVersion: number; evaluation: unknown; request: unknown;
+    id: string;
+    userId: string;
+    portfolioId: string;
+    purpose: 'ENTRY' | 'EXIT';
+    engine: string;
+    tradeType: string;
+    marketId: string;
+    outcomeId: string;
+    decision: 'ALLOW' | 'REJECT';
+    reasonCodes: string[];
+    riskPolicyId: string;
+    riskPolicyVersion: number;
+    evaluation: unknown;
+    request: unknown;
   },
 ): Promise<void> {
   await q.query(
     `INSERT INTO trade_decisions (id, user_id, portfolio_id, purpose, engine, trade_type, market_id, outcome_id, decision, reason_codes, risk_policy_id, risk_policy_version, evaluation, request)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-    [d.id, d.userId, d.portfolioId, d.purpose, d.engine, d.tradeType, d.marketId, d.outcomeId, d.decision, d.reasonCodes, d.riskPolicyId, d.riskPolicyVersion, JSON.stringify(d.evaluation), JSON.stringify(d.request)],
+    [
+      d.id,
+      d.userId,
+      d.portfolioId,
+      d.purpose,
+      d.engine,
+      d.tradeType,
+      d.marketId,
+      d.outcomeId,
+      d.decision,
+      d.reasonCodes,
+      d.riskPolicyId,
+      d.riskPolicyVersion,
+      JSON.stringify(d.evaluation),
+      JSON.stringify(d.request),
+    ],
   );
 }
 
@@ -106,7 +165,10 @@ export async function transitionOrder(
     );
     prev = to;
   }
-  await tx.query('UPDATE orders SET status = $2, updated_at = now() WHERE id = $1', [orderId, prev]);
+  await tx.query('UPDATE orders SET status = $2, updated_at = now() WHERE id = $1', [
+    orderId,
+    prev,
+  ]);
 }
 
 export interface EntryReportRecord {
@@ -121,7 +183,16 @@ export interface EntryReportRecord {
   schemaVersion: string;
   snapshot: unknown;
   snapshotHash: string;
-  evidence: { title: string; url: string | null; publisher: string | null; publishedAt: string | null; retrievedAt: string; stance: string; note: string; contentHash: string }[];
+  evidence: {
+    title: string;
+    url: string | null;
+    publisher: string | null;
+    publishedAt: string | null;
+    retrievedAt: string;
+    stance: string;
+    note: string;
+    contentHash: string;
+  }[];
 }
 
 /**
@@ -133,20 +204,55 @@ export class TradeReportRepository {
     await tx.query(
       `INSERT INTO trade_reports (id, user_id, portfolio_id, decision_id, mode, engine, trade_type, market_id, outcome_id, status, snapshot_hash)
        VALUES ($1,$2,$3,$4,'PAPER',$5,$6,$7,$8,'PENDING_EXECUTION',$9)`,
-      [r.reportId, r.userId, r.portfolioId, r.decisionId, r.engine, r.tradeType, r.marketId, r.outcomeId, r.snapshotHash],
+      [
+        r.reportId,
+        r.userId,
+        r.portfolioId,
+        r.decisionId,
+        r.engine,
+        r.tradeType,
+        r.marketId,
+        r.outcomeId,
+        r.snapshotHash,
+      ],
     );
     await tx.query(
       `INSERT INTO trade_report_versions (report_id, version, schema_version, snapshot, snapshot_hash) VALUES ($1, 1, $2, $3, $4)`,
       [r.reportId, r.schemaVersion, JSON.stringify(r.snapshot), r.snapshotHash],
     );
     await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [r.reportId]);
-    await appendReportEvent(tx, r.reportId, 'TradeReportCreated', 'PRE_TRADE', { decisionId: r.decisionId }, 'system:paper-trading');
-    await appendReportEvent(tx, r.reportId, 'TradeReportEntrySnapshotFrozen', 'PRE_TRADE', { version: 1, snapshotHash: r.snapshotHash, schemaVersion: r.schemaVersion }, 'system:paper-trading');
+    await appendReportEvent(
+      tx,
+      r.reportId,
+      'TradeReportCreated',
+      'PRE_TRADE',
+      { decisionId: r.decisionId },
+      'system:paper-trading',
+    );
+    await appendReportEvent(
+      tx,
+      r.reportId,
+      'TradeReportEntrySnapshotFrozen',
+      'PRE_TRADE',
+      { version: 1, snapshotHash: r.snapshotHash, schemaVersion: r.schemaVersion },
+      'system:paper-trading',
+    );
     for (const e of r.evidence) {
       await tx.query(
         `INSERT INTO evidence_items (user_id, market_id, title, url, publisher, published_at, retrieved_at, stance, note, provenance, content_hash)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'USER_SUPPLIED_UNVERIFIED',$10)`,
-        [r.userId, r.marketId, e.title, e.url, e.publisher, e.publishedAt, e.retrievedAt, e.stance, e.note, e.contentHash],
+        [
+          r.userId,
+          r.marketId,
+          e.title,
+          e.url,
+          e.publisher,
+          e.publishedAt,
+          e.retrievedAt,
+          e.stance,
+          e.note,
+          e.contentHash,
+        ],
       );
     }
   }

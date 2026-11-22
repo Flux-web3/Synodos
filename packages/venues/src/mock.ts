@@ -12,7 +12,12 @@ import {
   type OrderCapabilityProfile,
   type PricePoint,
 } from '@synodos/domain';
-import { MarketNotFoundError, type MarketDataProvider, type MarketFilter, type ResolutionInfo } from './provider';
+import {
+  MarketNotFoundError,
+  type MarketDataProvider,
+  type MarketFilter,
+  type ResolutionInfo,
+} from './provider';
 
 /**
  * SYNTHETIC market-data provider. Every market concerns FICTIONAL entities so that no output can be
@@ -37,47 +42,55 @@ interface MockMarketSeed {
 const SEEDS: MockMarketSeed[] = [
   {
     id: 'mock-arvenia-election-2027',
-    question: 'Will the (fictional) Republic of Arvenia hold a snap general election before 30 June 2027?',
+    question:
+      'Will the (fictional) Republic of Arvenia hold a snap general election before 30 June 2027?',
     category: 'Politics',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
     baseYesTicks: 42,
     halfSpreadTicks: 1,
     closeTime: '2027-06-30T23:59:59Z',
-    rules: 'Resolves YES if the fictional Arvenian Electoral Commission certifies a general election held before the close time. Otherwise NO.',
+    rules:
+      'Resolves YES if the fictional Arvenian Electoral Commission certifies a general election held before the close time. Otherwise NO.',
   },
   {
     id: 'mock-scb-rate-cut-mar-2027',
-    question: 'Will the (fictional) Synodia Central Bank cut its policy rate at its March 2027 meeting?',
+    question:
+      'Will the (fictional) Synodia Central Bank cut its policy rate at its March 2027 meeting?',
     category: 'Economics',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
     baseYesTicks: 63,
     halfSpreadTicks: 1,
     closeTime: '2027-03-20T18:00:00Z',
-    rules: 'Resolves YES if the fictional Synodia Central Bank announces a policy-rate reduction at its scheduled March 2027 meeting.',
+    rules:
+      'Resolves YES if the fictional Synodia Central Bank announces a policy-rate reduction at its scheduled March 2027 meeting.',
   },
   {
     id: 'mock-mockcoin-100k-2027',
-    question: 'Will the fictional token MOCKCOIN trade above 100,000 MCU on the fictional Exchange X before 1 April 2027?',
+    question:
+      'Will the fictional token MOCKCOIN trade above 100,000 MCU on the fictional Exchange X before 1 April 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
     baseYesTicks: 4,
     halfSpreadTicks: 1,
     closeTime: '2027-04-01T00:00:00Z',
-    rules: 'Resolves YES if the fictional Exchange X reports a trade above 100,000 MCU before the close time.',
+    rules:
+      'Resolves YES if the fictional Exchange X reports a trade above 100,000 MCU before the close time.',
   },
   {
     id: 'mock-helix-launch-q2-2027',
-    question: 'Will the fictional company Helix Dynamics launch its Model H device before 30 June 2027?',
+    question:
+      'Will the fictional company Helix Dynamics launch its Model H device before 30 June 2027?',
     category: 'Technology',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
     baseYesTicks: 71,
     halfSpreadTicks: 3,
     closeTime: '2027-06-30T00:00:00Z',
-    rules: 'Resolves YES if the fictional Helix Dynamics announces general availability of Model H before the close time.',
+    rules:
+      'Resolves YES if the fictional Helix Dynamics announces general availability of Model H before the close time.',
   },
   {
     id: 'mock-league-final-halted',
@@ -88,7 +101,8 @@ const SEEDS: MockMarketSeed[] = [
     baseYesTicks: 55,
     halfSpreadTicks: 2,
     closeTime: '2027-05-15T20:00:00Z',
-    rules: 'Resolves YES if the fictional Northport Comets are declared champions. Trading HALTED in fixture to exercise risk gates.',
+    rules:
+      'Resolves YES if the fictional Northport Comets are declared champions. Trading HALTED in fixture to exercise risk gates.',
   },
   {
     id: 'mock-combo-parlay',
@@ -99,7 +113,8 @@ const SEEDS: MockMarketSeed[] = [
     baseYesTicks: 27,
     halfSpreadTicks: 2,
     closeTime: '2027-03-20T18:00:00Z',
-    rules: 'Atomic combo fixture. Unsupported instrument family in Sprint 0; exercises fail-closed rejection.',
+    rules:
+      'Atomic combo fixture. Unsupported instrument family in Sprint 0; exercises fail-closed rejection.',
   },
   {
     id: 'mock-resolved-2026',
@@ -110,7 +125,8 @@ const SEEDS: MockMarketSeed[] = [
     baseYesTicks: 99,
     halfSpreadTicks: 0,
     closeTime: '2026-11-01T00:00:00Z',
-    rules: 'Resolves YES if the fictional Varn Hydrological Office declares the lake frozen before the close time.',
+    rules:
+      'Resolves YES if the fictional Varn Hydrological Office declares the lake frozen before the close time.',
     resolvedOutcome: 'yes',
   },
 ];
@@ -122,7 +138,12 @@ export const MOCK_FEE_SCHEDULE: FeeSchedule = {
   status: 'KNOWN',
   currency: 'USD',
   components: [
-    { type: 'VENUE_TAKER', appliesTo: 'TAKER', model: { kind: 'NOTIONAL_BPS', bps: '50' }, rounding: { dp: 2, mode: 'UP' } },
+    {
+      type: 'VENUE_TAKER',
+      appliesTo: 'TAKER',
+      model: { kind: 'NOTIONAL_BPS', bps: '50' },
+      rounding: { dp: 2, mode: 'UP' },
+    },
   ],
   source: 'SYNTHETIC — illustrative only; not any venue’s published fee schedule',
   effectiveFrom: '2026-11-01T00:00:00Z',
@@ -227,9 +248,19 @@ export class MockMarketDataProvider implements MarketDataProvider {
       openTime: '2026-11-01T00:00:00Z',
       closeTime: s.closeTime,
       resolveTime: s.status === 'RESOLVED' ? s.closeTime : null,
-      resolution: { source: 'Fictional resolution source (synthetic fixture)', rulesText: s.rules, rulesHash: sha(s.rules), rulesVersion: '1' },
+      resolution: {
+        source: 'Fictional resolution source (synthetic fixture)',
+        rulesText: s.rules,
+        rulesHash: sha(s.rules),
+        rulesVersion: '1',
+      },
       resolvedOutcomeId: s.resolvedOutcome ?? null,
-      provenance: { dataClass: 'SYNTHETIC', source: 'mock-fixtures-v1', sourceTimestamp: now, receivedAt: now },
+      provenance: {
+        dataClass: 'SYNTHETIC',
+        source: 'mock-fixtures-v1',
+        sourceTimestamp: now,
+        receivedAt: now,
+      },
     };
   }
 
@@ -250,11 +281,19 @@ export class MockMarketDataProvider implements MarketDataProvider {
   private yesMidTicks(s: MockMarketSeed, bucket: number): number {
     if (s.status === 'RESOLVED') return s.baseYesTicks;
     const drift = (h(s.id, bucket) % 5) - 2;
-    return Math.min(98 - s.halfSpreadTicks, Math.max(1 + s.halfSpreadTicks, s.baseYesTicks + drift));
+    return Math.min(
+      98 - s.halfSpreadTicks,
+      Math.max(1 + s.halfSpreadTicks, s.baseYesTicks + drift),
+    );
   }
 
-  private bookAt(s: MockMarketSeed, outcomeId: string, at: Date): { bids: BookLevel[]; asks: BookLevel[]; bucket: number } {
-    if (outcomeId !== 'yes' && outcomeId !== 'no') throw new MarketNotFoundError(`${s.id}/${outcomeId}`);
+  private bookAt(
+    s: MockMarketSeed,
+    outcomeId: string,
+    at: Date,
+  ): { bids: BookLevel[]; asks: BookLevel[]; bucket: number } {
+    if (outcomeId !== 'yes' && outcomeId !== 'no')
+      throw new MarketNotFoundError(`${s.id}/${outcomeId}`);
     const bucket = Math.floor(at.getTime() / this.bucketMs);
     const yesMid = this.yesMidTicks(s, bucket);
     // NO book is independent: centred on 1 − YES mid, with its own (wider) spread so asks sum > 1.
@@ -267,8 +306,16 @@ export class MockMarketDataProvider implements MarketDataProvider {
     for (let i = 0; i < 5; i += 1) {
       const bidTicks = bestBid - i;
       const askTicks = bestAsk + i;
-      if (bidTicks >= 1) bids.push({ price: toDecimalString(ticks(bidTicks)), quantity: String(100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)) });
-      if (askTicks <= 99) asks.push({ price: toDecimalString(ticks(askTicks)), quantity: String(100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)) });
+      if (bidTicks >= 1)
+        bids.push({
+          price: toDecimalString(ticks(bidTicks)),
+          quantity: String(100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)),
+        });
+      if (askTicks <= 99)
+        asks.push({
+          price: toDecimalString(ticks(askTicks)),
+          quantity: String(100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)),
+        });
     }
     return { bids, asks, bucket };
   }
@@ -284,7 +331,13 @@ export class MockMarketDataProvider implements MarketDataProvider {
       outcomeId,
       bids: s.status === 'RESOLVED' ? [] : bids,
       asks: s.status === 'RESOLVED' ? [] : asks,
-      provenance: { dataClass: 'SYNTHETIC', source: 'mock-fixtures-v1', sourceTimestamp: ts, receivedAt: ts, sequence: String(bucket) },
+      provenance: {
+        dataClass: 'SYNTHETIC',
+        source: 'mock-fixtures-v1',
+        sourceTimestamp: ts,
+        receivedAt: ts,
+        sequence: String(bucket),
+      },
     };
   }
 
@@ -303,7 +356,12 @@ export class MockMarketDataProvider implements MarketDataProvider {
     };
   }
 
-  async getPriceHistory(marketId: string, outcomeId: string, from: Date, to: Date): Promise<PricePoint[]> {
+  async getPriceHistory(
+    marketId: string,
+    outcomeId: string,
+    from: Date,
+    to: Date,
+  ): Promise<PricePoint[]> {
     const s = this.seed(marketId);
     if (to < from) throw new RangeError('to must not precede from');
     const points: PricePoint[] = [];
@@ -328,6 +386,8 @@ export class MockMarketDataProvider implements MarketDataProvider {
   }
 
   async getCapabilityProfile(marketId: string): Promise<OrderCapabilityProfile> {
-    return this.seed(marketId).family === 'BINARY_OUTCOME' ? MOCK_BINARY_PROFILE : MOCK_COMBO_PROFILE;
+    return this.seed(marketId).family === 'BINARY_OUTCOME'
+      ? MOCK_BINARY_PROFILE
+      : MOCK_COMBO_PROFILE;
   }
 }

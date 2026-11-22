@@ -28,7 +28,12 @@ export function setSessionCookie(reply: FastifyReply, config: AppConfig, token: 
 }
 
 export function clearSessionCookie(reply: FastifyReply, config: AppConfig): void {
-  reply.clearCookie(sessionCookieName(config), { path: '/', secure: config.COOKIE_SECURE, httpOnly: true, sameSite: 'lax' });
+  reply.clearCookie(sessionCookieName(config), {
+    path: '/',
+    secure: config.COOKIE_SECURE,
+    httpOnly: true,
+    sameSite: 'lax',
+  });
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -37,14 +42,20 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * CSRF defence for cookie sessions: state-changing requests must carry a custom header (which a
  * cross-site form cannot send, and the API never grants CORS) and, when present, a matching Origin.
  */
-export function registerSecurityHooks(app: FastifyInstance, config: AppConfig, identity: IdentityService): void {
+export function registerSecurityHooks(
+  app: FastifyInstance,
+  config: AppConfig,
+  identity: IdentityService,
+): void {
   app.decorateRequest('auth', null);
 
   app.addHook('onRequest', async (req: FastifyRequest) => {
     if (SAFE_METHODS.has(req.method)) return;
-    if (req.headers[CSRF_HEADER] !== '1') throw new AppError('CSRF_REJECTED', 403, 'Missing CSRF header');
+    if (req.headers[CSRF_HEADER] !== '1')
+      throw new AppError('CSRF_REJECTED', 403, 'Missing CSRF header');
     const origin = req.headers.origin;
-    if (origin && origin !== config.WEB_ORIGIN) throw new AppError('CSRF_REJECTED', 403, 'Cross-origin request rejected');
+    if (origin && origin !== config.WEB_ORIGIN)
+      throw new AppError('CSRF_REJECTED', 403, 'Cross-origin request rejected');
   });
 
   app.addHook('preHandler', async (req: FastifyRequest) => {

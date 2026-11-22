@@ -7,7 +7,10 @@ const longText = z.string().trim().min(1).max(4000);
 
 export const EvidenceInput = z.object({
   title: shortText,
-  url: z.url({ protocol: /^https?$/ }).max(2000).nullable(),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .nullable(),
   publisher: z.string().trim().max(200).nullable(),
   publishedAt: IsoDateTime.nullable(),
   retrievedAt: IsoDateTime,
@@ -53,7 +56,11 @@ export const PaperEntryRequest = z
       .object({
         targetExitPrice: DecimalString,
         stopExitPrice: DecimalString,
-        maxHoldSeconds: z.number().int().positive().max(7 * 24 * 3600),
+        maxHoldSeconds: z
+          .number()
+          .int()
+          .positive()
+          .max(7 * 24 * 3600),
         assumedTargetProbability: ProbabilityString.nullable(),
         finalOutcomeProbability: ProbabilityString.nullable(),
         signalDescription: longText,
@@ -63,16 +70,32 @@ export const PaperEntryRequest = z
   })
   .superRefine((v, ctx) => {
     if (!TRADE_TYPES_BY_ENGINE[v.engine].includes(v.tradeType)) {
-      ctx.addIssue({ code: 'custom', path: ['tradeType'], message: `${v.tradeType} is not a ${v.engine} trade type` });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tradeType'],
+        message: `${v.tradeType} is not a ${v.engine} trade type`,
+      });
     }
     if (v.engine === 'PROBABILITY' && !v.probability) {
-      ctx.addIssue({ code: 'custom', path: ['probability'], message: 'Probability trades require an estimate' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['probability'],
+        message: 'Probability trades require an estimate',
+      });
     }
     if (v.engine === 'SCALP' && !v.scalp) {
-      ctx.addIssue({ code: 'custom', path: ['scalp'], message: 'Scalp trades require an exit plan' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scalp'],
+        message: 'Scalp trades require an exit plan',
+      });
     }
     if (v.engine === 'PROBABILITY' && v.scalp) {
-      ctx.addIssue({ code: 'custom', path: ['scalp'], message: 'Scalp parameters are not valid for probability trades' });
+      ctx.addIssue({
+        code: 'custom',
+        path: ['scalp'],
+        message: 'Scalp parameters are not valid for probability trades',
+      });
     }
   });
 export type PaperEntryRequest = z.infer<typeof PaperEntryRequest>;
@@ -90,7 +113,11 @@ export const PaperPreviewRequest = z.object({
     .object({
       targetExitPrice: DecimalString,
       stopExitPrice: DecimalString,
-      maxHoldSeconds: z.number().int().positive().max(7 * 24 * 3600),
+      maxHoldSeconds: z
+        .number()
+        .int()
+        .positive()
+        .max(7 * 24 * 3600),
       assumedTargetProbability: ProbabilityString.nullable(),
     })
     .nullable(),

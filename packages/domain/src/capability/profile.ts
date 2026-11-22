@@ -86,16 +86,22 @@ export function validateOrderAgainstProfile(
   if (!profile.timeInForce.includes(order.timeInForce)) v.push('TIME_IN_FORCE_UNSUPPORTED');
   if (!profile.sides.includes(order.side)) v.push('SIDE_UNSUPPORTED');
   if (!isMultipleOf(order.limitPrice, dec(profile.priceTick))) v.push('PRICE_OFF_TICK');
-  if (order.limitPrice.lessThan(dec(profile.minPrice)) || order.limitPrice.greaterThan(dec(profile.maxPrice))) {
+  if (
+    order.limitPrice.lessThan(dec(profile.minPrice)) ||
+    order.limitPrice.greaterThan(dec(profile.maxPrice))
+  ) {
     v.push('PRICE_OUT_OF_BOUNDS');
   }
-  if (!order.quantity.isInteger() && !profile.fractionalQuantity) v.push('FRACTIONAL_QUANTITY_UNSUPPORTED');
-  if (!isMultipleOf(order.quantity, dec(profile.quantityIncrement))) v.push('QUANTITY_OFF_INCREMENT');
+  if (!order.quantity.isInteger() && !profile.fractionalQuantity)
+    v.push('FRACTIONAL_QUANTITY_UNSUPPORTED');
+  if (!isMultipleOf(order.quantity, dec(profile.quantityIncrement)))
+    v.push('QUANTITY_OFF_INCREMENT');
   if (order.quantity.lessThan(dec(profile.minQuantity))) v.push('QUANTITY_BELOW_MIN');
   if (order.quantity.greaterThan(dec(profile.maxQuantity))) v.push('QUANTITY_ABOVE_MAX');
   const notional = order.limitPrice.times(order.quantity);
   if (notional.lessThan(dec(profile.minNotional))) v.push('NOTIONAL_BELOW_MIN');
   if (notional.greaterThan(dec(profile.maxNotional))) v.push('NOTIONAL_ABOVE_MAX');
-  if (order.requiresIndividualLegClose && !profile.individualLegClose) v.push('INDIVIDUAL_LEG_CLOSE_UNSUPPORTED');
+  if (order.requiresIndividualLegClose && !profile.individualLegClose)
+    v.push('INDIVIDUAL_LEG_CLOSE_UNSUPPORTED');
   return { ok: v.length === 0, violations: v };
 }

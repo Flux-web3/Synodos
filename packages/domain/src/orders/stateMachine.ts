@@ -37,7 +37,13 @@ const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   FAILED: [],
 };
 
-export const TERMINAL_ORDER_STATUSES: readonly OrderStatus[] = ['REJECTED', 'FILLED', 'CANCELLED', 'EXPIRED', 'FAILED'];
+export const TERMINAL_ORDER_STATUSES: readonly OrderStatus[] = [
+  'REJECTED',
+  'FILLED',
+  'CANCELLED',
+  'EXPIRED',
+  'FAILED',
+];
 
 export class InvalidOrderTransitionError extends Error {
   constructor(

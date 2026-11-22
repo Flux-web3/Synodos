@@ -11,15 +11,31 @@ const RegisterBody = z.object({
 });
 const LoginBody = z.object({ email: z.string().max(320), password: z.string().max(128) });
 const ResetRequestBody = z.object({ email: z.string().max(320) });
-const ResetConfirmBody = z.object({ token: z.string().min(20).max(200), newPassword: z.string().max(128) });
-const ChangeBody = z.object({ currentPassword: z.string().max(128), newPassword: z.string().max(128) });
+const ResetConfirmBody = z.object({
+  token: z.string().min(20).max(200),
+  newPassword: z.string().max(128),
+});
+const ChangeBody = z.object({
+  currentPassword: z.string().max(128),
+  newPassword: z.string().max(128),
+});
 
-export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, identity: IdentityService): void {
-  const limited = { config: { rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' } } };
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  config: AppConfig,
+  identity: IdentityService,
+): void {
+  const limited = {
+    config: { rateLimit: { max: config.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' } },
+  };
 
   app.post('/auth/register', limited, async (req, reply) => {
     const body = RegisterBody.parse(req.body);
-    const { user, token } = await identity.register({ email: body.email, password: body.password, displayName: body.displayName ?? null });
+    const { user, token } = await identity.register({
+      email: body.email,
+      password: body.password,
+      displayName: body.displayName ?? null,
+    });
     setSessionCookie(reply, config, token);
     return reply.status(201).send({ user });
   });
@@ -38,14 +54,19 @@ export function registerAuthRoutes(app: FastifyInstance, config: AppConfig, iden
   });
 
   app.get('/auth/session', async (req, reply) => {
-    if (!req.auth) return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'No active session', requestId: req.id } });
+    if (!req.auth)
+      return reply.status(401).send({
+        error: { code: 'UNAUTHENTICATED', message: 'No active session', requestId: req.id },
+      });
     return { user: req.auth.user };
   });
 
   app.post('/auth/password-reset/request', limited, async (req, reply) => {
     const body = ResetRequestBody.parse(req.body);
     await identity.requestPasswordReset(body.email);
-    return reply.status(202).send({ status: 'If an account exists for this address, a reset link has been sent.' });
+    return reply
+      .status(202)
+      .send({ status: 'If an account exists for this address, a reset link has been sent.' });
   });
 
   app.post('/auth/password-reset/confirm', limited, async (req, reply) => {

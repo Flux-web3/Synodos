@@ -38,7 +38,8 @@ export function walkBook(
   for (const level of levels) {
     if (remaining.isZero()) break;
     const price = dec(level.price);
-    const crosses = side === 'BUY' ? price.lessThanOrEqualTo(limitPrice) : price.greaterThanOrEqualTo(limitPrice);
+    const crosses =
+      side === 'BUY' ? price.lessThanOrEqualTo(limitPrice) : price.greaterThanOrEqualTo(limitPrice);
     if (!crosses) break;
     const available = dec(level.quantity).times(depthHaircut);
     if (available.lessThanOrEqualTo(0)) continue;
@@ -78,7 +79,11 @@ export interface BookMetrics {
   imbalance: Decimal | null;
 }
 
-export function bookMetrics(bids: readonly BookLevel[], asks: readonly BookLevel[], levels = 5): BookMetrics {
+export function bookMetrics(
+  bids: readonly BookLevel[],
+  asks: readonly BookLevel[],
+  levels = 5,
+): BookMetrics {
   const bestBid = bids[0] ? dec(bids[0].price) : null;
   const bestAsk = asks[0] ? dec(asks[0].price) : null;
   const bidDepth = sum(bids.slice(0, levels).map((l) => dec(l.quantity)));

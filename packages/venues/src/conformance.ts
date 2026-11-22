@@ -1,7 +1,20 @@
-import { CanonicalMarket, dec, OrderBookSnapshot, OrderCapabilityProfile, FeeSchedule } from '@synodos/domain';
+import {
+  CanonicalMarket,
+  dec,
+  OrderBookSnapshot,
+  OrderCapabilityProfile,
+  FeeSchedule,
+} from '@synodos/domain';
 import type { MarketDataProvider } from './provider';
 
-const FORBIDDEN_EXECUTION_METHODS = ['placeOrder', 'submitOrder', 'cancelOrder', 'getAccountSnapshot', 'withdraw', 'transfer'];
+const FORBIDDEN_EXECUTION_METHODS = [
+  'placeOrder',
+  'submitOrder',
+  'cancelOrder',
+  'getAccountSnapshot',
+  'withdraw',
+  'transfer',
+];
 
 /**
  * Provider conformance harness (SYN-10). Every adapter — mock or real — must return no failures before
@@ -10,22 +23,29 @@ const FORBIDDEN_EXECUTION_METHODS = ['placeOrder', 'submitOrder', 'cancelOrder',
 export async function checkProviderConformance(provider: MarketDataProvider): Promise<string[]> {
   const failures: string[] = [];
   for (const m of FORBIDDEN_EXECUTION_METHODS) {
-    if (m in provider) failures.push(`provider exposes execution/account method "${m}" on a read-only port`);
+    if (m in provider)
+      failures.push(`provider exposes execution/account method "${m}" on a read-only port`);
   }
   const markets = await provider.discoverMarkets();
   if (markets.length === 0) failures.push('discoverMarkets returned no markets');
   for (const market of markets) {
     const parsed = CanonicalMarket.safeParse(market);
     if (!parsed.success) {
-      failures.push(`${market.marketId}: invalid canonical market (${parsed.error.issues[0]?.message})`);
+      failures.push(
+        `${market.marketId}: invalid canonical market (${parsed.error.issues[0]?.message})`,
+      );
       continue;
     }
     if (market.venue !== provider.venue) failures.push(`${market.marketId}: venue mismatch`);
-    if (market.provenance.dataClass !== provider.dataClass) failures.push(`${market.marketId}: provenance dataClass mismatch`);
-    if (!FeeSchedule.safeParse(await provider.getFeeSchedule(market.marketId)).success) failures.push(`${market.marketId}: invalid fee schedule`);
+    if (market.provenance.dataClass !== provider.dataClass)
+      failures.push(`${market.marketId}: provenance dataClass mismatch`);
+    if (!FeeSchedule.safeParse(await provider.getFeeSchedule(market.marketId)).success)
+      failures.push(`${market.marketId}: invalid fee schedule`);
     const profile = await provider.getCapabilityProfile(market.marketId);
-    if (!OrderCapabilityProfile.safeParse(profile).success) failures.push(`${market.marketId}: invalid capability profile`);
-    if (profile.instrumentFamily !== market.instrumentFamily) failures.push(`${market.marketId}: profile family mismatch`);
+    if (!OrderCapabilityProfile.safeParse(profile).success)
+      failures.push(`${market.marketId}: invalid capability profile`);
+    if (profile.instrumentFamily !== market.instrumentFamily)
+      failures.push(`${market.marketId}: profile family mismatch`);
     for (const outcome of market.outcomes) {
       const book = await provider.getOrderBook(market.marketId, outcome.outcomeId);
       if (!OrderBookSnapshot.safeParse(book).success) {
@@ -33,15 +53,22 @@ export async function checkProviderConformance(provider: MarketDataProvider): Pr
         continue;
       }
       for (let i = 1; i < book.bids.length; i += 1) {
-        if (!dec(book.bids[i]!.price).lessThan(dec(book.bids[i - 1]!.price))) failures.push(`${market.marketId}/${outcome.outcomeId}: bids not descending`);
+        if (!dec(book.bids[i]!.price).lessThan(dec(book.bids[i - 1]!.price)))
+          failures.push(`${market.marketId}/${outcome.outcomeId}: bids not descending`);
       }
       for (let i = 1; i < book.asks.length; i += 1) {
-        if (!dec(book.asks[i]!.price).greaterThan(dec(book.asks[i - 1]!.price))) failures.push(`${market.marketId}/${outcome.outcomeId}: asks not ascending`);
+        if (!dec(book.asks[i]!.price).greaterThan(dec(book.asks[i - 1]!.price)))
+          failures.push(`${market.marketId}/${outcome.outcomeId}: asks not ascending`);
       }
-      if (book.bids[0] && book.asks[0] && !dec(book.bids[0].price).lessThan(dec(book.asks[0].price))) {
+      if (
+        book.bids[0] &&
+        book.asks[0] &&
+        !dec(book.bids[0].price).lessThan(dec(book.asks[0].price))
+      ) {
         failures.push(`${market.marketId}/${outcome.outcomeId}: crossed book`);
       }
-      if (book.provenance.dataClass !== provider.dataClass) failures.push(`${market.marketId}/${outcome.outcomeId}: book provenance mismatch`);
+      if (book.provenance.dataClass !== provider.dataClass)
+        failures.push(`${market.marketId}/${outcome.outcomeId}: book provenance mismatch`);
     }
   }
   return failures;

@@ -93,7 +93,9 @@ export function totalFees(lines: FeeLine[]): Decimal {
   return sum(lines.map((l) => l.amount));
 }
 
-export function serializeFeeLines(lines: FeeLine[]): { type: FeeComponentType; amount: string; basis: string }[] {
+export function serializeFeeLines(
+  lines: FeeLine[],
+): { type: FeeComponentType; amount: string; basis: string }[] {
   return lines.map((l) => ({ type: l.type, amount: toDecimalString(l.amount), basis: l.basis }));
 }
 

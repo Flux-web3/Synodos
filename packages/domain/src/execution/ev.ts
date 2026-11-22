@@ -68,7 +68,8 @@ export interface ProbabilityEntryEvaluation {
 
 export function evaluateProbabilityEntry(input: ProbabilityEntryInput): ProbabilityEntryEvaluation {
   const { probability, payoutIfTrue, quantity, limitPrice, feeSchedule } = input;
-  if (probability.lessThan(0) || probability.greaterThan(1)) throw new RangeError('probability must be in [0,1]');
+  if (probability.lessThan(0) || probability.greaterThan(1))
+    throw new RangeError('probability must be in [0,1]');
   if (payoutIfTrue.lessThanOrEqualTo(0)) throw new RangeError('payout must be positive');
   const walk = walkBook(input.asks, 'BUY', quantity, limitPrice, input.depthHaircut ?? ONE);
   const fees = walk.slices.length ? feesForSlices(feeSchedule, walk.slices) : [];
@@ -151,7 +152,13 @@ export function evaluateScalpRoundTrip(input: ScalpRoundTripInput): ScalpRoundTr
   if (!input.stopExitPrice.lessThan(input.targetExitPrice)) {
     throw new RangeError('stop exit price must be below target exit price');
   }
-  const entry = walkBook(input.asks, 'BUY', input.quantity, input.limitPrice, input.depthHaircut ?? ONE);
+  const entry = walkBook(
+    input.asks,
+    'BUY',
+    input.quantity,
+    input.limitPrice,
+    input.depthHaircut ?? ONE,
+  );
   const entryFees = entry.slices.length ? feesForSlices(feeSchedule, entry.slices) : [];
   const entryCost = entry.notional.plus(totalFees(entryFees));
   const qty = entry.filledQuantity;
@@ -166,7 +173,9 @@ export function evaluateScalpRoundTrip(input: ScalpRoundTripInput): ScalpRoundTr
     immediateExitNet = exit.notional.minus(exitFees).minus(entryCost);
   }
 
-  const netAtTarget = qty.isZero() ? ZERO : exitNet(feeSchedule, input.targetExitPrice, qty, entryCost);
+  const netAtTarget = qty.isZero()
+    ? ZERO
+    : exitNet(feeSchedule, input.targetExitPrice, qty, entryCost);
   const netAtStop = qty.isZero() ? ZERO : exitNet(feeSchedule, input.stopExitPrice, qty, entryCost);
 
   let breakEvenExitPrice: Decimal | null = null;
@@ -177,7 +186,8 @@ export function evaluateScalpRoundTrip(input: ScalpRoundTripInput): ScalpRoundTr
     if (exitNet(feeSchedule, tickSize.times(hi), qty, entryCost).greaterThanOrEqualTo(0)) {
       while (lo < hi) {
         const mid = Math.floor((lo + hi) / 2);
-        if (exitNet(feeSchedule, tickSize.times(mid), qty, entryCost).greaterThanOrEqualTo(0)) hi = mid;
+        if (exitNet(feeSchedule, tickSize.times(mid), qty, entryCost).greaterThanOrEqualTo(0))
+          hi = mid;
         else lo = mid + 1;
       }
       breakEvenExitPrice = tickSize.times(lo);
@@ -189,7 +199,10 @@ export function evaluateScalpRoundTrip(input: ScalpRoundTripInput): ScalpRoundTr
     'Target and stop exits are assumed to fill completely at the stated prices; in thin markets a stop does not guarantee the stop price.',
     'Exit fees are computed with the current fee schedule version.',
   ];
-  if (p) assumptions.push(`Target-before-stop probability ${p.toFixed()} is a USER ASSUMPTION, not a model output.`);
+  if (p)
+    assumptions.push(
+      `Target-before-stop probability ${p.toFixed()} is a USER ASSUMPTION, not a model output.`,
+    );
   return {
     expectedFillQuantity: qty,
     fillRatio: qty.dividedBy(input.quantity),

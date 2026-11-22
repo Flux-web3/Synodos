@@ -38,7 +38,9 @@ export function registerErrorHandler(app: FastifyInstance): void {
     const requestId = req.id;
     if (err instanceof AppError) {
       if (err.statusCode >= 500) req.log.error({ err, code: err.code }, err.message);
-      return reply.status(err.statusCode).send({ error: { code: err.code, message: err.message, details: err.details, requestId } });
+      return reply
+        .status(err.statusCode)
+        .send({ error: { code: err.code, message: err.message, details: err.details, requestId } });
     }
     if (err instanceof ZodError) {
       return reply.status(400).send({
@@ -52,16 +54,24 @@ export function registerErrorHandler(app: FastifyInstance): void {
     }
     const fe = err as FastifyError;
     if (fe.statusCode === 429) {
-      return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests', requestId } });
+      return reply
+        .status(429)
+        .send({ error: { code: 'RATE_LIMITED', message: 'Too many requests', requestId } });
     }
     if (fe.statusCode && fe.statusCode >= 400 && fe.statusCode < 500) {
-      return reply.status(fe.statusCode).send({ error: { code: 'VALIDATION_FAILED', message: fe.message, requestId } });
+      return reply
+        .status(fe.statusCode)
+        .send({ error: { code: 'VALIDATION_FAILED', message: fe.message, requestId } });
     }
     req.log.error({ err }, 'unhandled error');
     // Never leak internals to the client.
-    return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Internal error', requestId } });
+    return reply
+      .status(500)
+      .send({ error: { code: 'INTERNAL', message: 'Internal error', requestId } });
   });
   app.setNotFoundHandler((req, reply) =>
-    reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: req.id } }),
+    reply
+      .status(404)
+      .send({ error: { code: 'NOT_FOUND', message: 'Route not found', requestId: req.id } }),
   );
 }
