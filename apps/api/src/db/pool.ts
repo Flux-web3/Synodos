@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import type { AppConfig } from '../config';
 
@@ -13,13 +14,22 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (v) => v);
  * Connection pool. For Supabase from Render use the Supavisor SESSION pooler (port 5432) with TLS;
  * the shared transaction pooler is unsuitable for persistent workers (ADR-004).
  */
+/**
+ * TLS options. `require` encrypts but does NOT authenticate the server (acceptable only for staging);
+ * `verify-full` checks the certificate chain and host name, optionally against a pinned CA file.
+ */
+export function sslOptions(
+  config: Pick<AppConfig, 'DATABASE_SSL' | 'DATABASE_SSL_CA_FILE'>,
+): false | pg.ConnectionConfig['ssl'] {
+  if (config.DATABASE_SSL === 'disable') return false;
+  if (config.DATABASE_SSL === 'require') return { rejectUnauthorized: false };
+  return config.DATABASE_SSL_CA_FILE
+    ? { rejectUnauthorized: true, ca: readFileSync(config.DATABASE_SSL_CA_FILE, 'utf8') }
+    : { rejectUnauthorized: true };
+}
+
 export function createPool(config: AppConfig): Db {
-  const ssl =
-    config.DATABASE_SSL === 'disable'
-      ? false
-      : config.DATABASE_SSL === 'require'
-        ? { rejectUnauthorized: false }
-        : { rejectUnauthorized: true };
+  const ssl = sslOptions(config);
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
     max: config.DATABASE_POOL_MAX,

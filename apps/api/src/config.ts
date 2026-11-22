@@ -13,6 +13,10 @@ const EnvSchema = z
       .default('info'),
     DATABASE_URL: z.string().url(),
     DATABASE_SSL: z.enum(['disable', 'require', 'verify-full']).default('disable'),
+    // PEM file with the CA that signs the database server certificate (e.g. the Supabase or Render CA).
+    // Needed for verify-full when the CA is not in the system trust store. Read at startup; a missing or
+    // unreadable file aborts startup.
+    DATABASE_SSL_CA_FILE: z.string().min(1).optional(),
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(10_000),
     WEB_ORIGIN: z.string().url(),
@@ -46,6 +50,20 @@ const EnvSchema = z
         code: 'custom',
         path: ['DATABASE_SSL'],
         message: 'TLS is required outside local/test',
+      });
+    }
+    if (env.APP_ENV === 'production' && env.DATABASE_SSL !== 'verify-full') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATABASE_SSL'],
+        message: 'production requires verify-full (certificate and host verification)',
+      });
+    }
+    if (env.DATABASE_SSL_CA_FILE && env.DATABASE_SSL !== 'verify-full') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATABASE_SSL_CA_FILE'],
+        message: 'only meaningful with DATABASE_SSL=verify-full',
       });
     }
     if (deployed && !env.INTERNAL_PROXY_SECRET) {

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dec, type SimulationResult } from '@synodos/domain';
 import { loadConfig } from '../src/config';
 import { resolveMigrationsDir } from '../src/db/migrate';
+import { sslOptions } from '../src/db/pool';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
 import { reconcileStaleOrders } from '../src/trading/reconciler';
 import {
@@ -318,5 +319,37 @@ describe('deployment safety: readiness and configuration fail loudly', () => {
     } catch (err) {
       expect((err as Error).message).not.toContain('short-secret-value');
     }
+  });
+
+  it('production requires verified TLS and a readable CA file fails loudly when configured', () => {
+    const base = {
+      APP_ENV: 'production',
+      DATABASE_URL: 'postgres://synodos_app:x@db.example/app',
+      DATABASE_SSL: 'verify-full',
+      WEB_ORIGIN: 'https://app.example',
+      PUBLIC_WEB_URL: 'https://app.example',
+      INTERNAL_PROXY_SECRET: 's'.repeat(32),
+    };
+    expect(() => loadConfig(base)).not.toThrow();
+    // `require` encrypts without authenticating the server: accepted in staging, never in production.
+    expect(() => loadConfig({ ...base, DATABASE_SSL: 'require' })).toThrow(/verify-full/);
+    expect(() =>
+      loadConfig({ ...base, APP_ENV: 'staging', DATABASE_SSL: 'require' }),
+    ).not.toThrow();
+    expect(() =>
+      loadConfig({
+        ...base,
+        APP_ENV: 'staging',
+        DATABASE_SSL: 'require',
+        DATABASE_SSL_CA_FILE: '/x',
+      }),
+    ).toThrow(/DATABASE_SSL_CA_FILE/);
+    // A configured but missing CA file must abort, not silently fall back to the system store.
+    expect(() =>
+      sslOptions({ DATABASE_SSL: 'verify-full', DATABASE_SSL_CA_FILE: '/nonexistent/ca.pem' }),
+    ).toThrow(/ENOENT/);
+    expect(sslOptions({ DATABASE_SSL: 'verify-full', DATABASE_SSL_CA_FILE: undefined })).toEqual({
+      rejectUnauthorized: true,
+    });
   });
 });
