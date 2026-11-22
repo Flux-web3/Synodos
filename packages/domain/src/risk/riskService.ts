@@ -165,3 +165,49 @@ export function evaluateRisk(input: RiskInput, policy: RiskPolicy): RiskDecision
     evaluatedAt: input.now.toISOString(),
   };
 }
+
+export interface ExitRiskInput {
+  mode: string;
+  now: Date;
+  marketStatus: MarketStatus | null;
+  bookReceivedAt: Date | null;
+  dataRights: RightsDecision | null;
+  capability: { ok: boolean; violations: string[] } | null;
+  feeScheduleKnown: boolean;
+  positionQuantity: Decimal;
+  exitQuantity: Decimal;
+}
+
+/**
+ * Exit gate. Exits reduce exposure, so entry-only limits (edge floor, exposure caps, daily loss) do not
+ * apply; freshness, permissions, venue capability and position size still fail closed.
+ */
+export function evaluateExitRisk(input: ExitRiskInput, policy: RiskPolicy): RiskDecision {
+  const checks: RiskCheck[] = [];
+  const add = (code: string, passed: boolean, detail: string) => checks.push({ code, passed, detail });
+  add('MODE_PAPER_ONLY', input.mode === 'PAPER', `mode=${input.mode}`);
+  add('MARKET_TRADABLE', input.marketStatus === 'OPEN', `status=${input.marketStatus ?? 'MISSING'}`);
+  if (!input.bookReceivedAt) add('QUOTE_FRESH', false, 'MISSING_INPUT — fails closed');
+  else {
+    const age = input.now.getTime() - input.bookReceivedAt.getTime();
+    add('QUOTE_FRESH', age >= 0 && age <= policy.maxQuoteAgeMs, `ageMs=${age}; max=${policy.maxQuoteAgeMs}`);
+  }
+  add('DATA_RIGHTS', input.dataRights?.outcome === 'ALLOW', `${input.dataRights?.outcome ?? 'MISSING'}`);
+  add('ORDER_CAPABILITY', !!input.capability?.ok, input.capability?.violations.join(',') || (input.capability ? 'conforms' : 'MISSING'));
+  add('FEE_SCHEDULE_KNOWN', input.feeScheduleKnown, input.feeScheduleKnown ? 'known' : 'unknown');
+  add(
+    'POSITION_SUFFICIENT',
+    input.exitQuantity.greaterThan(0) && input.exitQuantity.lessThanOrEqualTo(input.positionQuantity),
+    `exit=${input.exitQuantity.toFixed()}; held=${input.positionQuantity.toFixed()}`,
+  );
+  const failed = checks.filter((c) => !c.passed);
+  return {
+    decision: failed.length ? 'REJECT' : 'ALLOW',
+    checks,
+    reasonCodes: failed.map((c) => c.code),
+    policyId: policy.policyId,
+    policyVersion: policy.version,
+    serviceVersion: RISK_SERVICE_VERSION,
+    evaluatedAt: input.now.toISOString(),
+  };
+}

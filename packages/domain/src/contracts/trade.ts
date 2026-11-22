@@ -94,11 +94,14 @@ export const PaperPreviewRequest = z.object({
       assumedTargetProbability: ProbabilityString.nullable(),
     })
     .nullable(),
+  exitConditions: z.string().trim().max(4000).nullable(),
 });
 export type PaperPreviewRequest = z.infer<typeof PaperPreviewRequest>;
 
 export const PaperExitRequest = z.object({
   reason: ExitReason,
+  /** null = exit the full remaining position. */
+  quantity: DecimalString.nullable(),
   limitPrice: DecimalString,
   timeInForce: z.enum(['IOC', 'FOK']),
   idempotencyKey: z.uuid(),

@@ -82,3 +82,20 @@ describe('RiskService', () => {
     expect(evaluateRisk({ ...scalp, exitPlan: { ...scalp.exitPlan, maxHoldSeconds: 7200 } }, enabled).reasonCodes).toContain('MAX_HOLD_WITHIN_LIMIT');
   });
 });
+
+describe('evaluateExitRisk', () => {
+  const base = {
+    mode: 'PAPER', now, marketStatus: 'OPEN' as const, bookReceivedAt: now,
+    dataRights: { outcome: 'ALLOW' as const, reasonCodes: [], policyId: 'x', policyVersion: '1' },
+    capability: { ok: true, violations: [] }, feeScheduleKnown: true, positionQuantity: dec('100'), exitQuantity: dec('100'),
+  };
+  it('allows a valid full exit without entry-only limits', async () => {
+    const { evaluateExitRisk } = await import('../src');
+    expect(evaluateExitRisk(base, policy).decision).toBe('ALLOW');
+  });
+  it('rejects over-sized, halted, stale or unpermitted exits', async () => {
+    const { evaluateExitRisk } = await import('../src');
+    const r = evaluateExitRisk({ ...base, exitQuantity: dec('101'), marketStatus: 'HALTED', bookReceivedAt: null, dataRights: null }, policy);
+    expect(r.reasonCodes).toEqual(expect.arrayContaining(['POSITION_SUFFICIENT', 'MARKET_TRADABLE', 'QUOTE_FRESH', 'DATA_RIGHTS']));
+  });
+});
