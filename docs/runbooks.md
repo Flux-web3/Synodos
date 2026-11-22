@@ -170,3 +170,4 @@ Resolution of manual-review orders is an engineering task with owner sign-off. N
 | `self-signed certificate` / `unable to verify` | `verify-full` without the provider CA | Set `DATABASE_SSL_CA_FILE` to the provider's CA PEM |
 | Every API call returns 403 | Proxy secret mismatch between web and API | Set the identical value on both |
 | Integration tests: `Role synodos_app is missing` | Fresh cluster | `psql … -v app_password=synodos_app_local -f scripts/db/create-app-role.sql` |
+| Integration tests: `Test roles are missing` | Fresh local cluster (CI creates them automatically) | As a superuser, once: `psql -v owner=synodos -f scripts/db/create-test-roles.sql` (test clusters only) |

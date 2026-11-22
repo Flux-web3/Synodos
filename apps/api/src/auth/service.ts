@@ -264,6 +264,16 @@ export class IdentityService {
 
   async confirmPasswordReset(token: string, newPassword: string): Promise<void> {
     Password.parse(newPassword);
+    // Validate the token BEFORE the deliberately expensive argon2id hash, so invalid or replayed tokens
+    // cannot be used to burn CPU (rate limiting bounds the rest). Re-checked under lock below.
+    const { rows: pre } = await this.db.query<{ email: string }>(
+      `SELECT u.email FROM password_reset_tokens t JOIN users u ON u.id = t.user_id
+        WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()`,
+      [tokenHash(token)],
+    );
+    if (!pre[0])
+      throw new AppError('VALIDATION_FAILED', 400, 'Reset link is invalid or has expired');
+    this.assertPasswordAcceptable(newPassword, pre[0].email);
     const passwordHash = await hashPassword(newPassword);
     const email = await withTransaction(this.db, async (tx) => {
       const { rows } = await tx.query<{ id: string; user_id: string; email: string }>(
@@ -291,12 +301,28 @@ export class IdentityService {
       });
       return t.email;
     });
-    await this.mailer.send({
+    // The reset is committed; a notification failure must not report the reset itself as failed.
+    await this.notify({
       to: email,
       kind: 'PASSWORD_CHANGED',
       subject: 'Your SYNODOS password was changed',
       text: 'Your password was just reset. All sessions were signed out. If this was not you, reset your password immediately.',
     });
+  }
+
+  /** Best-effort notification after a committed change; failures are audited, never surfaced as success/failure of the change. */
+  private async notify(message: Parameters<Mailer['send']>[0]): Promise<void> {
+    try {
+      await this.mailer.send(message);
+    } catch {
+      await audit(this.db, {
+        actorType: 'SYSTEM',
+        actorId: null,
+        subjectUserId: null,
+        action: 'auth.notification_failed',
+        metadata: { kind: message.kind },
+      }).catch(() => undefined);
+    }
   }
 
   async changePassword(ctx: SessionContext, current: string, next: string): Promise<void> {

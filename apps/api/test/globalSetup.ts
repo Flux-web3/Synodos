@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { ensureAppRole } from '../scripts/ensure-app-role';
+import { ensureAppRole, ensureTestRoles } from '../scripts/ensure-app-role';
 import { migrate, resolveMigrationsDir } from '../src/db/migrate';
 import { syncReferenceData } from '../src/trading/referenceData';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL } from './env';
@@ -15,6 +15,7 @@ export default async function setup(): Promise<void> {
       throw new Error(`Refusing to reset non-test database "${dbName}"`);
   }
   await ensureAppRole(TEST_ADMIN_DATABASE_URL);
+  await ensureTestRoles(TEST_ADMIN_DATABASE_URL);
   const admin = new pg.Pool({ connectionString: TEST_ADMIN_DATABASE_URL });
   try {
     await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');

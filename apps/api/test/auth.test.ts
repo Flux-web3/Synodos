@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tokenHash } from '../src/auth/crypto';
-import { Client, count, makeApp, PASSWORD, registeredClient, type TestContext } from './helpers';
+import {
+  adminPool,
+  Client,
+  count,
+  makeApp,
+  PASSWORD,
+  registeredClient,
+  type TestContext,
+} from './helpers';
 
 let t: TestContext;
 beforeAll(async () => {
@@ -93,10 +101,16 @@ describe('registration, login and sessions', () => {
 
   it('expired sessions are rejected', async () => {
     const { client, userId } = await registeredClient(t.app);
-    await t.db.query(
-      `UPDATE sessions SET idle_expires_at = now() - interval '1 second', absolute_expires_at = now() WHERE user_id = $1`,
-      [userId],
-    );
+    // Fixture beyond runtime privileges (0008: absolute expiry is not runtime-updatable), so use the owner.
+    const admin = adminPool();
+    try {
+      await admin.query(
+        `UPDATE sessions SET idle_expires_at = now() - interval '1 second', absolute_expires_at = now() WHERE user_id = $1`,
+        [userId],
+      );
+    } finally {
+      await admin.end();
+    }
     expect((await client.get('/portfolio')).statusCode).toBe(401);
   });
 });
@@ -180,10 +194,16 @@ describe('password reset and change', () => {
     const token = /#token=([A-Za-z0-9_-]+)/.exec(
       t.mailer.sent.filter((m) => m.to === email).at(-1)!.text,
     )![1]!;
-    await t.db.query(
-      `UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1`,
-      [userId],
-    );
+    // Fixture beyond runtime privileges (0008: the runtime may only set used_at), so use the owner.
+    const admin = adminPool();
+    try {
+      await admin.query(
+        `UPDATE password_reset_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1`,
+        [userId],
+      );
+    } finally {
+      await admin.end();
+    }
     expect(
       (
         await new Client(t.app).post('/auth/password-reset/confirm', {
@@ -192,6 +212,48 @@ describe('password reset and change', () => {
         })
       ).statusCode,
     ).toBe(400);
+  });
+
+  it('an invalid token is refused before hashing, and a failed notification does not fail a committed reset', async () => {
+    const bad = await new Client(t.app).post('/auth/password-reset/confirm', {
+      token: 'x'.repeat(43),
+      newPassword: 'a perfectly long passphrase',
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const { email } = await registeredClient(t.app);
+    await new Client(t.app).post('/auth/password-reset/request', { email });
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(
+      t.mailer.sent.filter((m) => m.to === email).at(-1)!.text,
+    )![1]!;
+    const original = t.mailer.send.bind(t.mailer);
+    t.mailer.send = async (m) => {
+      if (m.kind === 'PASSWORD_CHANGED') throw new Error('mail provider down');
+      return original(m);
+    };
+    try {
+      const res = await new Client(t.app).post('/auth/password-reset/confirm', {
+        token,
+        newPassword: 'reset despite mail outage 7',
+      });
+      expect(res.statusCode).toBe(204);
+    } finally {
+      t.mailer.send = original;
+    }
+    expect(
+      (
+        await new Client(t.app).post('/auth/login', {
+          email,
+          password: 'reset despite mail outage 7',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM audit_events WHERE action = 'auth.notification_failed'`,
+      ),
+    ).toBeGreaterThan(0);
   });
 
   it('changing the password keeps the current session and revokes the others', async () => {

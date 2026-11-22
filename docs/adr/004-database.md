@@ -23,6 +23,11 @@ Docs recommend Supabase PostgreSQL/Auth/RLS; the brief named Render PostgreSQL; 
 * Supabase Data API roles `anon`/`authenticated` are revoked when present (unverified on Supabase until a project exists).
 * TLS: `verify-full` mandatory in production, optional pinned CA (`DATABASE_SSL_CA_FILE`).
 
+## Amendment — 22 Nov 2026 (PR #1 final review, R1–R3)
+* Runtime UPDATE is column-level (migration 0008); order/position/portfolio guard triggers bind every role.
+* The privilege check treats membership in the owner role as ownership (`pg_has_role … 'MEMBER'`).
+* Supabase lockdown also covers `service_role`, default privileges and schema `USAGE`, re-applied after every migration.
+
 ## Connection guidance
 Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). Do not use the shared transaction pooler for persistent workers.
 

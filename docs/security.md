@@ -16,7 +16,7 @@ assessment before private beta).
 | Account enumeration | Generic login error with timing equalisation; reset request always 202. **Gap:** registration returns 409 for an existing email (rate limited) |
 | Brute force | Per-IP rate limit on auth routes. **Gap:** in-memory store (single instance); no per-account lockout |
 | Proxy trust | `TRUST_PROXY_HOPS` (default 0); never trusts arbitrary `X-Forwarded-For` (tested); spoofing via direct calls closed by the proxy secret |
-| Database | Runtime role `synodos_app` cannot DELETE/TRUNCATE/ALTER or disable triggers; deployed startup aborts if over-privileged; TLS `verify-full` mandatory in production with optional pinned CA |
+| Database | Runtime role `synodos_app` cannot DELETE/TRUNCATE/ALTER or disable triggers, and may UPDATE only application-maintained columns (order terms, ownership and portfolios are immutable — 0008); deployed startup aborts if over-privileged; TLS `verify-full` mandatory in production with optional pinned CA |
 | Tenancy | Every user-owned query scoped by `user_id`; cross-tenant tests for reports, exports, exits, portfolio, idempotency keys. **Gap:** no RLS yet (ADR-004) |
 | Financial integrity | DB-level PAPER-only constraints, append-only triggers, report hash verification, idempotency, risk reservations |
 | Exports | Data-rights check for EXPORT purpose; internal user id redacted; CSV formula-injection neutralised; exports audited |

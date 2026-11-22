@@ -45,6 +45,8 @@ pnpm install
 #   role synodos / password synodos_local_dev, databases synodos_dev, synodos_test, synodos_e2e, plus the
 #   least-privilege runtime role (docker compose does this automatically via scripts/init-local-db.sql):
 #   psql "postgres://synodos:synodos_local_dev@localhost:5432/postgres" -v app_password=synodos_app_local -f scripts/db/create-app-role.sql
+#   integration tests also need test-only roles (created automatically in CI):
+#   psql -U postgres -v owner=synodos -f scripts/db/create-test-roles.sql
 docker compose up -d postgres        # optional, if Docker is available
 cp .env.example .env                 # local placeholders only — no secrets
 pnpm db:migrate
@@ -69,6 +71,8 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 
 ## Documentation
 
+- [PR #1 release-readiness assessment](docs/release-readiness-pr1.md) — final review R1–R5, recommendations, accepted risks
+- [Branch protection (owner action)](docs/ops/branch-protection.md)
 - [Independent audit, 22 Nov 2026](docs/audit-2026-11-22.md) — findings D1–D17, fixes, boot drill
 - [Verified test report](docs/test-report.md) — local vs hosted CI counts, secret scan
 - [Staging readiness](docs/staging-readiness.md) and [runbooks](docs/runbooks.md)

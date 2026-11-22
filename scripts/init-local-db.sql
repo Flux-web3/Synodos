@@ -10,3 +10,14 @@ BEGIN
     CREATE ROLE synodos_app LOGIN PASSWORD 'synodos_app_local' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
   END IF;
 END $$;
+-- Test-only roles used by the integration suite (Supabase Data API emulation and an owner-member role
+-- the runtime privilege check must reject). Local placeholders; never created on staging/production.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'synodos_owner_member') THEN
+    CREATE ROLE synodos_owner_member LOGIN PASSWORD 'synodos_owner_member_local' IN ROLE synodos;
+  END IF;
+END $$;

@@ -4,6 +4,9 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationStatus, resolveMigrationsDir } from '../src/db/migrate';
 import { runtimePrivilegeProblems } from '../src/db/startupChecks';
+import { OWNER_MEMBER_LOCAL_PASSWORD } from '../scripts/ensure-app-role';
+import { createPool } from '../src/db/pool';
+import { TEST_ADMIN_DATABASE_URL, testConfig } from './env';
 import {
   adminPool,
   count,
@@ -163,8 +166,145 @@ describe('least-privilege runtime role (migration 0007)', () => {
     const admin = adminPool();
     try {
       const problems = await runtimePrivilegeProblems(admin);
-      expect(problems.join(' ')).toMatch(/owns the schema/);
+      expect(problems.join(' ')).toMatch(/owns, or is a member of the owner of, the schema/);
     } finally {
+      await admin.end();
+    }
+  });
+});
+
+describe('column privileges, lifecycle guards and Data API lockdown (migration 0008)', () => {
+  const denied = (sql: string, params: unknown[] = []) =>
+    expect(t.db.query(sql, params)).rejects.toThrow(/permission denied/);
+  const guarded = (q: Promise<unknown>, msg: RegExp) => expect(q).rejects.toThrow(msg);
+
+  it('the runtime role cannot rewrite order terms, position ownership or portfolios', async () => {
+    await denied(`UPDATE orders SET quantity = 1 WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE orders SET limit_price = 0.01 WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE orders SET side = 'SELL' WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE orders SET user_id = user_id WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE positions SET user_id = user_id WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE positions SET report_id = report_id WHERE report_id = $1`, [reportId]);
+    await denied(`UPDATE portfolios SET starting_cash = 1000000`);
+    await denied(`UPDATE portfolios SET user_id = user_id`);
+    await denied(`UPDATE users SET email = 'x@example.com' WHERE false`);
+    await denied(`UPDATE users SET status = 'ACTIVE' WHERE false`);
+    await denied(`UPDATE trade_reports SET engine = engine WHERE id = $1`, [reportId]);
+    await denied(`UPDATE sessions SET token_hash = token_hash WHERE false`);
+  });
+
+  it('lifecycle guards bind every role, including the owner', async () => {
+    const admin = adminPool();
+    try {
+      const { rows } = await admin.query<{ id: string; status: string }>(
+        `SELECT id, status FROM orders WHERE report_id = $1 AND purpose = 'ENTRY'`,
+        [reportId],
+      );
+      const order = rows[0]!;
+      expect(['FILLED', 'CANCELLED']).toContain(order.status); // IOC entries end terminal
+      await guarded(
+        admin.query(`UPDATE orders SET status = 'AUTHORIZED' WHERE id = $1`, [order.id]),
+        /terminal order status cannot change/,
+      );
+      await guarded(
+        admin.query(`UPDATE orders SET quantity = quantity + 1 WHERE id = $1`, [order.id]),
+        /order identity and terms are immutable/,
+      );
+      await guarded(
+        admin.query(`UPDATE orders SET filled_quantity = 0 WHERE id = $1 AND filled_quantity > 0`, [
+          order.id,
+        ]),
+        /filled quantity cannot decrease/,
+      );
+      await guarded(
+        admin.query(`DELETE FROM orders WHERE id = $1`, [order.id]),
+        /cannot be deleted/,
+      );
+      await guarded(
+        admin.query(`UPDATE positions SET user_id = gen_random_uuid() WHERE report_id = $1`, [
+          reportId,
+        ]),
+        /position identity is immutable/,
+      );
+      await guarded(admin.query(`UPDATE portfolios SET starting_cash = 1`), /append-only/);
+    } finally {
+      await admin.end();
+    }
+  });
+
+  it('a closed position is final for every role', async () => {
+    const { client } = await registeredClient(t.app);
+    const id = (await client.post('/paper/entries', probabilityEntry())).json().reportId;
+    expect(
+      (await client.post(`/paper/reports/${id}/exit`, exitRequest())).json().reportStatus,
+    ).toBe('CLOSED');
+    const admin = adminPool();
+    try {
+      await guarded(
+        admin.query(`UPDATE positions SET status = 'OPEN', quantity = 1 WHERE report_id = $1`, [
+          id,
+        ]),
+        /closed positions are final/,
+      );
+    } finally {
+      await admin.end();
+    }
+  });
+
+  it('a role that inherits the owner is rejected by the runtime privilege check', async () => {
+    // synodos_owner_member is a LOGIN role that is a member of the schema owner (test clusters only).
+    const url = new URL(TEST_ADMIN_DATABASE_URL);
+    url.username = 'synodos_owner_member';
+    url.password = OWNER_MEMBER_LOCAL_PASSWORD;
+    const member = createPool(testConfig({ DATABASE_URL: url.toString() }));
+    try {
+      const problems = await runtimePrivilegeProblems(member);
+      expect(problems.join(' ')).toMatch(/member of the owner/);
+    } finally {
+      await member.end();
+    }
+  });
+
+  it('Supabase Data API roles have no access, now or on tables created later', async () => {
+    const admin = adminPool();
+    const roles = ['anon', 'authenticated', 'service_role'];
+    const exposure = async () =>
+      (
+        await admin.query<{ role: string; object: string }>(
+          `SELECT r.role, c.relname AS object
+             FROM unnest($1::text[]) AS r(role)
+             JOIN pg_class c ON c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'S')
+            WHERE has_table_privilege(r.role, c.oid, 'SELECT')
+               OR (c.relkind <> 'S' AND (has_table_privilege(r.role, c.oid, 'INSERT')
+                   OR has_table_privilege(r.role, c.oid, 'UPDATE') OR has_table_privilege(r.role, c.oid, 'DELETE')))
+            UNION ALL
+           SELECT r.role, 'schema public' FROM unnest($1::text[]) AS r(role)
+            WHERE has_schema_privilege(r.role, 'public', 'USAGE')`,
+          [roles],
+        )
+      ).rows;
+    try {
+      expect(await exposure()).toEqual([]);
+      // Emulate Supabase: default privileges re-grant the Data API roles on every new table.
+      await admin.query(
+        `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role`,
+      );
+      await admin.query(`GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role`);
+      await admin.query(`GRANT SELECT ON fills TO anon`);
+      await admin.query(`CREATE TABLE lockdown_probe_a (id int)`);
+      expect((await exposure()).length).toBeGreaterThan(0);
+      await admin.query(`SELECT apply_app_grants()`); // what every migration run does
+      expect(await exposure()).toEqual([]);
+      await admin.query(`CREATE TABLE lockdown_probe_b (id int)`); // created after the lockdown
+      expect(await exposure()).toEqual([]);
+      const { rows } = await admin.query(
+        `SELECT 1 FROM pg_default_acl d, unnest(d.defaclacl) a
+          WHERE d.defaclnamespace = 'public'::regnamespace
+            AND a::text ~ '^(anon|authenticated|service_role)='`,
+      );
+      expect(rows).toEqual([]);
+    } finally {
+      await admin.query('DROP TABLE IF EXISTS lockdown_probe_a, lockdown_probe_b');
       await admin.end();
     }
   });

@@ -36,7 +36,8 @@ async function forward(
   ctx: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   const { path } = await ctx.params;
-  if (!path.every((p) => PATH_SEGMENT.test(p))) {
+  // Dot segments are refused outright: they could re-target the upstream URL after normalisation.
+  if (!path.every((p) => PATH_SEGMENT.test(p) && p !== '.' && p !== '..')) {
     return Response.json(
       { error: { code: 'NOT_FOUND', message: 'Route not found' } },
       { status: 404 },
