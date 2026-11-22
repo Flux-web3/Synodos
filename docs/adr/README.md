@@ -1,0 +1,14 @@
+# Architecture Decision Records
+
+Status values: **Proposed** (awaiting owner approval), **Accepted**, **Superseded**.
+Numbering follows the ADR list in Notion doc 03 ("ADRs required"); ADR-011+ are additions.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [001](001-service-boundaries.md) | Modular monolith, package boundaries and trust planes | Proposed |
+| [004](004-database.md) | Portable PostgreSQL system of record | Proposed (depends on DEC-011) |
+| [005](005-execution-placement-and-jobs.md) | Execution placement and durable jobs | Proposed |
+| [007](007-paper-fill-model.md) | Deterministic paper fill model and decimal arithmetic | Proposed |
+| [010](010-live-trading-gate.md) | Live trading is structurally absent | Proposed |
+| [012](012-identity-and-sessions.md) | Identity and session management | Proposed (depends on DEC-011) |
+| [013](013-trade-decision-report-persistence.md) | Trade Decision Report persistence and immutability | Proposed |

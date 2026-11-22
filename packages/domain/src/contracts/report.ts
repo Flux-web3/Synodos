@@ -1,0 +1,163 @@
+import { z } from 'zod';
+import { DecimalString, IsoDateTime, Provenance, VenueId } from './common';
+import { BookLevel, CanonicalMarket } from './market';
+import { EvidenceInput } from './trade';
+import { Engine, Initiation, TradeType } from '../strategy/tradeTypes';
+
+export const REPORT_SCHEMA_VERSION = 'tdr-snapshot-v1';
+
+const FeeLineJson = z.object({ type: z.string(), amount: DecimalString, basis: z.string() });
+const RiskCheckJson = z.object({ code: z.string(), passed: z.boolean(), detail: z.string() });
+const Nullable = <T extends z.ZodTypeAny>(t: T) => t.nullable();
+
+/**
+ * Immutable pre-trade decision snapshot (Trade Decision Report version 1).
+ * Covers required fields 1–26 of the brief. Fields 27–31 (execution outcome, fills, exit, realized P&L,
+ * post-trade analysis) are appended later as events and derived from fills/ledger — never stored here.
+ */
+export const DecisionSnapshot = z.object({
+  schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
+  // 1. identification
+  identification: z.object({ reportId: z.uuid(), decisionId: z.uuid(), userId: z.uuid(), mode: z.literal('PAPER') }),
+  // 2. engine & strategy
+  strategy: z.object({
+    engine: Engine,
+    tradeType: TradeType,
+    initiation: Initiation,
+    strategyId: z.string(),
+    strategyVersion: z.string(),
+  }),
+  // 3–4. market, platform, instrument & contract
+  market: CanonicalMarket,
+  instrument: z.object({
+    outcomeId: z.string(),
+    outcomeLabel: z.string(),
+    venueOutcomeId: z.string(),
+    payoutIfTrue: DecimalString,
+    tickSize: DecimalString,
+    venue: VenueId,
+  }),
+  // 5–7. direction, intended execution, size
+  order: z.object({
+    side: z.literal('BUY'),
+    orderType: z.literal('LIMIT'),
+    timeInForce: z.enum(['IOC', 'FOK']),
+    limitPrice: DecimalString,
+    requestedQuantity: DecimalString,
+    expectedFillQuantity: DecimalString,
+    expectedAveragePrice: Nullable(DecimalString),
+  }),
+  // 8. estimated probability
+  estimatedProbability: z.object({
+    value: Nullable(DecimalString),
+    source: z.enum(['USER_ESTIMATE', 'NOT_PROVIDED']),
+    uncertaintyLow: Nullable(DecimalString),
+    uncertaintyHigh: Nullable(DecimalString),
+    note: z.string(),
+  }),
+  // 9. market-implied probability (price proxy)
+  marketImplied: z.object({
+    bestAskProxy: Nullable(DecimalString),
+    midProxy: Nullable(DecimalString),
+    note: z.string(),
+  }),
+  // 10. EV and edge
+  expectedValue: z.object({
+    method: z.string(),
+    grossEv: Nullable(DecimalString),
+    netEv: Nullable(DecimalString),
+    netEvPerFilledUnit: Nullable(DecimalString),
+    grossEdgePerUnit: Nullable(DecimalString),
+    breakEvenProbability: Nullable(DecimalString),
+    scalp: Nullable(
+      z.object({
+        targetExitPrice: DecimalString,
+        stopExitPrice: DecimalString,
+        netAtTarget: DecimalString,
+        netAtStop: DecimalString,
+        immediateExitNet: Nullable(DecimalString),
+        breakEvenExitPrice: Nullable(DecimalString),
+        assumedTargetProbability: Nullable(DecimalString),
+        assumptionWeightedEv: Nullable(DecimalString),
+        finalOutcomeProbability: Nullable(DecimalString),
+        signalDescription: z.string(),
+      }),
+    ),
+    costsChargedInNetEv: z.array(z.string()),
+  }),
+  // 11–12. research, evidence, sources & timestamps
+  research: z.object({
+    researchRunId: Nullable(z.string()),
+    evidence: z.array(EvidenceInput.extend({ provenance: z.literal('USER_SUPPLIED_UNVERIFIED') })),
+    note: z.string(),
+  }),
+  // 13–16. reasons, assumptions, uncertainties, confidence
+  rationale: z.object({
+    summary: z.string(),
+    reasonsFor: z.array(z.string()),
+    reasonsAgainst: z.array(z.string()),
+    userAssumptions: z.array(z.string()),
+    systemAssumptions: z.array(z.string()),
+    uncertainties: z.array(z.string()),
+    confidence: z.object({ userStated: z.enum(['LOW', 'MEDIUM', 'HIGH']), dataQuality: z.string() }),
+  }),
+  // 17. liquidity & slippage
+  liquidity: z.object({
+    bookSnapshotId: z.string(),
+    bookProvenance: Provenance,
+    bidsTop: z.array(BookLevel),
+    asksTop: z.array(BookLevel),
+    bestBid: Nullable(DecimalString),
+    bestAsk: Nullable(DecimalString),
+    spread: Nullable(DecimalString),
+    expectedImpactPerUnit: Nullable(DecimalString),
+    expectedFillRatio: DecimalString,
+    imbalanceTop5: Nullable(DecimalString),
+  }),
+  // 18. fees & estimated costs
+  costs: z.object({
+    feeScheduleId: z.string(),
+    feeScheduleVersion: z.string(),
+    expectedFees: z.array(FeeLineJson),
+    expectedFeesTotal: DecimalString,
+    expectedNotional: DecimalString,
+    expectedTotalCost: DecimalString,
+    maxLoss: DecimalString,
+  }),
+  // 19. risk assessment, 25. risk-policy version
+  risk: z.object({
+    decision: z.literal('ALLOW'),
+    checks: z.array(RiskCheckJson),
+    policyId: z.string(),
+    policyVersion: z.number(),
+    serviceVersion: z.string(),
+    dataRights: z.object({ outcome: z.string(), reasonCodes: z.array(z.string()), policyId: Nullable(z.string()), policyVersion: Nullable(z.string()) }),
+    capabilityProfile: z.object({ profileId: z.string(), version: z.string() }),
+  }),
+  // 20. sizing
+  sizing: z.object({ method: z.string(), maxQuantityWithinLimits: DecimalString, bindingConstraint: z.string(), formula: z.string() }),
+  // 21–23. entry, exit, stop conditions
+  conditions: z.object({
+    entry: z.string(),
+    exit: z.string(),
+    stop: z.string(),
+    takeProfitPrice: Nullable(DecimalString),
+    stopLossPrice: Nullable(DecimalString),
+    maxHoldSeconds: Nullable(z.number()),
+  }),
+  // 24. strategy & model versions
+  versions: z.object({
+    strategy: z.string(),
+    fillModel: z.string(),
+    riskService: z.string(),
+    snapshotSchema: z.string(),
+    probabilityModel: Nullable(z.string()),
+  }),
+  // paper simulation assumptions (Notion 13 §3C)
+  simulation: z.object({ fillModel: z.string(), simulatedLatencyMs: z.number(), depthHaircut: DecimalString, label: z.literal('PAPER / SIMULATED') }),
+  // 26. decision timestamp
+  decidedAt: IsoDateTime,
+  /** Required report fields with no data at decision time — flagged, never silently omitted. */
+  unavailable: z.array(z.object({ field: z.string(), reason: z.string() })),
+});
+export type DecisionSnapshot = z.infer<typeof DecisionSnapshot>;
