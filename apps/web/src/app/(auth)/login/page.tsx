@@ -31,7 +31,11 @@ function LoginForm() {
 
   return (
     <form className="card" onSubmit={onSubmit} noValidate>
-      <h1>Sign in</h1>
+      <h1>Sign in to SYNODOS</h1>
+      <p className="small muted">
+        Your SYNODOS account only — this is not a login to any prediction-market venue. SYNODOS
+        never asks for venue usernames, passwords, seed phrases or private keys.
+      </p>
       <ErrorNotice error={error} />
       <div className="field">
         <label htmlFor="email">Email</label>

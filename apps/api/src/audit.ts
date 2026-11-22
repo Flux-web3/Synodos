@@ -1,4 +1,5 @@
 import type { Queryable } from './db/pool';
+import { redactSensitive } from './security/secrets';
 
 export interface AuditEvent {
   actorType: 'USER' | 'SYSTEM';
@@ -11,7 +12,10 @@ export interface AuditEvent {
   metadata?: Record<string, unknown>;
 }
 
-/** Append an audit event. Metadata must not contain secrets, tokens or passwords. */
+/**
+ * Append an audit event. Metadata must not contain secrets; as a second line of defence every
+ * sensitive-looking key (password, token, apiKey, privateKey, …) is redacted before it is stored.
+ */
 export async function audit(q: Queryable, e: AuditEvent): Promise<void> {
   await q.query(
     `INSERT INTO audit_events (actor_type, actor_id, subject_user_id, action, entity_type, entity_id, correlation_id, metadata)
@@ -24,7 +28,7 @@ export async function audit(q: Queryable, e: AuditEvent): Promise<void> {
       e.entityType ?? null,
       e.entityId ?? null,
       e.correlationId ?? null,
-      JSON.stringify(e.metadata ?? {}),
+      JSON.stringify(redactSensitive(e.metadata ?? {})),
     ],
   );
 }

@@ -7,12 +7,28 @@ import {
 } from '@synodos/domain';
 import type { MarketDataProvider } from './provider';
 
+// A market-data provider is read-only and account-free: it may not expose order, account, credential,
+// signing or fund-movement capabilities of any kind (the venue-authorization model keeps those in a
+// separate, future, gated connector).
 const FORBIDDEN_EXECUTION_METHODS = [
   'placeOrder',
   'submitOrder',
+  'amendOrder',
   'cancelOrder',
+  'closePosition',
   'getAccountSnapshot',
+  'getBalances',
+  'getPositions',
+  'connectAccount',
+  'authorize',
+  'login',
+  'setCredentials',
+  'getApiKey',
+  'signOrder',
+  'signTransaction',
+  'signMessage',
   'withdraw',
+  'deposit',
   'transfer',
 ];
 

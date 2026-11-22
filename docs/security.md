@@ -22,6 +22,7 @@ assessment before private beta).
 | Exports | Data-rights check for EXPORT purpose; internal user id redacted; CSV formula-injection neutralised; exports audited |
 | Logging | Cookies, auth headers, passwords and tokens redacted; bodies never logged; dev mail printed only in local/test |
 | Live execution | Structurally absent (ADR-010) |
+| Venue authorization | Disabled, fail-closed model only (`evaluateVenueGrant`, `authorizeLiveOrder` always REJECT; no route, table or connector). Logs and audit metadata redact credential-shaped fields at any depth. See [identity-venue-authorization-audit.md](identity-venue-authorization-audit.md) |
 | Credentials | Current MVP collects no venue-account credentials or authorization and no venue passwords, seed phrases or private keys. Future venue-issued API tokens/keys, if explicitly approved, are not venue passwords and require least privilege, encryption, isolation, revocation and a verified no-withdrawal scope |
 
 ## Future venue-account connection boundary (not implemented in Sprint 0)

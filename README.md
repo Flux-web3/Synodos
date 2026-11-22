@@ -70,6 +70,8 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 
 ## Documentation
 
+- [Identity & venue-authorization audit](docs/identity-venue-authorization-audit.md) — SYNODOS login vs future venue grants
+- [Product design package (WP2)](docs/design/README.md) — prototype, screens, specifications
 - [PR #1 release-readiness assessment](docs/release-readiness-pr1.md) — final review R1–R5, recommendations, accepted risks
 - [Branch protection (owner action)](docs/ops/branch-protection.md)
 - [Independent audit, 22 Nov 2026](docs/audit-2026-11-22.md) — findings D1–D17, fixes, boot drill

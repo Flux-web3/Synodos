@@ -82,8 +82,9 @@ export default function RegisterPage() {
         )}
       </div>
       <p className="small muted">
-        Your account starts with a simulated paper balance. SYNODOS never asks for venue passwords,
-        seed phrases or private keys.
+        This creates your SYNODOS account — it is not a prediction-market venue account. It starts
+        with a simulated paper balance. SYNODOS never asks for venue usernames, passwords, seed
+        phrases or private keys.
       </p>
       <button className="btn" type="submit" disabled={busy}>
         {busy ? 'Creating account…' : 'Create account'}

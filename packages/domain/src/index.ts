@@ -11,3 +11,4 @@ export * from './rights/dataRights';
 export * from './risk/riskService';
 export * from './reports/integrity';
 export * from './scoring/forecast';
+export * from './venues/authorization';

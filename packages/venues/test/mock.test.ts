@@ -135,3 +135,73 @@ describe('Robinhood conformance fixture (SYN-69)', () => {
     );
   });
 });
+
+describe('venue account-connection register (future; nothing enabled)', () => {
+  it('covers every registered venue and approves none of them', async () => {
+    const { VENUE_CONNECTION_CAPABILITIES, VENUE_REGISTRY } = await import('../src');
+    const { evaluateVenueGrant } = await import('@synodos/domain');
+    expect(VENUE_CONNECTION_CAPABILITIES.map((c) => c.venue).sort()).toEqual(
+      VENUE_REGISTRY.map((v) => v.venue).sort(),
+    );
+    for (const c of VENUE_CONNECTION_CAPABILITIES) {
+      expect(c.accountConnection).not.toBe('APPROVED_IN_WRITING');
+      expect(c.noWithdrawalEnforcement).not.toBe('VERIFIED_TECHNICAL_AND_CONTRACTUAL');
+      const r = evaluateVenueGrant(
+        {
+          grantId: '00000000-0000-4000-8000-000000000001',
+          userId: '00000000-0000-4000-8000-000000000002',
+          venue: c.venue,
+          accountReference: 'x',
+          method: 'OAUTH_DELEGATED',
+          scopes: ['ORDER_PLACE'],
+          issuedAt: '2026-11-22T00:00:00Z',
+          expiresAt: null,
+          lastValidatedAt: '2026-11-22T11:59:00Z',
+          validation: 'VALID',
+          revokedAt: null,
+          credentialRef: null,
+        },
+        c,
+        new Date('2026-11-22T12:00:00Z'),
+      );
+      expect(r.usable).toBe(false);
+    }
+  });
+
+  it('Kalshi: ISV waitlist blocks connection; data needs a signed licence and Order Form', async () => {
+    const { getConnectionCapability, getVenueRecord, DEFAULT_DATA_RIGHTS_POLICIES } =
+      await import('../src');
+    const { evaluateDataRights } = await import('@synodos/domain');
+    expect(getConnectionCapability('kalshi')?.accountConnection).toBe('WAITLISTED');
+    expect(getVenueRecord('kalshi').executionEligible).toBe(false);
+    expect(getVenueRecord('kalshi').openIssues.join(' ')).toMatch(/Order Form/);
+    const policy = DEFAULT_DATA_RIGHTS_POLICIES.find((p) => p.venue === 'kalshi');
+    const d = evaluateDataRights(policy, {
+      venue: 'kalshi',
+      category: 'ORDER_BOOKS',
+      purpose: 'CUSTOMER_DISPLAY',
+      form: 'NORMALIZED',
+      at: new Date('2026-11-22T12:00:00Z'),
+    });
+    expect(d.outcome).not.toBe('ALLOW');
+  });
+
+  it('the conformance harness rejects a provider exposing account, signing or fund-movement methods', async () => {
+    const { checkProviderConformance, MockMarketDataProvider } = await import('../src');
+    for (const method of [
+      'deposit',
+      'signOrder',
+      'connectAccount',
+      'setCredentials',
+      'getBalances',
+    ]) {
+      const p = Object.assign(
+        new MockMarketDataProvider({ now: () => new Date('2026-11-22T12:00:00Z') }),
+        {
+          [method]: () => undefined,
+        },
+      );
+      expect((await checkProviderConformance(p)).join(' ')).toContain(`"${method}"`);
+    }
+  });
+});

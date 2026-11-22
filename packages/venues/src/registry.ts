@@ -54,10 +54,12 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
     commercialDataUse: 'WRITTEN_AGREEMENT_REQUIRED',
     multiCustomerPermission: 'WRITTEN_APPROVAL_REQUIRED',
     executionEligible: false,
-    evidence: `${DOC}; Kalshi Developer Agreement (third-party data sharing / facilitating other members' trades)`,
-    lastVerified: '2026-10-31',
+    evidence: `${DOC}; Kalshi Developer Agreement (third-party data sharing / facilitating other members' trades); Kalshi Institutional Support response 22 Nov 2026`,
+    lastVerified: '2026-11-22',
     openIssues: [
-      'Hosted multi-customer routing and data sharing prohibited absent written permission',
+      'Data-only licence available subject to registered-business KYB and a signed agreement / Order Form — no Kalshi data may be used until both are in place',
+      'Customer account connection and order submission fall under the ISV programme: not onboarding new ISVs; SYNODOS is on the waitlist — no connection, order submission or routing until written ISV approval',
+      'Data licence and ISV approval are separate; neither implies the other; broker-registration analysis required before routing',
     ],
   },
   {

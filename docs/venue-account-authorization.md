@@ -94,3 +94,16 @@ Future live venue connectivity and execution remain outside the current MVP and 
 5. independent security and privacy review;
 6. complete order/fill/cancel/reconciliation and Trade Decision Report lifecycle; and
 7. explicit product-owner approval of the release and selected execution mode.
+
+## 7. Implementation status (22 November 2026)
+
+Implemented as **disabled, fail-closed** code. There is no route, table, connector or credential in this release. See [identity-venue-authorization-audit.md](identity-venue-authorization-audit.md).
+
+- `packages/domain/src/venues/authorization.ts`:
+  - the grant model, with no password method;
+  - permitted and prohibited scopes, with unknown scopes rejected;
+  - `evaluateVenueGrant` (connection approval, verified no-withdrawal, supported method, expiry, revocation, fresh validation);
+  - `authorizeLiveOrder` (ownership, scope, separate order authorization). It always rejects while `LIVE_EXECUTION_RELEASED = false`.
+- `packages/venues/src/connections.ts`: per-venue connection capability. No venue is approved. Kalshi is `WAITLISTED` (ISV programme).
+- `apps/api/src/security/secrets.ts`: `RedactedSecret` and the AES-256-GCM `CredentialVault` (key ids, owner-bound associated data, rotation). Unwired.
+- Log and audit redaction of credential-shaped fields.

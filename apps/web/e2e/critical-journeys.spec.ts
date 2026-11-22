@@ -31,6 +31,26 @@ function watchConsole(page: Page): string[] {
   return errors;
 }
 
+test('auth screens collect only SYNODOS credentials — never venue logins or keys', async ({
+  page,
+}) => {
+  for (const path of ['/login', '/register']) {
+    await page.goto(path);
+    await expect(page.getByText(/not a (login to any )?prediction-market venue/)).toBeVisible();
+    const fields = await page
+      .locator('input:not([type=hidden])')
+      .evaluateAll((els) =>
+        els.map((e) => `${(e as HTMLInputElement).name} ${(e as HTMLInputElement).type}`),
+      );
+    for (const f of fields)
+      expect(f).toMatch(/^(email email|password password|confirm password|displayName text)$/);
+    const html = (await page.content()).toLowerCase();
+    expect(html).not.toMatch(
+      /seed phrase\W*<\/label|private key\W*<\/label|venue password\W*<\/label|connect wallet/,
+    );
+  }
+});
+
 test('protected pages redirect to sign-in when unauthenticated', async ({ page }) => {
   for (const path of ['/dashboard', '/portfolio', '/reports', '/settings']) {
     await page.goto(path);
