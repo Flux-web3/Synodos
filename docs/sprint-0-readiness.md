@@ -85,8 +85,15 @@ The documented topology is sound for a read-only/paper MVP. Points that need eng
 5. **Python worker:** not introduced — no statistical workload exists yet.
 6. **Cost:** nothing provisioned; $0 incurred.
 
-## 6. What exists after this pass (summary — details in `docs/implementation-log.md`)
-Monorepo (`apps/web`, `apps/api`, `packages/domain`, `packages/venues`), sequenced SQL migrations with checksum guard, session auth with password reset, settings, venue registry with fail-closed data-rights gate, deterministic mock market data (labelled SIMULATED), deterministic paper execution with partial fills, fees and slippage, position accounting with realised/unrealised P&L, Trade Decision Reports persisted and hashed **before** simulated submission, append-only report events, JSON/CSV export, and a web UI over these.
+## 6. What exists after this pass (verified 22 Nov 2026 — details in `docs/implementation-log.md`)
+Monorepo (`apps/web`, `apps/api`, `packages/domain`, `packages/venues`); six sequenced SQL migrations with a
+checksum guard and DB-level invariants; session auth with password reset and change; versioned risk policy;
+venue registry with fail-closed data-rights gate; deterministic mock market data (fictional markets, labelled
+SIMULATED); deterministic paper execution with partial fills, typed fees and slippage; position accounting
+with realised and estimated unrealised P&L; Trade Decision Reports persisted and hashed **before** simulated
+submission (failure blocks the trade — tested and mutation-checked); append-only report timeline; JSON/CSV
+export; web UI over all of the above. Evidence: 56 domain + 11 venue + 59 API integration tests and 6
+Playwright journeys passing; production build passing; dependency audit clean.
 
 ## 7. Decisions requiring owner approval
 
