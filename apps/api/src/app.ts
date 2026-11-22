@@ -6,6 +6,7 @@ import rateLimit from '@fastify/rate-limit';
 import { MockMarketDataProvider, type MarketDataProvider } from '@synodos/venues';
 import type { AppConfig } from './config';
 import type { Db } from './db/pool';
+import { migrationStatus } from './db/migrate';
 import { registerErrorHandler } from './errors';
 import { loggerOptions } from './logger';
 import { ConsoleMailer, type Mailer } from './mail/mailer';
@@ -35,6 +36,8 @@ export interface AppDeps {
   mailer?: Mailer;
   execution?: ExecutionPort;
   reports?: TradeReportRepository;
+  /** When set, readiness also requires the database migrations to match this build. */
+  migrationsDir?: string;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -72,13 +75,25 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerSecurityHooks(app, config, identity);
 
   app.get('/health', async () => ({ status: 'ok', mode: 'PAPER', liveTrading: false }));
+  // Liveness says the process runs; readiness says it can serve traffic correctly. A deployment whose
+  // migrations failed or did not run is NOT ready.
   app.get('/health/ready', async (_req, reply) => {
     try {
       await db.query('SELECT 1');
-      return { status: 'ready' };
     } catch {
       return reply.status(503).send({ status: 'database_unavailable' });
     }
+    if (deps.migrationsDir) {
+      const m = await migrationStatus(db, deps.migrationsDir);
+      if (!m.upToDate) {
+        return reply.status(503).send({
+          status: 'migrations_out_of_sync',
+          pending: m.pending.length,
+          modified: m.modified.length,
+        });
+      }
+    }
+    return { status: 'ready' };
   });
 
   const trading = new PaperTradingService({

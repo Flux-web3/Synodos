@@ -28,6 +28,16 @@ const EnvSchema = z
     // Number of trusted reverse-proxy hops in front of the API (0 = trust none). Must match the real
     // deployment chain, otherwise client IPs (and rate limiting) are either spoofable or shared.
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    // Owner credential used ONLY to run migrations. The runtime DATABASE_URL must be the
+    // least-privilege synodos_app role (migration 0007). Optional locally (falls back to DATABASE_URL).
+    DATABASE_MIGRATION_URL: z.string().url().optional(),
+    // Shared secret proving a request came through the SYNODOS web proxy. Required when deployed so
+    // the API cannot be called directly (which would also allow X-Forwarded-For spoofing).
+    INTERNAL_PROXY_SECRET: z.string().min(32).optional(),
+    // Stale-order reconciliation (paper). 0 disables the periodic run.
+    RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+    ORDER_AUTHORIZED_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
+    ORDER_UNKNOWN_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
   })
   .superRefine((env, ctx) => {
     const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';
@@ -36,6 +46,20 @@ const EnvSchema = z
         code: 'custom',
         path: ['DATABASE_SSL'],
         message: 'TLS is required outside local/test',
+      });
+    }
+    if (deployed && !env.INTERNAL_PROXY_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['INTERNAL_PROXY_SECRET'],
+        message: 'Required outside local/test (at least 32 characters)',
+      });
+    }
+    if (deployed && env.DATABASE_MIGRATION_URL && env.DATABASE_MIGRATION_URL === env.DATABASE_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATABASE_URL'],
+        message: 'Runtime and migration credentials must differ outside local/test',
       });
     }
     if (deployed && env.COOKIE_SECURE === false) {

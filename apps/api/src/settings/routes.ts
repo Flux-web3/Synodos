@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { DecimalString, dec } from '@synodos/domain';
+import { DecimalString, dec, decimalWhere } from '@synodos/domain';
 import { audit } from '../audit';
 import type { Db } from '../db/pool';
 import { withTransaction } from '../db/pool';
@@ -28,11 +28,11 @@ const Preferences = z.object({
 });
 
 const PositiveMoney = DecimalString.refine(
-  (v) => dec(v).greaterThan(0) && dec(v).lessThanOrEqualTo(10_000_000),
+  decimalWhere((d) => d.greaterThan(0) && d.lessThanOrEqualTo(dec('10000000'))),
   'Must be > 0 and ≤ 10,000,000',
 );
 const Fraction = DecimalString.refine(
-  (v) => dec(v).greaterThan(0) && dec(v).lessThanOrEqualTo(1),
+  decimalWhere((d) => d.greaterThan(0) && d.lessThanOrEqualTo(dec('1'))),
   'Must be in (0, 1]',
 );
 const RiskPolicyInput = z.object({
@@ -44,7 +44,7 @@ const RiskPolicyInput = z.object({
   maxMarketExposure: PositiveMoney,
   dailyLossLimit: PositiveMoney,
   minNetEdgePerUnit: DecimalString.refine(
-    (v) => dec(v).greaterThanOrEqualTo(0) && dec(v).lessThan(1),
+    decimalWhere((d) => d.greaterThanOrEqualTo(dec('0')) && d.lessThan(dec('1'))),
     'Must be in [0, 1)',
   ),
   scalpEntriesEnabled: z.boolean(),

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { csvCell } from '../src/reports/csv';
 import {
+  adminPool,
   count,
   exitRequest,
   makeApp,
@@ -71,34 +72,49 @@ describe('report retrieval and history', () => {
     expect(r.execution.fills.every((f: { simulated: boolean }) => f.simulated)).toBe(true);
   });
 
-  it('detects tampering with the frozen snapshot (integrity MISMATCH)', async () => {
+  it('the API detects a tampered snapshot, including an injected field (integrity MISMATCH)', async () => {
     const { client } = await registeredClient(t.app);
-    const e = (await client.post('/paper/entries', probabilityEntry())).json();
-    // Even a superuser-style bypass is detected: disable the guard trigger in a transaction, tamper, verify, roll back.
-    const c = await t.db.connect();
+    const untouched = (await client.post('/paper/entries', probabilityEntry())).json();
+    const altered = (await client.post('/paper/entries', probabilityEntry())).json();
+    const injected = (await client.post('/paper/entries', probabilityEntry())).json();
+    // Only an OWNER can bypass the append-only trigger (the runtime role cannot; see db.test.ts).
+    // Simulate such an out-of-band modification and prove the report endpoint flags it.
+    const admin = adminPool();
     try {
-      await c.query('BEGIN');
-      await c.query(
-        'ALTER TABLE trade_report_versions DISABLE TRIGGER trade_report_versions_append_only',
-      );
-      await c.query(
-        `UPDATE trade_report_versions SET snapshot = jsonb_set(snapshot, '{rationale,summary}', '"rewritten after the fact"') WHERE report_id = $1`,
-        [e.reportId],
-      );
-      const { rows } = await c.query(
-        `SELECT snapshot FROM trade_report_versions WHERE report_id = $1`,
-        [e.reportId],
-      );
-      const { snapshotHash, DecisionSnapshot } = await import('@synodos/domain');
-      const { rows: h } = await c.query(`SELECT snapshot_hash FROM trade_reports WHERE id = $1`, [
-        e.reportId,
-      ]);
-      expect(snapshotHash(DecisionSnapshot.parse(rows[0].snapshot))).not.toBe(h[0].snapshot_hash);
+      const c = await admin.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(
+          'ALTER TABLE trade_report_versions DISABLE TRIGGER trade_report_versions_append_only',
+        );
+        await c.query(
+          `UPDATE trade_report_versions SET snapshot = jsonb_set(snapshot, '{rationale,summary}', '"rewritten after the fact"') WHERE report_id = $1`,
+          [altered.reportId],
+        );
+        await c.query(
+          `UPDATE trade_report_versions SET snapshot = snapshot || '{"injected": "added later"}'::jsonb WHERE report_id = $1`,
+          [injected.reportId],
+        );
+        await c.query(
+          'ALTER TABLE trade_report_versions ENABLE TRIGGER trade_report_versions_append_only',
+        );
+        await c.query('COMMIT');
+      } finally {
+        c.release();
+      }
     } finally {
-      await c.query('ROLLBACK');
-      c.release();
+      await admin.end();
     }
-    expect((await client.get(`/reports/${e.reportId}`)).json().integrity.status).toBe('VERIFIED');
+    expect((await client.get(`/reports/${untouched.reportId}`)).json().integrity.status).toBe(
+      'VERIFIED',
+    );
+    const a = (await client.get(`/reports/${altered.reportId}`)).json();
+    expect(a.integrity.status).toBe('MISMATCH');
+    expect(a.integrity.reason).toMatch(/does not match/);
+    // Schema parsing strips unknown keys; the hash must still catch the injected one.
+    expect((await client.get(`/reports/${injected.reportId}`)).json().integrity.status).toBe(
+      'MISMATCH',
+    );
   });
 });
 

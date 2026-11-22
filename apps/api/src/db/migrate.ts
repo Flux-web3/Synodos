@@ -57,6 +57,11 @@ export async function migrate(db: Db, dir: string): Promise<MigrationResult> {
       }
       result.applied.push(file);
     }
+    // Re-apply runtime-role grants every run (idempotent) so new tables and late-created roles are covered.
+    const { rows: fn } = await client.query<{ f: string | null }>(
+      `SELECT to_regproc('apply_app_grants') AS f`,
+    );
+    if (fn[0]?.f) await client.query('SELECT apply_app_grants()');
     return result;
   } finally {
     await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_ID]).catch(() => undefined);
@@ -74,4 +79,46 @@ export function resolveMigrationsDir(): string {
     dir = dirname(dir);
   }
   throw new Error('migrations directory not found; set MIGRATIONS_DIR');
+}
+
+export interface MigrationStatus {
+  upToDate: boolean;
+  pending: string[];
+  modified: string[];
+  unknownApplied: string[];
+}
+
+/**
+ * Read-only comparison of the migration files shipped with this build against the database. Used by
+ * startup and readiness checks so a deployment whose migrations failed or did not run is never
+ * reported healthy. Requires only SELECT on schema_migrations.
+ */
+export async function migrationStatus(db: Db, dir: string): Promise<MigrationStatus> {
+  const files = (await readdir(dir)).filter((f) => NAME.test(f)).sort();
+  let applied: { name: string; checksum: string }[] = [];
+  try {
+    ({ rows: applied } = await db.query<{ name: string; checksum: string }>(
+      'SELECT name, checksum FROM schema_migrations',
+    ));
+  } catch {
+    applied = [];
+  }
+  const known = new Map(applied.map((r) => [r.name, r.checksum]));
+  const pending: string[] = [];
+  const modified: string[] = [];
+  for (const file of files) {
+    const sum = createHash('sha256')
+      .update(await readFile(join(dir, file), 'utf8'))
+      .digest('hex');
+    const prior = known.get(file);
+    if (!prior) pending.push(file);
+    else if (prior !== sum) modified.push(file);
+  }
+  const unknownApplied = [...known.keys()].filter((n) => !files.includes(n));
+  return {
+    upToDate: !pending.length && !modified.length && !unknownApplied.length,
+    pending,
+    modified,
+    unknownApplied,
+  };
 }

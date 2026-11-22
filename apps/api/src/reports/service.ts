@@ -3,7 +3,7 @@ import {
   DecisionSnapshot,
   evaluateDataRights,
   markToExecutableBid,
-  snapshotHash,
+  verifySnapshotIntegrity,
   toDecimalString,
   ZERO,
 } from '@synodos/domain';
@@ -129,18 +129,29 @@ export class ReportService {
     );
     const r = rows[0];
     if (!r) throw new AppError('NOT_FOUND', 404, 'Report not found');
-    const snapshot = DecisionSnapshot.parse(r.snapshot);
-    const recomputed = snapshotHash(snapshot);
+    // Integrity is computed over the RAW stored snapshot (schema parsing would strip injected keys).
+    const check = verifySnapshotIntegrity(r.snapshot, r.snapshot_hash, r.version_hash);
     const integrity = {
       storedHash: r.snapshot_hash as string,
       versionHash: r.version_hash as string,
-      recomputedHash: recomputed,
-      status:
-        recomputed === r.snapshot_hash && r.snapshot_hash === r.version_hash
-          ? 'VERIFIED'
-          : 'MISMATCH',
+      recomputedHash: check.recomputedHash,
+      status: check.status,
+      reason: check.reason,
       schemaVersion: r.schema_version as string,
     };
+    const parsed = DecisionSnapshot.safeParse(r.snapshot);
+    if (!parsed.success) {
+      throw new AppError(
+        'REPORT_INTEGRITY_FAILURE',
+        500,
+        'Stored report snapshot failed schema validation',
+        {
+          reportId,
+          integrity,
+        },
+      );
+    }
+    const snapshot = parsed.data;
 
     const [orders, orderEvents, fills, events, posRows] = await Promise.all([
       this.db.query(

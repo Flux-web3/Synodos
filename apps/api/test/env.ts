@@ -1,7 +1,13 @@
 import { loadConfig, type AppConfig } from '../src/config';
 
+/** Runtime connection: the least-privilege synodos_app role, exactly as in staging/production. */
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
+  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test';
+
+/** Owner connection: ONLY for resetting/migrating the test database and for privileged test fixtures. */
+export const TEST_ADMIN_DATABASE_URL =
+  process.env.TEST_ADMIN_DATABASE_URL ??
   'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
@@ -9,6 +15,7 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     APP_ENV: 'test',
     LOG_LEVEL: 'silent',
     DATABASE_URL: TEST_DATABASE_URL,
+    DATABASE_MIGRATION_URL: TEST_ADMIN_DATABASE_URL,
     WEB_ORIGIN: 'http://localhost:3000',
     PUBLIC_WEB_URL: 'http://localhost:3000',
     MAIL_TRANSPORT: 'memory',

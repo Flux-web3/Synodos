@@ -1,4 +1,5 @@
 import '@fastify/cookie';
+import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config';
 import { AppError } from '../errors';
@@ -11,6 +12,7 @@ declare module 'fastify' {
 }
 
 export const CSRF_HEADER = 'x-synodos-csrf';
+export const PROXY_AUTH_HEADER = 'x-synodos-proxy-auth';
 
 export function sessionCookieName(config: AppConfig): string {
   // __Host- prefix: Secure, Path=/, no Domain — cannot be set or overwritten by sibling subdomains.
@@ -48,6 +50,26 @@ export function registerSecurityHooks(
   identity: IdentityService,
 ): void {
   app.decorateRequest('auth', null);
+
+  // When configured (required when deployed), every request except health checks must carry the
+  // shared secret added by the SYNODOS web proxy. This closes direct access to the API, which would
+  // otherwise allow X-Forwarded-For spoofing and bypass of the web tier's controls.
+  const proxySecret = config.INTERNAL_PROXY_SECRET
+    ? Buffer.from(config.INTERNAL_PROXY_SECRET, 'utf8')
+    : null;
+  if (proxySecret) {
+    app.addHook('onRequest', async (req: FastifyRequest) => {
+      if (req.url === '/health' || req.url === '/health/ready') return;
+      const presented = Buffer.from(String(req.headers[PROXY_AUTH_HEADER] ?? ''), 'utf8');
+      if (presented.length !== proxySecret.length || !timingSafeEqual(presented, proxySecret)) {
+        throw new AppError(
+          'FORBIDDEN',
+          403,
+          'Requests must come through the SYNODOS web application',
+        );
+      }
+    });
+  }
 
   app.addHook('onRequest', async (req: FastifyRequest) => {
     if (SAFE_METHODS.has(req.method)) return;

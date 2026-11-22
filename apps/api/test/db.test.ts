@@ -1,9 +1,11 @@
-import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migrate, resolveMigrationsDir } from '../src/db/migrate';
+import { migrate, migrationStatus, resolveMigrationsDir } from '../src/db/migrate';
+import { runtimePrivilegeProblems } from '../src/db/startupChecks';
 import {
+  adminPool,
   count,
   exitRequest,
   makeApp,
@@ -24,17 +26,42 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('migrations', () => {
-  it('are idempotent', async () => {
-    const r = await migrate(t.db, resolveMigrationsDir());
-    expect(r.applied).toEqual([]);
-    expect(r.alreadyApplied.length).toBeGreaterThanOrEqual(6);
+  it('are idempotent (owner credential)', async () => {
+    const admin = adminPool();
+    try {
+      const r = await migrate(admin, resolveMigrationsDir());
+      expect(r.applied).toEqual([]);
+      expect(r.alreadyApplied).toEqual(
+        (await readdir(resolveMigrationsDir())).filter((f) => f.endsWith('.sql')).sort(),
+      );
+    } finally {
+      await admin.end();
+    }
+  });
+  it('report in sync to the runtime role (read-only status)', async () => {
+    expect(await migrationStatus(t.db, resolveMigrationsDir())).toEqual({
+      upToDate: true,
+      pending: [],
+      modified: [],
+      unknownApplied: [],
+    });
   });
   it('refuse to run when an applied migration was edited', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'synodos-mig-'));
     await cp(resolveMigrationsDir(), dir, { recursive: true });
     const f = join(dir, '0002_identity.sql');
     await writeFile(f, (await readFile(f, 'utf8')) + '\n-- tampered\n');
-    await expect(migrate(t.db, dir)).rejects.toThrow(/checksum mismatch/);
+    const admin = adminPool();
+    try {
+      await expect(migrate(admin, dir)).rejects.toThrow(/checksum mismatch/);
+    } finally {
+      await admin.end();
+    }
+    // Readiness sees the same divergence, so such a deployment is never reported healthy.
+    expect((await migrationStatus(t.db, dir)).modified).toEqual(['0002_identity.sql']);
+  });
+  it('the runtime role cannot run migrations at all', async () => {
+    await expect(migrate(t.db, resolveMigrationsDir())).rejects.toThrow(/permission denied/);
   });
 });
 
@@ -90,5 +117,55 @@ describe('database-level invariants', () => {
     const exit = await client.post(`/paper/reports/${id}/exit`, exitRequest());
     expect(exit.json().reportStatus).toBe('CLOSED');
     await rejects(`UPDATE trade_reports SET status = 'OPEN' WHERE id = $1`, [id]);
+  });
+});
+
+describe('least-privilege runtime role (migration 0007)', () => {
+  const denied = (sql: string, params: unknown[] = []) =>
+    expect(t.db.query(sql, params)).rejects.toThrow(/permission denied|must be owner/);
+
+  it('the runtime connection is not an owner, superuser or BYPASSRLS role', async () => {
+    const { rows } = await t.db.query(`SELECT current_user AS u`);
+    expect(rows[0].u).toBe('synodos_app');
+    expect(await runtimePrivilegeProblems(t.db)).toEqual([]);
+  });
+  it('cannot disable or drop append-only triggers', async () => {
+    await denied('ALTER TABLE fills DISABLE TRIGGER fills_append_only');
+    await denied('ALTER TABLE trade_report_versions DISABLE TRIGGER ALL');
+    await denied('DROP TRIGGER ledger_entries_append_only ON ledger_entries');
+    await denied('DROP FUNCTION forbid_mutation() CASCADE');
+  });
+  it('holds no DELETE or TRUNCATE privilege on any history table', async () => {
+    for (const table of [
+      'fills',
+      'ledger_entries',
+      'audit_events',
+      'trade_report_versions',
+      'trade_report_events',
+      'trade_decisions',
+      'order_events',
+      'trade_reports',
+      'orders',
+      'users',
+    ]) {
+      await denied(`DELETE FROM ${table} WHERE false`);
+      await denied(`TRUNCATE ${table} CASCADE`);
+    }
+    await denied(`UPDATE trade_report_versions SET schema_version = 'x' WHERE false`);
+    await denied(`UPDATE fills SET price = 0.5 WHERE false`);
+  });
+  it('cannot create objects, change grants or rewrite migration history', async () => {
+    await denied('CREATE TABLE sneaky (id int)');
+    await denied(`UPDATE schema_migrations SET checksum = 'x'`);
+    await denied('SELECT apply_app_grants()');
+  });
+  it('the owner-only check reports an over-privileged connection', async () => {
+    const admin = adminPool();
+    try {
+      const problems = await runtimePrivilegeProblems(admin);
+      expect(problems.join(' ')).toMatch(/owns the schema/);
+    } finally {
+      await admin.end();
+    }
   });
 });

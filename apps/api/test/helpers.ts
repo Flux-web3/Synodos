@@ -3,7 +3,7 @@ import type { FastifyInstance, InjectOptions } from 'fastify';
 import { buildApp, type AppDeps } from '../src/app';
 import { createPool, type Db } from '../src/db/pool';
 import { MemoryMailer } from '../src/mail/mailer';
-import { testConfig } from './env';
+import { TEST_ADMIN_DATABASE_URL, testConfig } from './env';
 
 export const FIXED_NOW = new Date('2026-11-22T12:00:30Z');
 
@@ -145,4 +145,9 @@ export function exitRequest(overrides: Record<string, unknown> = {}) {
 export async function count(db: Db, sql: string, params: unknown[] = []): Promise<number> {
   const { rows } = await db.query<{ n: string }>(sql, params);
   return Number(rows[0]!.n);
+}
+
+/** Owner-privileged pool for fixtures that deliberately exceed runtime privileges (tamper tests). */
+export function adminPool(): Db {
+  return createPool(testConfig({ DATABASE_URL: TEST_ADMIN_DATABASE_URL }));
 }

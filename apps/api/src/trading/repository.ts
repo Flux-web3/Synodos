@@ -147,6 +147,13 @@ export async function appendReportEvent(
 }
 
 /** Record a validated sequence of order status transitions and set the final status. */
+export class OrderStateConflictError extends Error {
+  constructor(orderId: string, expected: string, actual: string) {
+    super(`Order ${orderId} is ${actual}, expected ${expected}; transition refused`);
+    this.name = 'OrderStateConflictError';
+  }
+}
+
 export async function transitionOrder(
   tx: Tx,
   orderId: string,
@@ -157,6 +164,17 @@ export async function transitionOrder(
   correlationId: string,
 ): Promise<void> {
   assertPath(from ? [from, ...path] : path);
+  // Lock the order and verify its ACTUAL status. The caller's belief is not enough: a concurrent
+  // reconciler may already have expired or failed the order.
+  const { rows } = await tx.query<{ status: OrderStatus }>(
+    'SELECT status FROM orders WHERE id = $1 FOR UPDATE',
+    [orderId],
+  );
+  const actual = rows[0]?.status;
+  const expected = from ?? 'CREATED';
+  if (actual !== expected) {
+    throw new OrderStateConflictError(orderId, expected, actual ?? 'MISSING');
+  }
   let prev = from;
   for (const to of path) {
     await tx.query(
