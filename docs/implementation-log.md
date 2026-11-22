@@ -1,6 +1,6 @@
 # Implementation log — Sprint 0 foundation
 
-**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (not merged; no pull request opened)
+**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 open, not merged)
 **Environment:** local only. Nothing was deployed, provisioned or purchased. No live trading code exists.
 
 Status labels: **Verified** (implemented and proven by automated tests run in this session) ·
@@ -17,7 +17,7 @@ toolchain. Findings and reconciliation counts: [sprint-0-readiness.md](sprint-0-
 | Area | Status | Evidence |
 | --- | --- | --- |
 | Monorepo, strict TypeScript, ESLint (money rule: no `parseFloat`), Prettier, Vitest | Verified | `pnpm lint`, `typecheck`, `format:check` pass |
-| CI workflow (format, lint, types, unit, migrations ×2, integration, build, audit, gitleaks, E2E) | Implemented, not verified | Not yet executed on GitHub; each step run locally except gitleaks |
+| CI workflow (format, lint, types, unit, migrations ×2, integration, build, audit, gitleaks, E2E) | Verified (hosted) | Run 45062966663: all 3 jobs success (see post-Sprint 0 audit below) |
 | Config validation, structured redacted logging, error envelope, request ids, graceful shutdown | Verified | integration tests |
 | Migrations 0001–0006 with checksum guard and DB-level invariants | Verified | `db.test.ts` (idempotent, tamper detection, immutability, PAPER-only, no order without report) |
 | Auth: register, login, logout, sessions, reset, change password, rate limit, CSRF, proxy trust | Verified | `auth.test.ts` (19 tests), E2E |
@@ -121,3 +121,24 @@ re-baseline, A-4 PDF export, A-5 email verification gate, A-6 branch protection/
 | SYN-54, SYN-55 (report UI, exports) | Left unchanged in Backlog: UI and JSON/CSV exist, PDF does not |
 
 No item was marked Done; Done requires owner review and CI evidence.
+
+---
+
+# Post-Sprint 0 audit, fixes and staging preparation (22 Nov 2026, later session)
+
+Full detail: [audit-2026-11-22.md](audit-2026-11-22.md), [test-report.md](test-report.md),
+[staging-readiness.md](staging-readiness.md), [runbooks.md](runbooks.md),
+[architecture-reconciliation.md](architecture-reconciliation.md), [next-sprint-plan.md](next-sprint-plan.md).
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| 17 audit findings (D1–D17), incl. 5 High: tamper-hash bypass, owner-role runtime, silent NUMERIC rounding, stranded orders/reservations, direct-API XFF spoofing | Fixed, verified | regression tests per finding; mutation check re-run |
+| Migration 0007 least privilege; runtime role `synodos_app`; deployed startup refuses over-privilege/drift | Verified locally + hosted CI | `db.test.ts`; staging boot drill |
+| Hosted CI | Verified | first run 45029524843 (gitleaks false positives) → 45062966663 all green |
+| Staging docs, runbooks, secrets inventory, backup/restore drill | Completed; provider steps not verified | runbooks markers [verified]/[provider] |
+| TLS: production requires `verify-full`; pinned CA option; `db:migrate:deploy` without dev deps | Verified | tests + boot drill |
+| Forecast scoring engine (SYN-24 item 1) | Implemented, unit-tested; not wired to storage | 11 tests |
+| Notion DEC-016 (Observe/Paper signal-led MVP) reconciled | Recommendations only | architecture-reconciliation.md |
+
+Final counts (local): domain 81, venues 11, API 76, E2E 7 — 175 passed, 0 failed, 0 skipped.
+Nothing deployed, provisioned or purchased. No live path exists.

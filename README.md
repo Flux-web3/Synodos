@@ -20,6 +20,10 @@ Prediction-market research, intelligence and **paper** trading platform.
   closure append to the same report. Search, JSON and CSV export.
 - Paper portfolio with append-only ledger, realized P&L from fills and estimated unrealized P&L.
 - Versioned per-user risk policy; data-rights and capability gates that fail closed.
+- Stale-order reconciliation (crash-safe release of risk reservations) and deterministic forecast scoring
+  (Brier, log loss, reliability) in the domain package — scoring is not yet wired to stored forecasts.
+- Deployment safety: least-privilege runtime DB role, fail-loud startup on migration drift or misconfiguration,
+  direct-API access refused. **Nothing is deployed** — see [docs/staging-readiness.md](docs/staging-readiness.md).
 
 ## Repository layout
 
@@ -38,7 +42,9 @@ Prerequisites: Node 22 (`.nvmrc`), pnpm 10, PostgreSQL 16.
 ```bash
 pnpm install
 # Database: either docker compose (see docker-compose.yml) or a local PostgreSQL 16 with:
-#   role synodos / password synodos_local_dev, databases synodos_dev and synodos_test
+#   role synodos / password synodos_local_dev, databases synodos_dev, synodos_test, synodos_e2e, plus the
+#   least-privilege runtime role (docker compose does this automatically via scripts/init-local-db.sql):
+#   psql "postgres://synodos:synodos_local_dev@localhost:5432/postgres" -v app_password=synodos_app_local -f scripts/db/create-app-role.sql
 docker compose up -d postgres        # optional, if Docker is available
 cp .env.example .env                 # local placeholders only — no secrets
 pnpm db:migrate
@@ -63,6 +69,11 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 
 ## Documentation
 
+- [Independent audit, 22 Nov 2026](docs/audit-2026-11-22.md) — findings D1–D17, fixes, boot drill
+- [Verified test report](docs/test-report.md) — local vs hosted CI counts, secret scan
+- [Staging readiness](docs/staging-readiness.md) and [runbooks](docs/runbooks.md)
+- [Architecture & scope reconciliation](docs/architecture-reconciliation.md) — DEC-011, identity, DEC-016 (recommendations only)
+- [Next milestone plan](docs/next-sprint-plan.md)
 - [Sprint 0 readiness assessment](docs/sprint-0-readiness.md) — discrepancies, blockers, decisions needed
 - [Implementation log](docs/implementation-log.md) — what was built, evidence, outstanding work
 - [Architecture decision records](docs/adr/README.md)

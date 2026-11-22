@@ -13,8 +13,18 @@ Docs recommend Supabase PostgreSQL/Auth/RLS; the brief named Render PostgreSQL; 
 * Tenant isolation is enforced in the service layer (every user-owned query is keyed by `user_id`) with cross-tenant negative tests. **RLS is deferred** until DEC-011: if Supabase is approved, add RLS policies as defence in depth using a session GUC rather than `auth.uid()` so the API path stays portable.
 * Raw high-frequency books are not stored; only decision-time snapshots.
 
+## Amendment — 22 Nov 2026 (post-Sprint 0 audit, finding D3)
+* **Role split.** Migrations run with the owner credential (`DATABASE_MIGRATION_URL`); the application runs as
+  `synodos_app` (NOSUPERUSER, NOBYPASSRLS) with grants applied by `apply_app_grants()` (migration 0007, re-run
+  after every migration). Append-only tables: SELECT/INSERT only. Rationale: an owner connection can
+  `DISABLE TRIGGER`, so trigger-based immutability is only a guarantee when the runtime is not the owner.
+* Deployed startup **refuses** an over-privileged runtime role and any migration drift; `/health/ready` returns 503
+  on drift.
+* Supabase Data API roles `anon`/`authenticated` are revoked when present (unverified on Supabase until a project exists).
+* TLS: `verify-full` mandatory in production, optional pinned CA (`DATABASE_SSL_CA_FILE`).
+
 ## Connection guidance
-Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=require`). Do not use the shared transaction pooler for persistent workers.
+Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). Do not use the shared transaction pooler for persistent workers.
 
 ## Consequences
 Switching between Supabase and Render PG is a connection-string change plus RLS work. Supabase Storage/backups policy is out of scope until provisioning.

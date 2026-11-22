@@ -8,8 +8,10 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 - Each file runs in its own transaction and is recorded in `schema_migrations` with its SHA-256.
 - An applied migration whose content changes **aborts** the run (tested). Fix forward with a new file.
 - A PostgreSQL advisory lock prevents concurrent runners.
-- Local/test: the API applies migrations at startup. Staging/production: run `pnpm db:migrate` as an explicit
-  release step; the server does not migrate itself there.
+- Local/test: the API applies migrations at startup (with `DATABASE_MIGRATION_URL` when set). Staging/production:
+  run `pnpm --filter @synodos/api db:migrate:deploy` as an explicit release step with the owner credential; the
+  server only **verifies** (pending/modified/unknown migrations are fatal) and `/health/ready` returns 503 on drift.
+- Every run re-applies `apply_app_grants()` so new tables receive least-privilege grants.
 
 | # | File | Purpose |
 | --- | --- | --- |
@@ -19,6 +21,18 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 | 0004 | `0004_strategy_research_risk.sql` | `strategies`, `strategy_versions`, `research_runs`, `evidence_items`, per-user versioned `risk_policies` |
 | 0005 | `0005_trading.sql` | `portfolios`, `trade_decisions`, `trade_reports`, `trade_report_versions`, `trade_report_events`, `orders`, `order_events`, `fills`, `positions`, `ledger_entries`, `trade_report_exports` |
 | 0006 | `0006_truncate_guards.sql` | Statement-level TRUNCATE guards on all append-only tables |
+| 0007 | `0007_least_privilege.sql` | `apply_app_grants()` for runtime role `synodos_app` (append-only tables: SELECT/INSERT only); revokes Supabase `anon`/`authenticated`; open-position index |
+
+## Roles (precondition for every database-enforced guarantee below)
+
+| Role | Used by | Privileges |
+| --- | --- | --- |
+| owner (e.g. `synodos`) | migrations only (`DATABASE_MIGRATION_URL`) | owns schema and tables |
+| `synodos_app` | the running API (`DATABASE_URL`) | NOSUPERUSER, NOBYPASSRLS; SELECT/INSERT on append-only tables; SELECT/INSERT/UPDATE on lifecycle tables; no DELETE, TRUNCATE, DDL or trigger control |
+
+The triggers below protect history **only if the runtime connection is not the owner** — an owner can disable
+triggers. Deployed startup refuses an over-privileged runtime role (`startupChecks.ts`, tested), and all
+integration/E2E tests run as `synodos_app`. Create the role once with `scripts/db/create-app-role.sql`.
 
 ## Invariants enforced by the database (independent of application code)
 
@@ -33,7 +47,9 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 | Position state consistent | `CHECK ((status = 'CLOSED') = (quantity = 0))` | exit tests |
 | Fees typed | `CHECK ((entry_type = 'FEE') = (fee_type IS NOT NULL))` | — |
 | Money is exact | `NUMERIC(24,10)`; `pg` returns NUMERIC as strings | accounting tests |
-| Risk reservations | `orders.reserved_amount` counted for AUTHORIZED / SUBMITTING / UNKNOWN orders | concurrency test |
+| Risk reservations | `orders.reserved_amount` counted for AUTHORIZED / SUBMITTING / UNKNOWN orders; released by the stale-order reconciler | concurrency + reconciler tests |
+| Accounting scale | values with > 10 dp are refused before write (`assertAccountingScale`), never silently rounded by NUMERIC | audit regression tests |
+| Runtime cannot rewrite history | grants from `0007` (no DELETE/TRUNCATE/ALTER for `synodos_app`) | `db.test.ts` least-privilege tests |
 
 ## Main entities
 
@@ -50,7 +66,7 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 
 ## Not yet in the schema (deliberately)
 
-RLS policies (pending DEC-011, ADR-004), settlement postings (no resolution flow yet), research provider
+RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider
 output, privacy processing inventory (SYN-71), raw high-frequency market data (out of the transactional path).
 
 ## Account deletion
