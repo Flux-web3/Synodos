@@ -29,7 +29,7 @@ Hosting it at $0 for external testers is **Blocked**:
 
 1. Vercel's Hobby plan is limited to non-commercial personal use.
 2. Your Supabase free-project allowance is already used by FortaFlow.
-3. There is no free, legitimate hosted email.
+3. No SYNODOS-approved sender is configured for this $0 phase. The available Resend credential belongs to FortaFlow and must not be reused; Supabase's default sender is not intended for production delivery.
 
 Until you decide on those, **local-only staging** is the working environment. It needs no external
 testers, terms or spend.
@@ -168,7 +168,7 @@ trusts it only with the proxy secret. Lifecycle proof against the installed sour
 | Criterion | **A. One Vercel project (web + in-process API) + Supabase + GitHub** (recommended target) | B. Vercel web + separate Vercel Fastify API + Supabase | C. Vercel web + Supabase Edge Functions | D. Local-only staging (current working environment) |
 | --- | --- | --- | --- | --- |
 | Monthly cost | $0 on Hobby + Free | $0 on Hobby + Free | $0 | $0 |
-| Commercial-use permission | **Blocked (B1)** on Hobby; Supabase Free assumed permitted | Blocked (B1) | Supabase Free assumed permitted; the Vercel web tier is still B1 | Not applicable |
+| Commercial-use permission | **Blocked (B1)** on Hobby; Supabase Free **unverified pending written confirmation** | Blocked (B1) | Supabase Free **unverified pending written confirmation**; the Vercel web tier is still B1 | Not applicable |
 | Engineering effort | Done (this PR) | Similar + a second project and URL hardening | **Rewrite** (Deno; no Fastify, `pg` or native argon2) | Done |
 | Compatibility | Full (E2E in embedded mode) | Full | Low | Full |
 | Security | Best: no API URL; gate + SYNODOS login | Public API URL (proxy-secret protected) | New runtime surface | Not reachable |
