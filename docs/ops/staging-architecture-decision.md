@@ -103,7 +103,7 @@ policy. Evidence comes from:
 | Backups | Free: **no downloadable backups, no PITR**. Our own encrypted `pg_dump` (§7) | Verified (docs) |
 | Cron | Supabase Cron (`pg_cron`) on all plans, sub-minute capable; `pg_net` for HTTP calls | Verified (docs) |
 | Built-in email | Default SMTP sends **only to org team members**, rate-limited, "not meant for production use". Custom SMTP needs a provider (and a domain) | Verified (docs) |
-| Free-plan commercial use | The ToS restricts building competing services; **no free-plan commercial-use prohibition was found**. Community answers say commercial use is allowed. Not confirmed in an official free-plan statement | **Assumed (permitted). Founder to read supabase.com/terms** |
+| Free-plan commercial use | Supabase's ToS describes access as use for the customer's internal business purposes, makes the service non-sublicensable and restricts making the Services available to third parties. It does not clearly answer this exact case: SYNODOS using Supabase only as a backend database for a commercial multi-tenant SaaS, with SYNODOS users never receiving Supabase access. No explicit Free-tier commercial permission or prohibition located | **Unverified. Do not infer permission or prohibition; obtain written Supabase confirmation for this exact backend use case** |
 | **Free-project slot** | Both free slots are in use by FortaFlow | **Blocked (B2): requires founder approval** |
 
 ### GitHub
