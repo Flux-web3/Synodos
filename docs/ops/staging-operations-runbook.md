@@ -22,8 +22,10 @@ Topology: [ADR-014](../adr/014-zero-cost-staging-topology.md). Variables:
 
 ## 2. One-time setup (only after the founder resolves B1 and B2; everything free, no card)
 
-1. **Supabase:**
-   - Create a **new SYNODOS organisation** (not FortaFlow Org) and a project in it, for example in EU West.
+1. **Supabase (only after the account-wide Free-project quota is available):**
+   - The two active Free-project slots are already occupied. Supabase counts the two-project allowance across every organisation where you are an Owner or Administrator; creating a new organisation alone does **not** create another slot.
+   - The founder must explicitly select one current Free project to pause before creating SYNODOS (paused projects do not count towards the quota). Do not pause or delete either existing project without that explicit selection. Deletion is not the default remedy.
+   - Once a slot is available, create a **new SYNODOS organisation** (not FortaFlow Org) and create the SYNODOS project there for resource separation. This organisation is for isolation, not quota circumvention.
    - Turn **Data API off** and **SSL enforcement on**.
    - Download the server root certificate.
 2. **Runtime role** (SQL, as `postgres`, through the **session pooler :5432** from the workstation):
