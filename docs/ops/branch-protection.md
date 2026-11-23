@@ -1,9 +1,10 @@
 # Branch protection for `main` — owner action required
 
-**Status: NOT ACTIVE.** Verified 22 Nov 2026 with `GET /repos/flux-web3/synodos/branches/main/protection`,
-which returned `404 Branch not protected`, and `GET /rulesets`, which returned `[]`. The automation
-session could not apply the settings: its GitHub proxy refuses writes to both endpoints (HTTP 403).
-Do not treat `main` as protected until the verification in §4 passes.
+**Status: NOT ACTIVE.** Verified 23 Nov 2026: `GET /repos/Flux-web3/Synodos/branches/main`
+returns `protected: false` and `protection.enabled: false`; `GET /repos/Flux-web3/Synodos/rulesets`
+returns `[]`. The connected GitHub integration exposes read access to these administration settings,
+but no branch-protection or ruleset write action; the attempted protection write was denied. Do not
+treat `main` as protected until the verification in §4 passes.
 
 ## 1. Required status checks (exact names)
 
@@ -40,11 +41,17 @@ The ruleset:
 When a second eligible reviewer joins, raise required approvals to **1**. Optionally add a CODEOWNERS
 file for `apps/api/migrations/**` and `.github/**`.
 
-Rulesets and branch protection on **private** repositories may not be available, or may not be enforced,
-on GitHub Free for user-owned repositories (community reports; GitHub's plan pages describe them as paid
-features for private repositories). Under the **$0 constraint** the account is **not upgraded** and the
-repository is **not made public**. Try §2 once. If GitHub does not offer it or does not enforce it
-(§4 fails), use the **procedural release control in §5**.
+**Private-repository plan gate:** GitHub's current documentation says protected branches and repository
+rulesets are available on GitHub Free for public repositories, and on GitHub Pro, Team and Enterprise for
+both public and private repositories. This SYNODOS repository is private. The connected account's current
+plan is not visible to this integration, so first verify whether Pro is active (including any eligible
+Student Developer Pack benefit). If Pro or higher is active, apply the ruleset in §2. If the account is on
+Free, protection is not available for this private repository under the published plan rules. Do not
+change repository visibility or upgrade the plan without explicit founder approval. Until protection is
+enabled and verified, use the **procedural release control in §5**.
+
+Sources: [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+and [ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
 ## 3. Supply-chain pinning (recommendation C2)
 
