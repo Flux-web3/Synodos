@@ -98,8 +98,8 @@ policy. Evidence comes from:
 | Migrations on a real project | Supabase-shaped emulation passes: non-superuser `postgres` owner, Data API roles, legacy default privileges; migrations ×2, lockdown, 15/15 refusals, full suite | Implemented and locally tested; **not on a real project** |
 | Owner/runtime separation | `postgres` has CREATEROLE (not superuser), so `create-app-role.sql` works. A BYPASSRLS runtime role is rejected by lockdown R1 and the startup check (emulated) | Implemented and locally tested |
 | Data API | Can be **disabled** (Dashboard → Integrations → Data API → Enable Data API off). Default privileges for new tables are moving to revoke-by-default; our migrations revoke regardless | Verified (docs) |
-| Free limits | 500 MB database (read-only above), 1 GB disk; 5 GB + 5 GB egress (org); **2 free projects across orgs where you are Owner/Admin**; paused projects don't count | Verified (docs) |
-| Pausing | Free projects with low activity over 7 days are **paused**, with warning e-mails; restorable for 90 days | Verified (docs) |
+| Free limits | 500 MB database per project (read-only above); 1 GB file storage; 5 GB egress + 5 GB cached egress (org); **2 active Free projects per Owner/Admin across all organisations**; paused projects don't count | Verified (docs) |
+| Pausing | Free projects with low activity over 7 days may be **paused**, with warning e-mails; a paused project can be restored for up to **1 year** | Verified (docs, updated Nov 2026) |
 | Backups | Free: **no downloadable backups, no PITR**. Our own encrypted `pg_dump` (§7) | Verified (docs) |
 | Cron | Supabase Cron (`pg_cron`) on all plans, sub-minute capable; `pg_net` for HTTP calls | Verified (docs) |
 | Built-in email | Default SMTP sends **only to org team members**, rate-limited, "not meant for production use". Custom SMTP needs a provider (and a domain) | Verified (docs) |
