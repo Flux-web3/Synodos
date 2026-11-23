@@ -227,3 +227,51 @@ See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
   - **B1:** Vercel Hobby non-commercial terms;
   - **B2:** both Supabase free-project slots are used by FortaFlow Org;
   - **B3:** no free hosted email.
+
+## Phase 2: hosting compliance and closed-beta readiness (23 Nov 2026)
+
+Branch `ccr-96db0a47-351uhr`, restarted from `main` at `ffc99cf` (post-merge CI 45219185508 green).
+Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-compliance-assessment.md).
+
+- **Verified state:**
+  - `main` is `ffc99cf`;
+  - PRs #1–#3 are merged, with none open;
+  - the repository is private;
+  - `main` is unprotected (404 "Branch not protected"; rulesets `[]`).
+- **Accounts (read-only):**
+  - Supabase "FortaFlow Org" holds 2 active FortaFlow projects;
+  - neither is unused (staging: 19 migrations, no users; the older project has 5 users and 6 Edge
+    Functions);
+  - the FortaFlow Vercel project uses both (Production/Preview, inferred);
+  - no change made.
+- **Experiments (local, no deploy):**
+  - the real API bundle fails to start in workerd;
+  - Fastify cannot start in Workers (`new Function` forbidden);
+  - `pg` works over Workers sockets;
+  - WASM argon2 is blocked (runtime compile);
+  - CPU: argon2id native 13.1 ms / WASM 77.2 ms; PBKDF2 100k 15.6 ms / 600k 97.7 ms;
+  - CPU per request: paper entry 20.5 ms, login 22.8 ms;
+  - OpenNext builds the web (1.26 MiB gzip), but returns 500 after the gate on its experimental Node
+    middleware;
+  - vinext builds, but the gate env was not applied in preview.
+- **Code (`9805c04`):**
+  - shared staging-gate attempt counter (`POST /internal/staging-gate/attempt`, PostgreSQL, fail closed);
+  - `/api/internal/*` refused by the web proxy;
+  - 6 API tests, 2 web unit tests and 1 E2E test (mutation-checked).
+- **Gates:**
+  - format, lint and typecheck: clean;
+  - tests: domain 104, venues 14, API 128, scripts 21;
+  - build: clean;
+  - E2E: HTTP 20/20; embedded 9 passed, 1 skipped (by design).
+- **Docs:**
+  - assessment;
+  - provider enquiry drafts (not submitted);
+  - dated notes in the decision record, ADR-014, security, branch protection and readiness.
+- **Not done:**
+  - nothing deployed, created, paused, upgraded, submitted or sent;
+  - no repository settings changed.
+- **Open, for the founder:**
+  - submit the enquiries;
+  - choose a project to pause (if any);
+  - confirm the GitHub plan;
+  - decide DEC-011.

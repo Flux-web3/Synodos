@@ -1,3 +1,8 @@
+> **Phase 2 update, 23 Nov 2026:** hosting compliance, Cloudflare compatibility tests, the alternative
+> providers and the security audit are in
+> [phase2-hosting-compliance-assessment.md](phase2-hosting-compliance-assessment.md). The decisions below
+> are unchanged; dated notes mark corrections.
+
 # Staging architecture decision — Vercel + Supabase + GitHub reassessment (input to DEC-011)
 
 **Date:** 23 Nov 2026 · **Engineering record:** [ADR-014](../adr/014-zero-cost-staging-topology.md)
@@ -99,7 +104,7 @@ policy. Evidence comes from:
 | Owner/runtime separation | `postgres` has CREATEROLE (not superuser), so `create-app-role.sql` works. A BYPASSRLS runtime role is rejected by lockdown R1 and the startup check (emulated) | Implemented and locally tested |
 | Data API | Can be **disabled** (Dashboard → Integrations → Data API → Enable Data API off). Default privileges for new tables are moving to revoke-by-default; our migrations revoke regardless | Verified (docs) |
 | Free limits | 500 MB database per project (read-only above); 1 GB file storage; 5 GB egress + 5 GB cached egress (org); **2 active Free projects per Owner/Admin across all organisations**; paused projects don't count | Verified (docs) |
-| Pausing | Free projects with low activity over 7 days may be **paused**, with warning e-mails; a paused project can be restored for up to **1 year** | Verified (docs, updated Nov 2026) |
+| Pausing | Free projects with low activity over 7 days may be **paused**, with warning e-mails; a paused project can be restored for up to **1 year** | Verified (docs, updated Nov 2026). **Note 23 Nov 2026 (Phase 2):** the Supabase docs read via the docs tool on 23 Nov state a **90-day** restore window (since 2024-06-24). Conflicting sources; plan on 90 days until Supabase confirms ([phase2 assessment](phase2-hosting-compliance-assessment.md) §5) |
 | Backups | Free: **no downloadable backups, no PITR**. Our own encrypted `pg_dump` (§7) | Verified (docs) |
 | Cron | Supabase Cron (`pg_cron`) on all plans, sub-minute capable; `pg_net` for HTTP calls | Verified (docs) |
 | Built-in email | Default SMTP sends **only to org team members**, rate-limited, "not meant for production use". Custom SMTP needs a provider (and a domain) | Verified (docs) |
@@ -151,7 +156,7 @@ they hold that user's reservation and keep the report unresolved.
 | --- | --- | --- |
 | API auth routes (`/auth/*`, 10/min/IP) | **Must be** (brute force multiplies with instances; resets on cold start) | **Postgres store** (migration 0011), required for serverless. Test: two instances share one budget, the memory store does not; 25 concurrent increments → exactly 1..25; mutation-checked |
 | API `/internal/reconcile` (10/min) | Same store | Same |
-| Staging access-gate attempts (web tier, 5 per client / 20 overall per 15 min) | Ideally yes | In-memory per instance (**limitation**): with N warm instances the effective cap is N×. The key is high-entropy (≥ 256 bits), so guessing is infeasible regardless. Documented; moving it to the shared store is a follow-up if testers grow |
+| Staging access-gate attempts (web tier, 5 per client / 20 overall per 15 min) | Yes | **Updated 23 Nov 2026 (Phase 2):** shared. The web tier keeps its in-memory first layer and also consults the API's PostgreSQL counter (`POST /internal/staging-gate/attempt`, slots from 0011), so the cap holds across instances and restarts; any failure denies. `/api/internal/*` is not forwarded from browsers (except the cron trigger). Previously per instance (N× with N instances) |
 | Argon2 concurrency (2 per process, queue ≤ 16) | Per instance by design (memory guard) | Corrected handoff race (deterministic adversarial test; mutation-checked); controlled 503 on overload |
 
 **Client IP on Vercel:** Vercel overwrites `x-forwarded-for`, so the web proxy asserts it and the API

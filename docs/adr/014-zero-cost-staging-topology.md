@@ -111,3 +111,21 @@ Serverless hosting breaks three assumptions of a long-running process:
 - **23 Nov 2026 (earlier):** one Render Free service (web + loopback API) + Neon Free. Superseded by the
   founder's Vercel + Supabase + GitHub direction. The launcher (`scripts/staging/start-single-service.mjs`)
   remains for local-only and single-container use.
+
+## Addendum — 23 Nov 2026 (Phase 2 assessment)
+
+The decision stands unchanged as the target. Evidence:
+[phase2-hosting-compliance-assessment.md](../ops/phase2-hosting-compliance-assessment.md).
+
+- **Cloudflare Workers was evaluated and rejected at $0, by test.**
+  - Fastify cannot start under workerd: `new Function` in its router is forbidden.
+  - The native argon2 addon cannot load.
+  - OWASP-grade password hashing takes 13–98 ms of CPU against the Free plan's 10 ms.
+  - A paper entry takes about 20 ms of CPU.
+  - OpenNext builds the web tier, but its experimental Node-middleware path returned 500 with our
+    `proxy.ts`.
+  - vinext is pre-production by its own README.
+- **Hobby eligibility (Vercel) and Free-plan eligibility (Supabase) remain unresolved.** Written enquiries
+  are drafted in [provider-enquiries.md](../ops/provider-enquiries.md).
+- **Per-instance state, revisited:** the staging-gate attempt counter is now shared through PostgreSQL,
+  like the API rate limits.

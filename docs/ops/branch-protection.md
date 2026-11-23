@@ -6,6 +6,16 @@ returns `[]`. The connected GitHub integration exposes read access to these admi
 but no branch-protection or ruleset write action, so it cannot enable the protection from this session.
 Do not treat `main` as protected until the verification in §4 passes.
 
+**Update 23 Nov 2026 (Phase 2):**
+
+- `GET …/branches/main/protection` returns **404 "Branch not protected"**, and `GET …/rulesets` returns
+  `[]`.
+- Private repositories without the plan entitlement are widely reported to get a 403 "Upgrade to GitHub
+  Pro…" instead. The 404 therefore **suggests**, but does not prove, that Pro-level protection is
+  available on this account (possibly through the Student Developer Pack).
+- The plan itself is not visible to this integration. Confirm it in Settings → Billing and plans before
+  importing the ruleset.
+
 ## 1. Required status checks (exact names)
 
 These are the job names from `.github/workflows/ci.yml`. GitHub matches them literally.
