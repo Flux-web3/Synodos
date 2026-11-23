@@ -134,3 +134,6 @@ The decision stands unchanged as the target. Evidence:
   configuration (TLS `verify-full` to PostgreSQL), 8 Playwright tests in CI. Root cause of the earlier
   gap: one environment means `APP_ENV=staging` also enforces the API's deployed validation, which the
   old HTTP-only fixture could not satisfy. No validation was relaxed.
+- **Revision 3:** the operator reset is staging-only and transactional with its audit event, recorded as
+  system/operator-initiated (not individually authenticated). Both limiter layers stop a single client
+  draining the global cap. Supabase restore window: plan on 90 days.

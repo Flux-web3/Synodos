@@ -18,7 +18,7 @@ Topology: [ADR-014](../adr/014-zero-cost-staging-topology.md). Variables:
 | Gate enforcement | `.github/workflows/staging-health.yml`, daily, inert until `STAGING_BASE_URL` is set: readiness, API closed without access, pages redirect to `/staging-access` | Failure email from GitHub |
 | Gate lockout | Warn log `staging_gate.global_limit_reached` (once per 15-minute window). New entries are refused; testers with an access cookie are unaffected | See §6 "Gate lockout" |
 | Reconciliation | Logs `reconciled stale orders` / `stale-order reconciliation failed`; daily cron result in Vercel | Manual review if `leftForManualReview > 0` |
-| Supabase pausing | Warning email from Supabase before a pause (after 7 low-activity days) | Visit the dashboard or use the app |
+| Supabase pausing | Warning email from Supabase before a pause (after 7 low-activity days) | Visit the dashboard or use the app. If paused, restore promptly: plan on a **90-day** restore window (conservative; Supabase docs, unconfirmed in writing, enquiry Q6) |
 | Quotas | Supabase usage page (DB size, egress); Vercel usage | Free plans stop rather than bill; keep **no card** on file |
 
 ## 2. One-time setup (only after the founder resolves B1 and B2; everything free, no card)
@@ -129,9 +129,17 @@ Then in a browser:
 - **Gate lockout** (testers report "Too many attempts", or the alert log appears):
   1. If it looks like an attack, add a platform-level block or challenge first, where the platform
      offers one (unverified on Hobby). Otherwise the counter refills.
-  2. From the workstation, with the **runtime** credential and the staging configuration, run
-     `pnpm --filter @synodos/api admin:staging-gate-reset [ip …]`. It ends the live global and shared
-     windows (plus any IPs given) and is audited as `staging_gate.attempts_reset_by_operator`.
+  2. From the workstation, with the **runtime** credential and the full staging configuration
+     (`APP_ENV=staging`, TLS, proxy secret …), run
+     `pnpm --filter @synodos/api admin:staging-gate-reset [ip …]`.
+     - It is **staging-only**. Any other `APP_ENV` (production, local, test, unset or unrecognised) is
+       refused with exit code 3 before any database connection, and nothing changes.
+     - It ends the live global and shared windows (plus any IPs given). The reset and its audit event
+       `staging_gate.attempts_reset_by_operator` commit in **one transaction**: both or neither.
+     - The audit event is **system-recorded and operator-initiated, not individually authenticated**:
+       actor SYSTEM, no actor id; metadata records the CLI and the shared database role. Copy the
+       printed **audit correlation id** into the operations log **with your name, the time and the
+       reason**. That log entry is the human attribution.
   3. If the key may have leaked, rotate `STAGING_ACCESS_SECRET` instead (revokes every cookie).
   4. Cohort onboarding: more than 20 new entries within 15 minutes hits the global cap. Stagger
      invitations.

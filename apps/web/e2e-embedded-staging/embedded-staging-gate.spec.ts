@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import {
   expect,
@@ -251,10 +251,35 @@ test('global lockout: the cap holds for new clients, alerts once, and only an au
     env: { ...stagingCliEnv(), PATH: process.env.PATH ?? '', NODE_ENV: 'production' },
   });
   expect(out).toMatch(/staging gate counters reset \(\d+ live window\(s\) ended\)/);
+  const correlation = /audit correlation id: ([0-9a-f-]{36})/.exec(out)?.[1];
+  expect(correlation).toBeDefined();
+  // Exactly one audit event, committed with the reset, system-recorded and operator-initiated.
   const audited = adminSql(
-    "SELECT count(*) FROM audit_events WHERE action = 'staging_gate.attempts_reset_by_operator'",
+    `SELECT actor_type || '|' || coalesce(actor_id::text, 'null') || '|' ||
+            (metadata->>'attribution') || '|' || (metadata->>'databaseRole')
+       FROM audit_events WHERE correlation_id = '${correlation}'`,
   );
-  expect(Number(audited)).toBe(1);
+  expect(audited).toBe(
+    'SYSTEM|null|operator-initiated; not individually authenticated|synodos_app',
+  );
+  expect(
+    adminSql(
+      "SELECT count(*) FROM audit_events WHERE action = 'staging_gate.attempts_reset_by_operator'",
+    ),
+  ).toBe('1');
+
+  // The same CLI refuses a non-staging environment before touching the database.
+  const refused = spawnSync('node', [`${API_DIR}/dist/admin/stagingGateResetCli.js`], {
+    encoding: 'utf8',
+    env: {
+      ...stagingCliEnv(),
+      APP_ENV: 'production',
+      PATH: process.env.PATH ?? '',
+      NODE_ENV: 'production',
+    },
+  });
+  expect(refused.status).toBe(3);
+  expect(refused.stderr).toContain('staging-only');
 
   const after = await submit(api, B, KEY, '198.51.101.201');
   expect(after.headers()['location']).toBe('/login');

@@ -9,6 +9,7 @@ import {
   isForwardableApiPath,
   isGateExempt,
   issueAccessToken,
+  OVERFLOW_KEY,
   secretMatches,
   sharedAttemptVerdict,
   STAGING_ACCESS_COOKIE,
@@ -139,8 +140,11 @@ test('attempt limiting: per client, global cap, window reset, bounded memory', (
     [0, 0, 0],
   );
   assert.ok(lim.hit('a', 10) > 0); // 4th attempt from the same client
-  assert.equal(lim.hit('b', 10), 0); // other client, global count now 5
-  assert.ok(lim.hit('c', 10) > 0); // global cap reached
+  // Revision 3: the over-limit 4th attempt does NOT count globally (global count stays 3), so two more
+  // distinct clients fit before the global cap of 5. (Previously 'c' was already refused here.)
+  assert.equal(lim.hit('b', 10), 0); // global 4
+  assert.equal(lim.hit('c', 10), 0); // global 5
+  assert.ok(lim.hit('d', 10) > 0); // global cap reached
   assert.equal(lim.hit('a', 1001), 0); // new window
   for (let i = 0; i < 50; i += 1) lim.hit(`k${i}`, 2000 + i * 2000);
   assert.ok(lim.size() <= 5);
@@ -196,4 +200,41 @@ test('shared attempt verdict: only an explicit 200 allow passes; everything else
       sharedAttemptVerdict(200, { allowed: false, retryAfterSeconds: w }).retryAfterSeconds,
       60,
     );
+});
+
+test("local limiter: an over-limit client cannot drain the instance's global allowance", () => {
+  const lim = createAttemptLimiter({ perKey: 5, global: 20, windowMs: 15 * 60_000 });
+  for (let i = 0; i < 5; i += 1) assert.equal(lim.hit('noisy', 0), 0); // within its own limit
+  for (let i = 0; i < 500; i += 1) assert.ok(lim.hit('noisy', 1 + i) > 0); // keeps sending: refused
+  // Only its first 5 attempts counted globally: 15 distinct clients still fit, the 16th does not.
+  for (let i = 0; i < 15; i += 1) assert.equal(lim.hit(`client-${i}`, 1000), 0, `client-${i}`);
+  assert.ok(lim.hit('client-late', 1000) > 0);
+});
+
+test('local limiter: the global cap still applies across distinct clients, and windows reset', () => {
+  const lim = createAttemptLimiter({ perKey: 5, global: 20, windowMs: 1000 });
+  for (let i = 0; i < 20; i += 1) assert.equal(lim.hit(`c${i}`, 0), 0);
+  const wait = lim.hit('c20', 10);
+  assert.ok(wait > 0 && wait <= 1); // bounded by the window
+  assert.equal(lim.hit('c21', 1000), 0); // new window: global and per-client counts reset
+  for (let i = 0; i < 4; i += 1) assert.equal(lim.hit('c21', 1000 + i), 0);
+  assert.ok(lim.hit('c21', 1100) > 0); // per-client limit within the new window
+});
+
+test('local limiter: the overflow bucket is bounded, refuses early and never drains the global cap', () => {
+  const lim = createAttemptLimiter({ perKey: 2, global: 10, windowMs: 1000, maxKeys: 3 });
+  for (const k of ['a', 'b', 'c']) assert.equal(lim.hit(k, 0), 0); // map full (3 keys), global 3
+  // New keys while nothing can be pruned share the overflow bucket (fail-safe: same per-key limit).
+  assert.equal(lim.hit('x1', 1), 0); // overflow 1, global 4
+  assert.equal(lim.hit('x2', 1), 0); // overflow 2, global 5
+  for (let i = 0; i < 100; i += 1) assert.ok(lim.hit(`x${i + 3}`, 2) > 0); // overflow over limit
+  assert.ok(lim.size() <= 4); // 3 clients + the overflow bucket
+  // The 100 refused overflow attempts did not count globally: known clients still have room.
+  assert.equal(lim.hit('a', 3), 0); // global 6
+  assert.equal(lim.hit('b', 3), 0); // global 7
+  // After the window, expired buckets are pruned and new clients get their own buckets again.
+  assert.equal(lim.hit('fresh', 1001), 0);
+  assert.equal(lim.hit('fresh', 1002), 0);
+  assert.ok(lim.hit('fresh', 1003) > 0); // its own per-key limit, not the overflow bucket's
+  assert.equal(typeof OVERFLOW_KEY, 'string');
 });

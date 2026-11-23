@@ -291,7 +291,8 @@ Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-co
   - Both are mutation-checked, and neither needs a migration.
 - **Operations:**
   - once-per-window alert log `staging_gate.global_limit_reached`;
-  - audited operator reset `admin:staging-gate-reset` (runtime role, no HTTP route).
+  - operator reset `admin:staging-gate-reset` (runtime role, no HTTP route); revision 3 makes it
+    staging-only and transactional, and corrects its attribution (system-recorded, operator-initiated).
 - **Copy:** the staging-access page now describes invited testers, the non-password key, the separate
   SYNODOS account, and synthetic paper-only data.
 - **Docs corrected:**
@@ -301,3 +302,33 @@ Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-co
   - Cloudflare evidence split into direct workerd results and Node benchmarks;
   - lockout trade-off and rate-limit store review documented.
 - **Tests:** see the PR #4 description and the assessment §12.1 for exact counts.
+
+### Phase 2, revision 3: second follow-up review of PR #4 (23 Nov 2026)
+
+Findings from PR #4 comment 7116890776, all fixed on the PR branch:
+
+- **S14 (Medium):** the operator CLI was not environment-scoped. It now checks for exactly
+  `APP_ENV=staging` before config and before any pool exists; any other value exits 3 and nothing
+  changes.
+  - CLI spawn tests: 6 refusals, 0 connections; the real DB is unchanged.
+  - Staging passes the guard, is validated, then connects.
+  - The embedded E2E also checks a refusal.
+- **S15 (Medium):** the reset and its audit event now run in one `withTransaction`. Real-PostgreSQL
+  trigger failure injection showed that a failing counter update or a failing audit insert rolls back
+  everything, and the call rejects.
+- **S16 (Medium, availability):** the in-memory first layer now uses the same rule as the shared layer:
+  an over-limit client does not count globally. The overflow bucket is bounded and fail-safe. One older
+  unit assertion encoded the old behaviour and was updated deliberately.
+- **S17 (Low):** attribution is now truthful.
+  - Actor SYSTEM, no actor id.
+  - Metadata: `initiatedVia`, `databaseRole` (shared runtime role) and
+    `attribution: operator-initiated; not individually authenticated`.
+  - A correlation id is printed for the ops log.
+  - No migration.
+- **Docs:** the Supabase restore window is 90 days (conservative) repository-wide. The 1-year
+  statements are marked superseded/conflicting. Enquiry Q6 is kept.
+- **Mutation checks:**
+  - CLI guard: 6 tests fail;
+  - transaction: 2 fail;
+  - local drain: 3 fail;
+  - S12 and S11 re-checked: 1 each.

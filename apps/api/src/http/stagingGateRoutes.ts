@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { audit } from '../audit';
+import { type Db, type Queryable, withTransaction } from '../db/pool';
 import { endBucketWindow, hitBucket } from '../db/rateLimitStore';
-import type { Queryable } from '../db/pool';
 
 /** Internal route the web tier calls before it checks a submitted staging access key. */
 export const GATE_ATTEMPT_PATH = '/internal/staging-gate/attempt';
@@ -62,29 +63,62 @@ export function registerStagingGateRoutes(app: FastifyInstance, db: Queryable): 
   });
 }
 
+/** Audit action for an operator reset (append-only `audit_events`). */
+export const GATE_RESET_AUDIT_ACTION = 'staging_gate.attempts_reset_by_operator';
+
+export interface GateResetResult {
+  /** Live windows that were ended (buckets already expired or owned by another bucket are untouched). */
+  windowsEnded: number;
+  /** `audit_events.correlation_id` of the reset, printed to the operator for their own records. */
+  auditCorrelationId: string;
+}
+
 /**
- * Operator reset of the gate's attempt counters (scripts: `admin:staging-gate-reset`). Ends the live
- * window of the global bucket, the shared-client bucket and any client IPs given. Audited as
- * `staging_gate.attempts_reset_by_operator` (counts only; no IPs). It is reachable only with the runtime
- * database credential from the operator's workstation: there is no HTTP route for it.
+ * Operator reset of the gate's attempt counters (`admin:staging-gate-reset`, staging only). Ends the live
+ * window of the global bucket, the shared-client bucket and any client IPs given.
+ *
+ * Atomic: every counter update and the audit event run in ONE transaction on ONE connection
+ * (withTransaction), so either the reset and its audit record both commit or neither does.
+ *
+ * Attribution (truthful, not individual): the event is recorded as actor_type SYSTEM with no actor id,
+ * because the operator is not a SYNODOS user and the CLI has no individual authentication. Metadata
+ * records how it was initiated and the database role the server authenticated (`current_user`, a shared
+ * runtime role, not a person). The operator links the event to themselves outside the system by
+ * recording the printed correlation id in the operations log. No client IPs, keys or secrets are stored.
+ *
+ * There is no HTTP route for this: it needs the runtime database credential on the operator's workstation.
  */
 export async function resetGateAttempts(
-  db: Queryable,
+  db: Db,
   clientIps: readonly string[] = [],
-): Promise<{ windowsEnded: number }> {
+): Promise<GateResetResult> {
   const targets: [string, string][] = [
     [GLOBAL_SCOPE, GLOBAL_KEY],
     [CLIENT_SCOPE, SHARED_CLIENT_KEY],
     ...clientIps.map((ip): [string, string] => [CLIENT_SCOPE, ip]),
   ];
-  let windowsEnded = 0;
-  for (const [scope, key] of targets) if (await endBucketWindow(db, scope, key)) windowsEnded += 1;
-  await audit(db, {
-    actorType: 'SYSTEM',
-    actorId: null,
-    subjectUserId: null,
-    action: 'staging_gate.attempts_reset_by_operator',
-    metadata: { windowsEnded, clientIpsGiven: clientIps.length },
+  const auditCorrelationId = randomUUID();
+  return withTransaction(db, async (tx) => {
+    let windowsEnded = 0;
+    for (const [scope, key] of targets)
+      if (await endBucketWindow(tx, scope, key)) windowsEnded += 1;
+    const { rows } = await tx.query<{ role: string }>('SELECT current_user AS role');
+    await audit(tx, {
+      actorType: 'SYSTEM',
+      actorId: null,
+      subjectUserId: null,
+      action: GATE_RESET_AUDIT_ACTION,
+      entityType: 'staging_gate',
+      entityId: 'attempt_counters',
+      correlationId: auditCorrelationId,
+      metadata: {
+        windowsEnded,
+        clientIpsGiven: clientIps.length,
+        initiatedVia: 'cli:admin:staging-gate-reset',
+        databaseRole: rows[0]!.role,
+        attribution: 'operator-initiated; not individually authenticated',
+      },
+    });
+    return { windowsEnded, auditCorrelationId };
   });
-  return { windowsEnded };
 }

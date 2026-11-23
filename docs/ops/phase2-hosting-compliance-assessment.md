@@ -5,6 +5,15 @@
 
 **Status:** this is an assessment and a recommendation, **not an approved decision**. DEC-011 stays open.
 
+> **Revision 3, 23 Nov 2026 (second follow-up review of PR #4).** Five more findings, all fixed in
+> place (§12, S14–S17 and the S12 note):
+>
+> - **S14:** staging-only operator CLI.
+> - **S15:** transactional reset and audit.
+> - **S16:** local first-layer global drain.
+> - **S17:** truthful audit attribution.
+> - The Supabase restore window is reconciled to the 90-day planning value repository-wide.
+>
 > **Revision 2, 23 Nov 2026 (independent review of PR #4).** Corrected in place:
 >
 > - §7: the Node CPU benchmarks are now separated from the direct workerd results and qualified.
@@ -176,7 +185,7 @@ Background work: request-triggered reconcile sweep (30 s, per instance)
 | Customer data about "end users of applications built and managed through the Service" is handled by Supabase as a processor | [Privacy policy](https://supabase.com/privacy) and DPA, excerpts | Official (excerpt) |
 | Free projects are paused after low activity over 7 days, with warning emails | [Project pausing](https://supabase.com/docs/guides/platform/free-project-pausing), docs tool, 23 Nov 2026 | Official (doc) |
 | A paused project can be restored for **90 days** (since 2024-06-24); after that a backup can be downloaded | Same page and [Upgrading → time limits](https://supabase.com/docs/guides/platform/upgrading) | Official (doc) |
-| **Conflict:** [staging-architecture-decision.md](staging-architecture-decision.md) records "up to 1 year" (founder correction, Nov 2026) | Repository doc | **Conflicting official sources**: plan on 90 days until confirmed |
+| **Conflict:** [staging-architecture-decision.md](staging-architecture-decision.md) records "up to 1 year" (founder correction, Nov 2026); now marked superseded/conflicting there and in the cost model and checklist (revision 3) | Repository doc | **Conflicting sources**: plan on **90 days** (conservative) everywhere until Supabase confirms in writing (enquiry Q6). The 90-day figure is from Supabase's docs, not a written confirmation |
 | Free-plan backups are not downloadable; Pro is required for support access ("Upgrading … gives you access to our support team") | [Production checklist](https://supabase.com/docs/guides/deployment/going-into-prod), docs tool | Official (doc) |
 | Free plan over quota → notification and grace period, no charges | Usage pages ("Exceeding quotas"), docs tool | Official (doc) |
 | Community and third-party posts claim commercial use on Free is allowed | GitHub discussion #21044, blogs | **Community**: not permission |
@@ -383,7 +392,11 @@ Nigeria and West Africa:
 | S9 | Info | Dependencies: `pnpm audit`: **no known vulnerabilities** | Verified (23 Nov) |
 | S10 | Info | Password hashing argon2id (m=19 MiB, t=2, p=1); bounded concurrency and queue | Verified (tests) |
 | S11 | **Low** (confirmed, revision 2) | **Slot collisions could shorten a long window.** Buckets use different windows: auth 1 min, gate 15 min. A gate bucket landing in a live slot opened by a 1-minute bucket lost its count when that minute ended, so the "collision is stricter, never weaker" property did not hold. With a trusted client-IP header, an attacker holding an IPv6 range can pick source addresses offline (~65k hashes) so that an auth bucket lands in the gate's global slot. That would give ~15× the global attempts. No practical effect on a ≥ 256-bit key | **Fixed:** a hit from a different bucket can only **extend** a live window (`GREATEST`). No migration. Deterministic collision test; mutation-checked |
-| S12 | **Medium** (confirmed, availability) | **One client could drain the global gate budget.** Both counters were incremented on every attempt, so a single source sending 20 requests per 15 min blocked every new tester | **Fixed:** the global bucket counts an attempt only while the client is within its own limit, so draining it takes ≥ 4 distinct clients. API test; mutation-checked. The residual risk is in §12.3 |
+| S12 | **Medium** (confirmed, availability) | **One client could drain the global gate budget (shared PostgreSQL layer).** Both counters were incremented on every attempt, so a single source sending 20 requests per 15 min blocked every new tester | **Fixed in the shared layer:** the global bucket counts an attempt only while the client is within its own limit, so draining it takes ≥ 4 distinct clients. API test; mutation-checked. The local first layer had the same flaw: see S16. The residual risk is in §12.3 |
+| S14 | **Medium** (confirmed, revision 3) | **Operator reset CLI was not environment-scoped.** It would reset gate buckets in any database given through `DATABASE_URL`, including production | **Fixed:** exact `APP_ENV === 'staging'` check **before** configuration is loaded and before any pool exists. Production, local, test, unset and unrecognised values exit 3 with a safe message ("Nothing was changed"; no URL or secret). A second check runs after validation. Tests spawn the real CLI: 6 refusals with **zero** connections to a counting listener; the real DB is unchanged (no counter update, no audit); staging passes the guard, is validated, then connects. Mutation-checked (6 tests fail) |
+| S15 | **Medium** (confirmed, revision 3) | **Reset and audit were not atomic.** The counter updates and the audit insert ran as separate statements on a pool. If the audit failed, the reset stood unaudited | **Fixed:** `withTransaction` (one `PoolClient`) for every update, the `current_user` read and the audit insert. Real-PostgreSQL failure injection with owner-installed triggers: a failing 2nd counter update rolls back the 1st, with no audit; a failing audit insert rolls back all 3 updates and the call rejects. Colliding bucket untouched. Mutation-checked (2 tests fail without the transaction) |
+| S16 | **Medium** (confirmed, availability, revision 3) | **The local first-layer limiter could still be drained by one client.** `createAttemptLimiter` added to the instance's global count before checking the client's own limit, so one source sending 20 requests to one warm instance refused new testers routed there | **Fixed:** the same rule as the shared layer (an over-limit client does not count globally). The overflow bucket keeps the per-key limit, its over-limit attempts do not count globally, and memory stays bounded (≤ maxKeys + 1). Deterministic tests (drain, cross-client cap, window reset, overflow); mutation-checked (3 tests fail). The earlier test asserted the old behaviour and was changed deliberately |
+| S17 | Low (confirmed, revision 3) | **Audit attribution overstated.** The reset was described as audited "by operator", but the schema (`actor_type` USER/SYSTEM, `actor_id` uuid) cannot represent a non-user operator, and the CLI has no individual authentication | **Fixed (truthful attribution, no migration):** actor SYSTEM, `actor_id` null. Metadata `initiatedVia: cli:admin:staging-gate-reset`, `databaseRole` (server-reported `current_user`: the shared runtime role, not a person) and `attribution: "operator-initiated; not individually authenticated"`. `entity_type` `staging_gate`, `correlation_id` printed to the operator, who records it with their name in the ops log. No IPs, keys, secrets or tokens. Docs no longer claim individual attribution |
 | S13 | Info | Staging-access copy said "restricted to the SYNODOS founder", which did not match the invited-tester design | **Fixed** (page copy + E2E assertion) |
 
 The gate answer to each question in the brief:
@@ -449,7 +462,8 @@ test:e2e:embedded-staging`), run as a new step of the existing CI E2E job.
 | --- | --- | --- |
 | HTTP-mode gate E2E | Gate on a web tier talking to a separate API over HTTP | `e2e/staging-gate.spec.ts`, 9 gate tests |
 | Embedded-staging gate E2E | The target deployment shape: one build, API in-process, full staging configuration, two instances | `e2e-embedded-staging/`, 8 tests |
-| Cross-instance counter integration | Route-level properties without a browser: concurrency, global cap, single-source drain, CSRF/proxy-secret requirements, DB failure, operator reset, collision semantics | `apps/api/test/stagingGateAttempt.test.ts` (9), `rateLimitStore.test.ts` (8) |
+| Cross-instance counter integration | Route-level properties without a browser: concurrency, global cap, single-source drain, CSRF/proxy-secret requirements, DB failure, operator reset, collision semantics | `apps/api/test/stagingGateAttempt.test.ts` (9), `rateLimitStore.test.ts` (8), `stagingGateReset.test.ts` (12: transaction, attribution, collision, CLI boundary) |
+| Local first layer | In-memory per-instance limiter: drain, cross-client cap, window reset, overflow | `apps/web/test/stagingGate.test.mjs` |
 
 **What remains untested:**
 
@@ -458,6 +472,28 @@ test:e2e:embedded-staging`), run as a new step of the existing CI E2E job.
 - Vercel's real `x-forwarded-for` behaviour (the local edge only emulates it).
 
 These are first-deploy checks: runbook §5 and checklist P1–P16.
+
+### 12.1a Revision 3 re-assessment of the complete gate
+
+| Property | Status | Evidence |
+| --- | --- | --- |
+| One over-limit client cannot drain the **local** global allowance | Holds | Unit tests (S16), mutation-checked |
+| One over-limit client cannot drain the **shared** global allowance | Holds | API test (S12), mutation-checked |
+| Switching instances does not bypass the limit | Holds | Embedded-staging E2E (A/B alternation); API cross-instance tests |
+| A database failure denies access | Holds | Embedded E2E (privileges revoked → `unavailable`); API test (5xx) |
+| The operator reset has no HTTP route | Holds | No route registered; `/api/internal/*` → 404 (unit + E2E) |
+| The operator reset is staging-only | Holds | CLI spawn tests (S14), embedded E2E refusal |
+| The reset and its audit event commit together | Holds | Failure-injection tests (S15) |
+| The global alert is logged once per window | Holds | Embedded E2E (exactly one per window) |
+| An ordinary tester cannot reset counters | Holds | The reset needs the runtime DB credential; no endpoint exists |
+| Existing access cookies survive a new-entry lockout | Holds by design | Cookie verification never consults the counters (HMAC + expiry only) |
+
+**Residual denial of service (not eliminated):**
+
+- an attacker with ≥ 4 distinct client IPs per 15 minutes can still block **new** entries, globally and
+  per instance;
+- if the platform does not overwrite the client-IP header, rotation is cheaper;
+- mitigations: alert, operator reset, platform rules (unverified on Hobby), invitation pacing.
 
 ### 12.2 Shared rate-limit store review (revision 2)
 
@@ -497,10 +533,10 @@ This is acceptable for a small closed beta where testers enter at most about twi
 
 | Mitigation | Status |
 | --- | --- |
-| One-source drain prevented (S12) | **Implemented, tested** |
+| One-source drain prevented, shared layer (S12) and local layer (S16) | **Implemented, tested** (API, unit, mutation) |
 | Clear retry message ("Too many attempts. Wait and try again later.") and a `Retry-After` header | Implemented (existing) |
 | Alert: one `staging_gate.global_limit_reached` warn log per window (no IPs, no key) | **Implemented, tested** (E2E test 7) |
-| Operator reset `pnpm --filter @synodos/api admin:staging-gate-reset [ip …]`: runtime DB credential from the workstation, no HTTP route, audited `staging_gate.attempts_reset_by_operator` (counts only) | **Implemented, tested** (API + E2E) |
+| Operator reset `pnpm --filter @synodos/api admin:staging-gate-reset [ip …]`: staging-only (S14), runtime DB credential from the workstation, no HTTP route, reset and audit in one transaction (S15), system-recorded and operator-initiated (S17; correlation id for the ops log) | **Implemented, tested** (API with real PostgreSQL, CLI spawn tests, embedded-staging E2E) |
 | Platform rate limit or challenge in front of `/staging-access/session` (e.g. Vercel Firewall rules or Attack Challenge Mode) | **Not verified** for Hobby; check before the first deploy |
 | Successful entries also count (all attempts are counted before the comparison) | Accepted. A cohort kickoff of more than 20 new entries in 15 minutes would hit the cap: stagger invitations or reset |
 
