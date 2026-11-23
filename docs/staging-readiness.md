@@ -71,6 +71,8 @@ Paper only and synthetic data only. No venue connection, credential or live path
 | Transaction-pooler compatibility | **Locally simulated** (PgBouncer, full suite 122/122). **Unverified on Supavisor** |
 | Supabase role model (non-superuser owner, Data API roles, legacy defaults) | **Locally emulated** (PASS, full suite). **Unverified on a real project** ([checklist](ops/supabase-security-verification.md) §4) |
 | Staging access gate for testers | **Implemented and locally tested** (unit + E2E; mutation-checked). Attempt counter **shared across instances** since 23 Nov (API + E2E tests; mutation-checked) |
+| Gate in **embedded** mode with the full staging configuration (TLS `verify-full`, two instances) | **Implemented and tested** locally; runs in CI (`test:e2e:embedded-staging`, 8 tests). Unverified on Vercel and Supabase |
+| Gate lockout operations (alert log, audited operator reset) | **Implemented and tested** (API + E2E) |
 | Account recovery without email | **Implemented and locally tested** (`admin:reset-link`) |
 | Encrypted backup / fail-closed restore | **Implemented and drilled locally** |
 | Branch protection | Not active; procedural control |

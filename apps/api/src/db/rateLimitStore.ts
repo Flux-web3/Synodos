@@ -18,13 +18,21 @@ function routePrefix(options: unknown): string {
 
 // clock_timestamp(), not now(): now() is the transaction START time, so a transaction that waited on
 // the slot's row lock would judge expiry and compute TTLs against a stale clock under contention.
+//
+// Collisions: a hit from a DIFFERENT bucket on a live slot adds to the count and can only EXTEND the
+// window (GREATEST). Buckets have different window lengths (auth 1 min, staging gate 15 min); without
+// the extension, a long-window bucket that lands in a slot opened by a short-window bucket would lose
+// its count when the short window ends, which is weaker. The owner bucket keeps a fixed window.
 const UPSERT = `
   INSERT INTO rate_limit_slots AS s (slot, bucket_key, hits, window_ends_at)
   VALUES ($1, $2, 1, clock_timestamp() + make_interval(secs => $3::double precision / 1000))
   ON CONFLICT (slot) DO UPDATE SET
     bucket_key     = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.bucket_key ELSE s.bucket_key END,
     hits           = CASE WHEN s.window_ends_at <= clock_timestamp() THEN 1 ELSE s.hits + 1 END,
-    window_ends_at = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.window_ends_at ELSE s.window_ends_at END
+    window_ends_at = CASE
+      WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.window_ends_at
+      WHEN s.bucket_key <> EXCLUDED.bucket_key THEN GREATEST(s.window_ends_at, EXCLUDED.window_ends_at)
+      ELSE s.window_ends_at END
   RETURNING hits, GREATEST(0, ceil(extract(epoch FROM (window_ends_at - clock_timestamp())) * 1000))::bigint AS ttl_ms`;
 
 /** The bucket hash for (`scope`, `key`) and the slot its first 16 bits select. */
@@ -82,7 +90,7 @@ export async function hitBucket(
  * which is updated with a single atomic upsert using the database clock:
  *   - a new or expired slot starts a window with hits = 1;
  *   - a live slot is incremented, even if another bucket owns it (a collision shares the counter, which
- *     is stricter, never weaker).
+ *     is stricter, never weaker); a colliding bucket can only extend the window, never shorten its own.
  * Raw client IPs never reach the database: only the SHA-256 bucket hash is stored.
  *
  * On a database error the request is rejected (the error propagates to the plugin, which answers 500). A

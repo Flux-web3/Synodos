@@ -73,6 +73,17 @@ describe('staging gate: shared (cross-instance) attempt counter', () => {
     expect(allowed.slice(20)).toEqual([false, false]);
   });
 
+  it('one client over its own limit cannot drain the global budget for everyone else', async () => {
+    const noisy = uniqueIp();
+    for (let i = 0; i < 30; i += 1) await attempt(i % 2 ? a : b, noisy);
+    // Only its first 5 attempts counted globally, so 15 other clients still get in.
+    const others = [];
+    for (let i = 0; i < 15; i += 1)
+      others.push((await attempt(i % 2 ? a : b, uniqueIp())).json().allowed);
+    expect(others.every(Boolean)).toBe(true);
+    expect((await attempt(a, uniqueIp())).json().allowed).toBe(false); // the 21st counted attempt
+  });
+
   it('without a trusted client IP every caller shares one client bucket (stricter, never weaker)', async () => {
     const allowed = [];
     for (let i = 0; i < 6; i += 1) allowed.push((await attempt(i % 2 ? a : b)).json().allowed);

@@ -117,11 +117,12 @@ Serverless hosting breaks three assumptions of a long-running process:
 The decision stands unchanged as the target. Evidence:
 [phase2-hosting-compliance-assessment.md](../ops/phase2-hosting-compliance-assessment.md).
 
-- **Cloudflare Workers was evaluated and rejected at $0, by test.**
-  - Fastify cannot start under workerd: `new Function` in its router is forbidden.
-  - The native argon2 addon cannot load.
-  - OWASP-grade password hashing takes 13–98 ms of CPU against the Free plan's 10 ms.
-  - A paper entry takes about 20 ms of CPU.
+- **Cloudflare Workers was evaluated and rejected at $0.**
+  - The current implementation is incompatible (direct workerd tests): Fastify cannot start because
+    `new Function` in its router is forbidden; the real API bundle fails at startup; the native argon2
+    addon cannot load.
+  - A migrated build's fit within the Free plan's 10 ms CPU limit is unproven. Node benchmarks (WASM
+    Argon2id ~77 ms, paper entry ~20 ms) indicate risk, but they are not Workers CPU measurements.
   - OpenNext builds the web tier, but its experimental Node-middleware path returned 500 with our
     `proxy.ts`.
   - vinext is pre-production by its own README.
@@ -129,3 +130,7 @@ The decision stands unchanged as the target. Evidence:
   are drafted in [provider-enquiries.md](../ops/provider-enquiries.md).
 - **Per-instance state, revisited:** the staging-gate attempt counter is now shared through PostgreSQL,
   like the API rate limits.
+- **Embedded mode verified with the gate (revision 2):** two instances, API in-process, full staging
+  configuration (TLS `verify-full` to PostgreSQL), 8 Playwright tests in CI. Root cause of the earlier
+  gap: one environment means `APP_ENV=staging` also enforces the API's deployed validation, which the
+  old HTTP-only fixture could not satisfy. No validation was relaxed.

@@ -23,8 +23,9 @@ export const SHARED_CLIENT_KEY = 'shared';
  * count into PostgreSQL (`rate_limit_slots`, migration 0011), so the limit holds across instances and
  * restarts.
  *
- * - Every call counts one attempt against the client bucket and the global bucket, even when already
- *   limited, so retrying does not reset anything.
+ * - Every call counts one attempt against the client bucket, even when already limited, so retrying
+ *   does not reset anything. It counts against the global bucket only while the client is within its
+ *   own limit (one source cannot exhaust the global budget).
  * - The client is the proxy-asserted IP (`trustedClientIp`, accepted only with the proxy secret) or one
  *   shared key. A shared key can let an attacker lock testers out for one window, never grant extra
  *   guesses.
@@ -37,10 +38,14 @@ export function registerStagingGateRoutes(app: FastifyInstance, db: Queryable): 
   const { perClient, global, windowMs } = GATE_ATTEMPT_LIMITS;
   app.post(GATE_ATTEMPT_PATH, async (req, reply) => {
     const client = req.trustedClientIp ?? SHARED_CLIENT_KEY;
-    const [g, c] = await Promise.all([
-      hitBucket(db, GLOBAL_SCOPE, GLOBAL_KEY, windowMs),
-      hitBucket(db, CLIENT_SCOPE, client, windowMs),
-    ]);
+    reply.header('cache-control', 'no-store');
+    // Client bucket first. An attempt from a client that is already over ITS limit is refused without
+    // touching the global bucket, so one source cannot drain the global budget for everyone (it takes
+    // at least global / perClient distinct clients). Each counter is one atomic upsert.
+    const c = await hitBucket(db, CLIENT_SCOPE, client, windowMs);
+    if (c.current > perClient)
+      return { allowed: false, retryAfterSeconds: Math.ceil(Math.max(c.ttlMs, 1000) / 1000) };
+    const g = await hitBucket(db, GLOBAL_SCOPE, GLOBAL_KEY, windowMs);
     // Operational alert: logged exactly once per window (only one attempt can observe global + 1),
     // so an attacker cannot use it to flood the logs. No client IP or key material is logged.
     if (g.current === global + 1)
@@ -51,14 +56,9 @@ export function registerStagingGateRoutes(app: FastifyInstance, db: Queryable): 
         },
         'staging access gate: global attempt limit reached; new entries are refused until the window ends',
       );
-    // At least 1 s when limited, so a window ending this instant can never read as "allowed".
-    const waits = [
-      c.current > perClient ? Math.max(c.ttlMs, 1000) : 0,
-      g.current > global ? Math.max(g.ttlMs, 1000) : 0,
-    ];
-    const waitMs = Math.max(...waits);
-    reply.header('cache-control', 'no-store');
-    return { allowed: waitMs === 0, retryAfterSeconds: Math.ceil(waitMs / 1000) };
+    if (g.current > global)
+      return { allowed: false, retryAfterSeconds: Math.ceil(Math.max(g.ttlMs, 1000) / 1000) };
+    return { allowed: true, retryAfterSeconds: 0 };
   });
 }
 

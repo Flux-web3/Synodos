@@ -249,8 +249,9 @@ Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-co
   - Fastify cannot start in Workers (`new Function` forbidden);
   - `pg` works over Workers sockets;
   - WASM argon2 is blocked (runtime compile);
-  - CPU: argon2id native 13.1 ms / WASM 77.2 ms; PBKDF2 100k 15.6 ms / 600k 97.7 ms;
-  - CPU per request: paper entry 20.5 ms, login 22.8 ms;
+  - **Node** CPU benchmarks on this host, not Workers CPU measurements (corrected in revision 2):
+    argon2id native 13.1 ms / WASM 77.2 ms; PBKDF2 100k 15.6 ms / 600k 97.7 ms;
+  - **Node** process CPU per request: paper entry 20.5 ms, login 22.8 ms;
   - OpenNext builds the web (1.26 MiB gzip), but returns 500 after the gate on its experimental Node
     middleware;
   - vinext builds, but the gate env was not applied in preview.
@@ -275,3 +276,28 @@ Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-co
   - choose a project to pause (if any);
   - confirm the GitHub plan;
   - decide DEC-011.
+
+### Phase 2, revision 2: independent review of PR #4 (23 Nov 2026)
+
+- **Embedded gate gap: root cause.**
+  - Embedded mode has one environment, so `APP_ENV=staging` also enforces the API's deployed validation.
+  - The earlier manual run was correctly refused (TLS disabled, `COOKIE_SECURE=false`, http origin).
+  - **Fix:** a test fixture that meets staging requirements: a throwaway CA, PostgreSQL TLS `verify-full`,
+    a local HTTPS edge, and two embedded instances. No validation was relaxed.
+  - New suite `test:e2e:embedded-staging` (8 tests), added as a CI step. Mutation-checked.
+- **Security fixes:**
+  - **S12 (Medium):** one client can no longer drain the global gate budget.
+  - **S11 (Low):** rate-limit slot collisions can only extend a window.
+  - Both are mutation-checked, and neither needs a migration.
+- **Operations:**
+  - once-per-window alert log `staging_gate.global_limit_reached`;
+  - audited operator reset `admin:staging-gate-reset` (runtime role, no HTTP route).
+- **Copy:** the staging-access page now describes invited testers, the non-password key, the separate
+  SYNODOS account, and synthetic paper-only data.
+- **Docs corrected:**
+  - capacity: High ≈ 1.7 months to 500 MB (was "~5 months"); measurement clarified (1.34 MB over 28
+    trades; 14 MB is the whole database);
+  - GitHub Pro inference withdrawn;
+  - Cloudflare evidence split into direct workerd results and Node benchmarks;
+  - lockout trade-off and rate-limit store review documented.
+- **Tests:** see the PR #4 description and the assessment §12.1 for exact counts.
