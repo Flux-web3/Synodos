@@ -1,77 +1,90 @@
-# WP3 — Zero-spend staging preparation (consolidated report)
+# WP3 — Zero-cost staging preparation (consolidated report)
 
-**Date:** 22 Nov 2026
-**Branch:** `ccr-96db0a47-351uhr`, restarted from `main` after the merge (see below)
+**Dates:** 22 Nov 2026 (preparation) and 23 Nov 2026 (**zero-cost correction**)
+**Branch:** `ccr-96db0a47-351uhr` on top of merged `main` (`e61fe8b`). It reaches `main` through a new,
+separate WP3 pull request.
 
-**Baseline verified at start:** head `92b91dc`, base `main` `0de52ad`, mergeable `clean`, 0 reviews.
-Hosted run [45068635237](https://github.com/Flux-web3/Synodos/actions/runs/45068635237) passed all three
-checks on `92b91dc`.
+**Binding constraint (founder, 23 Nov 2026):** the initial staging environment and the current development
+phase cost **exactly $0**.
 
-**State change during WP3:**
+- The paid scenarios produced on 22 Nov (about $33, $40, $59, $138 and $247 a month) are **withdrawn**.
+- Nothing in this package needs spending, a card, a trial, a domain or paid email.
 
-- The owner merged PR #1 on 22 Nov 2026 at 21:15 UTC as merge commit `e61fe8b`, which contains exactly `92b91dc`.
-- Post-merge `main` CI passed: [run 45071095762](https://github.com/Flux-web3/Synodos/actions/runs/45071095762).
-- `main` was **not protected** at merge time, and still is not (re-verified 23 Nov: "Branch not protected", 0 rulesets).
-- The WP3 work had not yet been committed, so it is not in PR #1. It is committed on top of `e61fe8b` and needs a
-  **new** pull request, which will be opened only when the owner asks.
-
-**Staging is NOT provisioned. Staging is NOT ready.** This package makes it *preparable*. Nothing was
-deployed, purchased or created at any vendor.
+**Staging is NOT provisioned.** No account, project, database or service was created at any vendor. No
+card was added.
 
 ## 1. Deliverables
 
 | Document | Purpose |
 | --- | --- |
-| [staging-architecture-decision.md](staging-architecture-decision.md) | Supabase vs Render PostgreSQL vs free tiers; recommendation; DEC-011 left to the founder |
-| [staging-cost-model.md](staging-cost-model.md) | Unit prices with sources; S1/S2/S3 scenarios; free-tier risks |
-| [supabase-security-verification.md](supabase-security-verification.md) | Executable checks, real-project procedure, acceptance template, remediation |
-| [staging-environment-matrix.md](staging-environment-matrix.md) | Every variable × environment, classification, secret generation, client-IP chain |
-| [staging-operations-runbook.md](staging-operations-runbook.md) | Monitoring, backups, restore drill, deploy/rollback, incidents, rotation, acceptance criteria |
-| [../staging-readiness.md](../staging-readiness.md), [../architecture-reconciliation.md](../architecture-reconciliation.md) | Reconciled with the above |
+| [staging-architecture-decision.md](staging-architecture-decision.md) | $0 options compared (five), decision rules, evidence, terms, staging vs production |
+| [../adr/014-zero-cost-staging-topology.md](../adr/014-zero-cost-staging-topology.md) | Engineering decision: one Render Free service (web + loopback API) + Neon Free |
+| [staging-cost-model.md](staging-cost-model.md) | $0 bill of materials, free-allowance budget, card policy, features sacrificed |
+| [staging-environment-matrix.md](staging-environment-matrix.md) | Every variable × environment for the single-service topology |
+| [staging-operations-runbook.md](staging-operations-runbook.md) | Free monitoring, setup, encrypted backup/restore, release procedure, smoke test, incidents |
+| [render.staging.draft.yaml](render.staging.draft.yaml) | Free-plan Blueprint draft (one service, no database, no pre-deploy). **Not applied** |
+| [branch-protection.md](branch-protection.md) §5 | Procedural release control while protection is unavailable at $0 |
+| [supabase-security-verification.md](supabase-security-verification.md) | Kept. Applies only if Supabase Free replaces Neon |
+| [../staging-readiness.md](../staging-readiness.md), [../architecture-reconciliation.md](../architecture-reconciliation.md) | Reconciled |
 
-## 2. Findings and changes in WP3
+## 2. Findings and changes
 
 | ID | Finding | Evidence | Change | Tests |
 | --- | --- | --- | --- | --- |
-| W1 | **L2:** `anon`, `authenticated` and `service_role` could still resolve schema `public` through PostgreSQL 15+'s default `USAGE` for PUBLIC. 0007/0008 revoked only the per-role grants | New `scripts/db/verify-lockdown.sql` reported L2 FAIL on the dev database. `pg_namespace.nspacl` showed `=U/pg_database_owner` | Migration **0009** revokes PUBLIC's schema access. The runtime role keeps an explicit grant | `db.test.ts` Data API test, which fails without 0009 (mutation-checked) |
-| W2 | **Test fidelity:** test setup recreated `public` *without* the default PUBLIC grant, so W1 was invisible to CI | ACL comparison of the dev, test and template databases | `globalSetup.ts` and `reset-test-db.ts` recreate `public` as PostgreSQL ships it (`pg_database_owner`, USAGE for PUBLIC) | Full suite green on the realistic schema |
-| W3 | **Client IP behind Vercel → Render:** hop counting depends on Render's undocumented `X-Forwarded-For` handling (it appends to it). With `TRUST_PROXY_HOPS=0`, all users would share one auth rate-limit bucket (lock-out). With a guessed count, the IP could be spoofed | Vercel documents that it overwrites `x-forwarded-for`. Render's article and a community demo show appending | The web proxy asserts `x-synodos-client-ip` from the configured platform header (`TRUSTED_CLIENT_IP_HEADER`). The API trusts it **only** with a valid proxy secret, and the rate limiter keys on it. Recommendation: `TRUST_PROXY_HOPS=0` | 3 API tests (one mutation-checked) and 1 E2E test through the real proxy |
-| W4 | Verification was not continuous | — | CI quality job runs both lockdown scripts after migrating | Hosted run on the WP3 commit |
-| W5 | Script bug found while rehearsing: the LIVE-mode probe was data-dependent (a false FAIL on an empty DB) | Fresh-database rehearsal | Probe uses a literal row; checks now pass on empty and populated DBs | Rehearsal re-run |
-| W6 | Invented decision IDs (DEC-018/019/020) from the previous package | WP3 instruction | Withdrawn in repository docs and the Notion 14 engineering section; DEC-011 note set to "Open — awaiting founder decision" | — |
+| W1 | **L2:** the Data API roles could resolve schema `public` through PUBLIC's default USAGE | `verify-lockdown.sql` L2 FAIL on the dev DB | Migration **0009** | `db.test.ts` (mutation-checked) |
+| W2 | Test setup hid W1 | ACL comparison | Realistic `public` schema in test setup | Full suite |
+| W3 | Client IP behind a proxy | Platform docs and community reports | Proxy-asserted `x-synodos-client-ip`, trusted only with the proxy secret | 3 API + 1 E2E |
+| W4 | Verification not continuous | — | CI runs both lockdown scripts | Hosted CI |
+| W5 | LIVE probe was data-dependent | Fresh-DB rehearsal | Literal-row probe | Rehearsal |
+| W6 | Invented decision IDs (DEC-018/019/020) | WP3 instruction | Withdrawn | — |
+| **Z1** | Static hosting (Cloudflare Pages) cannot run the app | `proxy.ts` nonce CSP, `(app)/layout.tsx` server session check, `api/[...path]/route.ts` runtime proxy. Workers Free: 10 ms CPU, 3 MB | Cloudflare rejected; no security control removed | — |
+| **Z2** | Render Free services **cannot receive private-network traffic**, so a separate free API would be public. 750 free hours cover one service | Render private-network docs | **Single-service launcher**: API on 127.0.0.1; owner credential refused on the host; allowlisted web env; crash propagation | 4 launcher unit tests + staging-mode drill |
+| **Z3** | **Neon's owner is not a superuser.** CI's owner is, which could hide superuser-only steps. Role attributes (CREATEROLE) are not inherited through `neon_superuser` membership | Emulation first failed at `create-app-role.sql`, before it was corrected to Neon's real owner shape | `scripts/db/neon-emulation-test.sh` reproduces the Neon role shape; **new CI step** | Migrations ×2, lockdown PASS, 15/15, integration 97/97 |
+| **Z4** | A runtime role created in the Neon console (member of `neon_superuser`) can read and write everything | Emulation step 5 | Documented: create the role **with SQL**. Existing checks already reject it | Lockdown FAILs R4–R6; startup check reports 4 problems |
+| **Z5** | The UI and API implied email works where it cannot: deployed reset returned 202 "a reset link has been sent" with no transport | `ConsoleMailer` logs "not sent" when deployed | `Mailer.deliverable`; `GET /auth/capabilities`; reset fails closed with **503 `EMAIL_DELIVERY_UNAVAILABLE`** before any lookup or token; forgot-password UI shows an honest notice and fails closed if capabilities can't be fetched | 3 API tests (mutation-checked) + 1 E2E |
+| **Z6** | Concurrent argon2id hashes (19 MiB each) were unbounded. 8 concurrent logins took the API to 169 MB on a 512 MB instance shared with Next.js | Memory measurement in the drill | At most **2** concurrent argon2id operations per process (queue) | Test (mutation-checked). 20-login burst: API peak 127 MB |
+| **Z7** | **Restore gap:** `pg_restore --no-privileges` recreated `apply_app_grants()` with PUBLIC EXECUTE. The owner-side lockdown did not detect it; the runtime negative suite did | Backup/restore drill | **Migration 0010** (the function re-revokes itself on every run); **check R7** in `verify-lockdown.sql` | `db.test.ts` (mutation-checked without 0010); R7 proven to FAIL, then PASS |
+| **Z8** | No zero-cost backup tooling | — | `backup-encrypted.sh` (`pg_dump` → `age` public key; no plaintext on disk) and `restore-encrypted.sh` (empty target only; checksum; single transaction; re-grant; lockdown) | Drill: restore PASS, counts equal, overwrite refused |
+| **Z9** | No free monitoring | — | `.github/workflows/staging-health.yml`: daily, inert until `STAGING_BASE_URL` is set; checks readiness, auth boundary and email honesty | Workflow syntax runs in CI on the PR |
 
 ## 3. Status ledger
 
 | Category | Items |
 | --- | --- |
-| **Completed and verified (local + CI evidence)** | Migration 0009 and the realistic test schema. Client-IP chain (API + E2E). Lockdown scripts PASS on empty and populated DBs (dev and a fresh staging-mode drill DB). Staging-mode boot rehearsal: `db:migrate:deploy` → 9 migrations, readiness 200, direct call 403, graceful shutdown. No secrets in client chunks. Ruleset JSON check names match the CI job names. 219 tests green locally. Hosted CI on `92b91dc` green |
-| **Completed, not independently verified** | Cost figures and platform behaviour taken from search-indexed vendor pages (direct fetches blocked). Vercel's single-IP `x-forwarded-for` at the route handler. Render pre-deploy and health-gated deploy semantics |
-| **Outstanding** | Lockdown on a **real Supabase project** (if A is chosen). Provider-native PITR restore drill. Alerting and log drain. Staging smoke test. Dual-key proxy-secret rotation. Shared rate-limit store before more than one instance. Email verification and mailer |
-| **Blocked by platform permissions** | Branch protection and rulesets: GitHub API writes are refused for this session (HTTP 403). The state is verified **inactive**; PR #1 was merged without it. Owner applies [branch-protection.md](branch-protection.md) |
-| **Awaiting founder decision** | **DEC-011** (A: Supabase vs B: Render PG; B is recommended for internal staging). Mail provider (Resend) and DPA review. D-1 own-thesis track (design package) |
-| **Owner actions (zero or low cost)** | Resend sender domain (domain ownership + DNS), a separate SYNODOS Resend key/account (do not reuse the FortaFlow key), DPA review |
-| **Requires spending approval** | Any vendor account or plan: Vercel Pro (Hobby is excluded under its ToS), Render instances, a database plan, Resend (if beyond free), a GitHub plan if needed for protection |
-| **Owner authorization (zero cost)** | Creating and deleting one throwaway Supabase **Free** project to run the verification package (only if A is preferred) |
+| **Completed and verified locally** | Z2–Z8: Neon emulation, launcher drill (loopback API, env isolation, refusals, crash propagation, SIGTERM), memory under 512 MB, email honesty (API + UI), argon2id bound, encrypted backup/restore drill, migration 0010 and R7. Gates (§5) |
+| **Completed, verified by hosted CI** | Recorded on the WP3 pull request (the new Neon-emulation CI step runs there for the first time) |
+| **Needs a real free project (owner)** | Neon actual role attributes, TLS `verify-full` against Neon's chain, cold-start times, Render build/start, Render client-IP header, free quotas in practice |
+| **Owner review** | Render and Neon terms for internal pre-release testing ([decision record](staging-architecture-decision.md) §6) |
+| **Blocked by platform permissions** | Branch protection API writes (HTTP 403 for this session). It may also be unavailable at $0 on a private repo. The procedural control applies |
+| **Awaiting founder decision** | DEC-011: approve the zero-cost topology or choose local-only. D-1 own-thesis track (design package) |
+| **Deferred by the $0 constraint (not requested)** | Hosted email (domain, provider, DPA); managed backups/PITR; per-client rate limit across instances; custom domain |
 
-## 4. Vendor account inspection (read-only, 23 Nov 2026, via the owner-connected Render and Resend connectors)
+## 4. Vendor account inspection (read-only, 23 Nov 2026)
 
-Only `list`/`get` calls were made. Nothing was created, changed or sent.
+Only `list`/`get` calls were made.
 
 | Vendor | Observed | Implication |
 | --- | --- | --- |
-| Render | 1 workspace; **0 services; 0 Postgres instances** | Nothing provisioned; consistent with "staging not provisioned". The workspace plan tier is not exposed by the connector. A draft blueprint is prepared at [render.staging.draft.yaml](render.staging.draft.yaml) and **not applied** |
-| Resend | **Free plan**: 100 emails/day, 3,000/month, 3 domains, 10 req/s; usage 0; **0 sending domains** | A verified sender domain is required before any SYNODOS email. That means owning a domain and changing DNS, both owner actions |
-| Resend | **1 API key, named "FortaFlow"** | It belongs to a different project. **SYNODOS must not reuse it** (project separation). Staging needs its own *sending-only, domain-restricted* key, created by the owner once the domain and DPA review are done. Sharing one Free account also means sharing the 100/day quota with FortaFlow, so a separate Resend account or team for SYNODOS is recommended |
-| Vercel, Supabase | Not inspected: no connector access used | — |
+| Render | 1 workspace; 0 services; 0 Postgres. The plan tier and payment-method state are not exposed by the connector | Owner confirms the workspace has **no card** and **no other free service** before creating the staging service |
+| Resend | Free plan; 0 domains; **one key named "FortaFlow"** | **Not used.** No SYNODOS email in this phase |
+| Neon, Supabase, Cloudflare | Not inspected; no account access used | — |
 
-## 5. Boundaries preserved
+## 5. Verification run (local, 23 Nov 2026)
 
-These were re-verified by the identity-audit tests in the green suite:
+- `pnpm format:check`, `pnpm lint`, `pnpm typecheck`: clean.
+- `pnpm test`: domain 104, venues 14, API 97, launcher 4.
+- `pnpm build`: clean.
+- `pnpm test:e2e`: 10/10.
+- Neon emulation: PASS.
+- Backup/restore drill: PASS.
+- Exact counts and the hosted CI run are recorded on the pull request.
 
-- SYNODOS login is the only login;
-- no venue credentials, wallet, signing or venue connection;
-- no live path (`LIVE_EXECUTION_RELEASED = false`);
-- synthetic data only;
+## 6. Boundaries preserved
+
+- SYNODOS login is the only login.
+- No venue credentials, wallet, signing or venue connection.
+- No live path (`LIVE_EXECUTION_RELEASED = false`; DB `CHECK (mode = 'PAPER')` unchanged).
+- Synthetic data only.
 - Observe + Paper.
-
-No security control was relaxed. WP3 tightened two: W1 and W3.
+- No security control was weakened for free hosting. Four were tightened: Z2 (API off the internet), Z5,
+  Z6 and Z7.

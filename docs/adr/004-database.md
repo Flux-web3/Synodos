@@ -35,5 +35,18 @@ Docs recommend Supabase PostgreSQL/Auth/RLS; the brief named Render PostgreSQL; 
 ## Connection guidance
 Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). Do not use the shared transaction pooler for persistent workers.
 
+## Amendment — 23 Nov 2026 (zero-cost staging, ADR-014)
+* Internal staging targets **Neon Free** (PostgreSQL 16). Its owner is not a superuser: it is a member of
+  `neon_superuser` and holds CREATEROLE/CREATEDB directly. Verified in emulation by
+  `scripts/db/neon-emulation-test.sh`, which runs in CI: migrations, lockdown and the full integration
+  suite.
+* The runtime role **must be created with SQL**. Roles created in the Neon console join `neon_superuser`,
+  which can read and write every table. Such a role is refused by the startup check and by
+  `verify-lockdown.sql` (tested).
+* Migration 0010: `apply_app_grants()` revokes PUBLIC's EXECUTE on itself on every run. This was found in
+  the encrypted backup/restore drill. Lockdown check R7 covers it.
+* Backups for staging are logical and encrypted (`scripts/db/backup-encrypted.sh`). No managed backup or
+  PITR is claimed.
+
 ## Consequences
-Switching between Supabase and Render PG is a connection-string change plus RLS work. Supabase Storage/backups policy is out of scope until provisioning.
+Switching between Neon, Supabase and a paid PostgreSQL is a connection-string change plus RLS work. Supabase Storage/backups policy is out of scope until provisioning.

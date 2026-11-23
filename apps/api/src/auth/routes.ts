@@ -61,6 +61,11 @@ export function registerAuthRoutes(
     return { user: req.auth.user };
   });
 
+  // Public, account-independent capability flags so the UI never claims email works when it does not.
+  app.get('/auth/capabilities', async () => ({
+    passwordResetEmail: identity.emailDeliveryAvailable,
+  }));
+
   app.post('/auth/password-reset/request', limited, async (req, reply) => {
     const body = ResetRequestBody.parse(req.body);
     await identity.requestPasswordReset(body.email);

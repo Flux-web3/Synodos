@@ -162,6 +162,26 @@ describe('least-privilege runtime role (migration 0007)', () => {
     await denied(`UPDATE schema_migrations SET checksum = 'x'`);
     await denied('SELECT apply_app_grants()');
   });
+  it('apply_app_grants() re-locks itself after a privilege-less restore (migration 0010)', async () => {
+    const admin = adminPool();
+    try {
+      // What pg_restore --no-privileges leaves behind: PostgreSQL's default EXECUTE for PUBLIC.
+      await admin.query('GRANT EXECUTE ON FUNCTION apply_app_grants() TO PUBLIC');
+      const canRun = async () =>
+        (
+          await admin.query<{ ok: boolean }>(
+            `SELECT has_function_privilege('synodos_app', 'apply_app_grants()', 'EXECUTE') AS ok`,
+          )
+        ).rows[0]!.ok;
+      expect(await canRun()).toBe(true);
+      await admin.query('SELECT apply_app_grants()'); // the restore script's post-restore step
+      expect(await canRun()).toBe(false);
+    } finally {
+      await admin.query('REVOKE ALL ON FUNCTION apply_app_grants() FROM PUBLIC');
+      await admin.end();
+    }
+    await denied('SELECT apply_app_grants()');
+  });
   it('the owner-only check reports an over-privileged connection', async () => {
     const admin = adminPool();
     try {

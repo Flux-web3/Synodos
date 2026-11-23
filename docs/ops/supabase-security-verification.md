@@ -2,8 +2,14 @@
 
 **Status:** prepared and verified **locally only**, against PostgreSQL 16 with emulated
 `anon`/`authenticated`/`service_role` roles. **No Supabase project was created or touched.** Real-project
-verification is **OUTSTANDING**. It is required before any staging traffic if DEC-011 chooses Supabase
-(Option A).
+verification is **OUTSTANDING**. It is required before any staging traffic if Supabase is used.
+
+> **Zero-cost update (23 Nov 2026):** the recommended staging database is **Neon Free**
+> ([ADR-014](../adr/014-zero-cost-staging-topology.md)). This package now applies only if **Supabase Free**
+> becomes the fallback. The free tier has no backups and pauses after 7 days of inactivity.
+>
+> - The scripts and migrations 0007–0010 stay in place, and run on every CI build.
+> - Check **R7** (migration 0010) is new and applies here too.
 
 ## 1. What this package proves
 

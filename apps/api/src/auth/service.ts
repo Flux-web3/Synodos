@@ -221,8 +221,23 @@ export class IdentityService {
     });
   }
 
-  /** Always resolves without revealing whether the account exists. */
+  /** True only when emails (reset links) actually reach recipients in this environment. */
+  get emailDeliveryAvailable(): boolean {
+    return this.mailer.deliverable;
+  }
+
+  /**
+   * Resolves without revealing whether the account exists. Fails closed with 503 when no mail
+   * transport can deliver: the check runs before any lookup (so it reveals nothing about accounts)
+   * and before a token exists (so no unusable reset secret is ever created or logged).
+   */
   async requestPasswordReset(emailInput: string): Promise<void> {
+    if (!this.mailer.deliverable)
+      throw new AppError(
+        'EMAIL_DELIVERY_UNAVAILABLE',
+        503,
+        'Password reset by email is not available in this environment. No email was sent.',
+      );
     const parsed = Email.safeParse(emailInput);
     if (!parsed.success) return;
     const { rows } = await this.db.query<{ id: string; email: string }>(

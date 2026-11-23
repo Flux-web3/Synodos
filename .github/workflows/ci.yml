@@ -31,6 +31,15 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U synodos" --health-interval 5s --health-timeout 5s --health-retries 10
+      # Empty throwaway cluster for the Neon-compatible privilege emulation (non-superuser owner).
+      neonemu:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: neon_emu_superuser_local
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
       TEST_ADMIN_DATABASE_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
@@ -69,6 +78,10 @@ jobs:
           grep -q 'OVERALL: PASS' negative.txt
       - name: Integration tests (API + PostgreSQL, runtime role = synodos_app)
         run: pnpm test:integration
+      - name: Neon-compatible emulation (non-superuser owner; migrations, lockdown, integration, console-role rejection)
+        env:
+          NEON_EMU_SUPERUSER_URL: postgres://postgres:neon_emu_superuser_local@localhost:5433/postgres
+        run: scripts/db/neon-emulation-test.sh
       - name: Build
         run: pnpm build
       - name: Dependency audit (all dependencies, high+)

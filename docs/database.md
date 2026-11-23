@@ -36,6 +36,21 @@ The triggers below protect history **only if the runtime connection is not the o
 triggers. Deployed startup refuses an over-privileged runtime role (`startupChecks.ts`, tested), and all
 integration/E2E tests run as `synodos_app`. Create the role once with `scripts/db/create-app-role.sql`.
 
+**Managed providers:**
+
+- On **Neon**, run that script as the project owner. Never create the runtime role in the Neon console:
+  console roles join `neon_superuser`, which can read and write every table, and the startup check refuses
+  them. `scripts/db/neon-emulation-test.sh` proves both points in CI.
+- `apply_app_grants()` is owner-only, and since **0010** it re-revokes PUBLIC's EXECUTE on itself every
+  time it runs. That makes it safe after a `pg_restore --no-privileges`.
+
+**Backups (zero-cost staging):**
+
+- `scripts/db/backup-encrypted.sh` takes an encrypted logical dump.
+- `scripts/db/restore-encrypted.sh` restores into an empty database, then re-applies grants and runs the
+  lockdown. See [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §3.
+- No managed backup or PITR is claimed for staging.
+
 ## Invariants enforced by the database (independent of application code)
 
 | Invariant | Mechanism | Test |

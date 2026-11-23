@@ -153,6 +153,16 @@ WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));
 
+-- R7  Runtime role cannot execute administrative (non-trigger) functions such as apply_app_grants()
+INSERT INTO lockdown_results
+SELECT 'R7 runtime role: no EXECUTE on administrative functions',
+       CASE WHEN count(*) = 0 THEN 'PASS' ELSE 'FAIL' END,
+       coalesce(string_agg(p.oid::regprocedure::text, ', '), 'none')
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.prorettype <> 'trigger'::regtype
+  AND has_function_privilege(:'runtime_role', p.oid, 'EXECUTE');
+
 -- I1  Integrity triggers present and ENABLED (cannot be bypassed by the runtime role, see R2/R3)
 INSERT INTO lockdown_results
 SELECT 'I1 integrity triggers enabled',

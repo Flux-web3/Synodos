@@ -208,3 +208,28 @@ test('the web proxy asserts the trusted client IP, so auth rate limits are per e
   const other = await attempt('203.0.113.78');
   expect(Number(other.headers()['x-ratelimit-remaining'])).toBe(r1); // different user → fresh bucket
 });
+
+test('password reset never claims an email was sent when no mail provider exists', async ({
+  page,
+}) => {
+  // Local/test API: console delivery exists, so the form is offered.
+  await page.goto('/forgot-password');
+  await expect(page.getByRole('button', { name: 'Send reset link' })).toBeEnabled();
+  await expect(page.getByTestId('reset-email-unavailable')).toHaveCount(0);
+
+  // Deployed zero-cost staging: the API reports no delivery. Emulate that response at the browser.
+  await page.route('**/api/auth/capabilities', (route) =>
+    route.fulfill({ status: 200, json: { passwordResetEmail: false } }),
+  );
+  await page.goto('/forgot-password');
+  await expect(page.getByTestId('reset-email-unavailable')).toContainText(
+    'not available in this environment',
+  );
+  await expect(page.getByRole('button', { name: 'Send reset link' })).toHaveCount(0);
+  await expect(page.getByText('a reset link has been sent')).toHaveCount(0);
+
+  // A capability lookup failure is treated as "no delivery" (fail closed).
+  await page.route('**/api/auth/capabilities', (route) => route.abort());
+  await page.goto('/forgot-password');
+  await expect(page.getByTestId('reset-email-unavailable')).toBeVisible();
+});
