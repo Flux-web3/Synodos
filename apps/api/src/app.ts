@@ -29,6 +29,7 @@ import { PaperTradingService } from './trading/paperService';
 import { TradeReportRepository } from './trading/repository';
 import { registerTradingRoutes } from './trading/routes';
 import { registerInternalRoutes } from './http/internalRoutes';
+import { registerStagingGateRoutes } from './http/stagingGateRoutes';
 import { createReconcileTrigger, type ReconcileTrigger } from './runtime';
 
 export interface AppDeps {
@@ -141,5 +142,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const reconcile = createReconcileTrigger(db, config, app.log, deps.reconcileClock);
   app.decorate('reconcile', reconcile);
   registerInternalRoutes(app, config, reconcile);
+  registerStagingGateRoutes(app, db);
   return app;
 }

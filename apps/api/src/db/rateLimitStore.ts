@@ -16,6 +16,44 @@ function routePrefix(options: unknown): string {
   return `${method} ${r.url ?? '*'}`;
 }
 
+// clock_timestamp(), not now(): now() is the transaction START time, so a transaction that waited on
+// the slot's row lock would judge expiry and compute TTLs against a stale clock under contention.
+const UPSERT = `
+  INSERT INTO rate_limit_slots AS s (slot, bucket_key, hits, window_ends_at)
+  VALUES ($1, $2, 1, clock_timestamp() + make_interval(secs => $3::double precision / 1000))
+  ON CONFLICT (slot) DO UPDATE SET
+    bucket_key     = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.bucket_key ELSE s.bucket_key END,
+    hits           = CASE WHEN s.window_ends_at <= clock_timestamp() THEN 1 ELSE s.hits + 1 END,
+    window_ends_at = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.window_ends_at ELSE s.window_ends_at END
+  RETURNING hits, GREATEST(0, ceil(extract(epoch FROM (window_ends_at - clock_timestamp())) * 1000))::bigint AS ttl_ms`;
+
+/** Result of one counted hit: hits in the current window and milliseconds until the window ends. */
+export interface BucketHit {
+  current: number;
+  ttlMs: number;
+}
+
+/**
+ * Counts one hit against the shared bucket for (`scope`, `key`) and returns the window state. Used by the
+ * @fastify/rate-limit store below and directly by limiters that are not tied to a route (the staging
+ * access gate). The database clock decides expiry, so every instance sees the same window.
+ */
+export async function hitBucket(
+  db: Queryable,
+  scope: string,
+  key: string,
+  windowMs: number,
+): Promise<BucketHit> {
+  const bucket = createHash('sha256').update(`${scope}|${key}`).digest();
+  const slot = bucket.readUInt16BE(0);
+  const { rows } = await db.query<{ hits: number; ttl_ms: string }>(UPSERT, [
+    slot,
+    bucket.toString('hex'),
+    windowMs,
+  ]);
+  return { current: rows[0]!.hits, ttlMs: Number(rows[0]!.ttl_ms) };
+}
+
 /**
  * Shared, cross-instance store for @fastify/rate-limit (v11 custom-store contract: `new Store(params)`,
  * `child(routeOptions)`, `incr(key, cb, timeWindow, max)`).
@@ -31,17 +69,6 @@ function routePrefix(options: unknown): string {
  * failing limiter must never become an unlimited one.
  */
 export function createPgRateLimitStore(db: Queryable): FastifyRateLimitStoreCtor {
-  // clock_timestamp(), not now(): now() is the transaction START time, so a transaction that waited on
-  // the slot's row lock would judge expiry and compute TTLs against a stale clock under contention.
-  const UPSERT = `
-    INSERT INTO rate_limit_slots AS s (slot, bucket_key, hits, window_ends_at)
-    VALUES ($1, $2, 1, clock_timestamp() + make_interval(secs => $3::double precision / 1000))
-    ON CONFLICT (slot) DO UPDATE SET
-      bucket_key     = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.bucket_key ELSE s.bucket_key END,
-      hits           = CASE WHEN s.window_ends_at <= clock_timestamp() THEN 1 ELSE s.hits + 1 END,
-      window_ends_at = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.window_ends_at ELSE s.window_ends_at END
-    RETURNING hits, GREATEST(0, ceil(extract(epoch FROM (window_ends_at - clock_timestamp())) * 1000))::bigint AS ttl_ms`;
-
   class PgRateLimitStore implements FastifyRateLimitStore {
     private readonly prefix: string;
 
@@ -54,10 +81,8 @@ export function createPgRateLimitStore(db: Queryable): FastifyRateLimitStoreCtor
     }
 
     incr(key: string, cb: IncrCallback, timeWindow: number): void {
-      const bucket = createHash('sha256').update(`${this.prefix}|${key}`).digest();
-      const slot = bucket.readUInt16BE(0);
-      db.query<{ hits: number; ttl_ms: string }>(UPSERT, [slot, bucket.toString('hex'), timeWindow])
-        .then(({ rows }) => cb(null, { current: rows[0]!.hits, ttl: Number(rows[0]!.ttl_ms) }))
+      hitBucket(db, this.prefix, key, timeWindow)
+        .then((r) => cb(null, { current: r.current, ttl: r.ttlMs }))
         .catch((err: Error) => cb(err));
     }
   }

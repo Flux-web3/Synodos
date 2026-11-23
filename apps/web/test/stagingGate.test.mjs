@@ -6,9 +6,11 @@ import {
   accessCookieHeader,
   createAttemptLimiter,
   gateConfig,
+  isForwardableApiPath,
   isGateExempt,
   issueAccessToken,
   secretMatches,
+  sharedAttemptVerdict,
   STAGING_ACCESS_COOKIE,
   STAGING_ACCESS_TTL_SECONDS,
   stripAccessCookie,
@@ -142,4 +144,56 @@ test('attempt limiting: per client, global cap, window reset, bounded memory', (
   assert.equal(lim.hit('a', 1001), 0); // new window
   for (let i = 0; i < 50; i += 1) lim.hit(`k${i}`, 2000 + i * 2000);
   assert.ok(lim.size() <= 5);
+});
+
+test('the browser-facing /api proxy never forwards internal routes, except the scheduled trigger', () => {
+  assert.equal(isForwardableApiPath('/api/internal/reconcile'), true);
+  for (const p of [
+    '/api/internal/staging-gate/attempt',
+    '/api/internal',
+    '/api/internal/anything',
+    '/api/Internal/staging-gate/attempt',
+    '/api/INTERNAL/reconcile',
+  ])
+    assert.equal(isForwardableApiPath(p), false, p);
+  for (const p of [
+    '/api/auth/session',
+    '/api/health/ready',
+    '/api/internals',
+    '/api/reports/internal',
+  ])
+    assert.equal(isForwardableApiPath(p), true, p);
+});
+
+test('shared attempt verdict: only an explicit 200 allow passes; everything else fails closed', () => {
+  assert.deepEqual(sharedAttemptVerdict(200, { allowed: true, retryAfterSeconds: 0 }), {
+    allowed: true,
+    retryAfterSeconds: 0,
+    unavailable: false,
+  });
+  assert.deepEqual(sharedAttemptVerdict(200, { allowed: false, retryAfterSeconds: 120 }), {
+    allowed: false,
+    retryAfterSeconds: 120,
+    unavailable: false,
+  });
+  for (const [status, body] of [
+    [500, { allowed: true }],
+    [403, null],
+    [0, null],
+    [200, null],
+    [200, { allowed: 'true' }],
+    [200, { allowed: 1 }],
+    [404, { allowed: true }],
+  ]) {
+    const v = sharedAttemptVerdict(status, body);
+    assert.equal(v.allowed, false, `${status} ${JSON.stringify(body)}`);
+    assert.equal(v.unavailable, true);
+    assert.ok(v.retryAfterSeconds > 0 && v.retryAfterSeconds <= 3600);
+  }
+  // A hostile or broken wait value is bounded.
+  for (const w of [-5, 0, 1e9, 'x', 1.5])
+    assert.equal(
+      sharedAttemptVerdict(200, { allowed: false, retryAfterSeconds: w }).retryAfterSeconds,
+      60,
+    );
 });

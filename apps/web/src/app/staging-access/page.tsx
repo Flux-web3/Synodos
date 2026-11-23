@@ -7,6 +7,7 @@ export const metadata = { title: 'Internal staging access' };
 const NOTICES: Record<string, string> = {
   denied: 'Access was not granted.',
   limited: 'Too many attempts. Wait and try again later.',
+  unavailable: 'Access is temporarily unavailable. Try again later.',
 };
 
 /**
