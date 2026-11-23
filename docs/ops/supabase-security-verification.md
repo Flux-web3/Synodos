@@ -74,8 +74,9 @@ member is an Owner or Administrator. A separate SYNODOS organisation is useful f
 but it does not provide an extra free-project slot.
 
 1. The founder must explicitly select one existing active Free project to **pause** (preferred, because
-   pausing preserves its data and frees the active-project slot). Do not pause or delete either current
-   project without that selection. Do not delete an existing project merely to free quota.
+   pausing preserves its data, frees the active-project slot, and Supabase currently allows restoration
+   for up to one year). Do not pause or delete either current project without that selection. Do not
+   delete an existing project merely to free quota.
 2. Once the slot is available, permission to create the SYNODOS staging project in a **separate SYNODOS
    organisation** (Free plan, $0, no payment method).
 3. Permission for an operator to hold that project's `postgres` password and the throwaway
