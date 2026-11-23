@@ -5,6 +5,15 @@ import type { Queryable } from './pool';
  * Deployed environments refuse to start if any are found; local/test only warn.
  */
 export async function runtimePrivilegeProblems(db: Queryable): Promise<string[]> {
+  // A role outside the runtime grant cannot even resolve schema public (migration 0009 revoked PUBLIC's
+  // USAGE). Report that plainly instead of failing on the inspection query itself.
+  const { rows: access } = await db.query<{ role: string; usage: boolean }>(
+    `SELECT current_user AS role, has_schema_privilege(current_user, 'public', 'USAGE') AS usage`,
+  );
+  if (!access[0]?.usage)
+    return [
+      `runtime role ${access[0]?.role ?? '?'} has no access to schema public (not the synodos_app grant)`,
+    ];
   const { rows } = await db.query<{
     role: string;
     superuser: boolean;

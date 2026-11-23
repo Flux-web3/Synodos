@@ -390,6 +390,72 @@ describe('proxy trust', () => {
   });
 });
 
+describe('rate-limit lifecycle (fastify 5 + @fastify/rate-limit 11)', () => {
+  const SECRET = 'q'.repeat(40);
+  const login = (app: TestContext['app'], headers: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: 'x@example.com', password: 'whatever long pw' },
+      headers: { 'x-synodos-csrf': '1', ...headers },
+    });
+
+  it('runs the proxy-secret hook before the limiter: refused direct calls never reach it and consume no bucket', async () => {
+    // Fastify builds each route's onRequest chain as [instance hooks..., route hooks...] (lib/route.js),
+    // and the limiter is a ROUTE-level onRequest hook (global: false + per-route config). If it ran first,
+    // these forged calls would carry x-ratelimit-* headers and drain the shared fallback bucket.
+    const t2 = await makeApp({
+      env: { AUTH_RATE_LIMIT_PER_MINUTE: '2', INTERNAL_PROXY_SECRET: SECRET },
+    });
+    try {
+      for (let i = 0; i < 5; i += 1) {
+        const forged = await login(t2.app, { 'x-synodos-client-ip': `198.51.100.${i}` });
+        expect(forged.statusCode).toBe(403);
+        expect(forged.headers['x-ratelimit-remaining']).toBeUndefined();
+        expect(forged.json().error.code).toBe('FORBIDDEN');
+      }
+      // The fallback bucket (no asserted IP) is still full: the 403s never touched the limiter.
+      const first = await login(t2.app, { 'x-synodos-proxy-auth': SECRET });
+      expect(first.statusCode).toBe(401);
+      expect(first.headers['x-ratelimit-remaining']).toBe('1');
+    } finally {
+      await t2.close();
+    }
+  });
+
+  it('with trusted client IP disabled (Render staging), proxied users share one bucket that forged headers cannot split', async () => {
+    const t2 = await makeApp({
+      env: {
+        AUTH_RATE_LIMIT_PER_MINUTE: '2',
+        INTERNAL_PROXY_SECRET: SECRET,
+        TRUST_PROXY_HOPS: '0',
+      },
+    });
+    try {
+      const codes = [];
+      for (let i = 0; i < 4; i += 1)
+        codes.push(
+          (
+            await login(t2.app, {
+              'x-synodos-proxy-auth': SECRET,
+              'x-forwarded-for': `203.0.113.${i}`, // what a client could inject
+            })
+          ).statusCode,
+        );
+      expect(codes).toEqual([401, 401, 429, 429]); // safe: lock-out, never a bypass
+    } finally {
+      await t2.close();
+    }
+  });
+
+  it('records the exact library versions this lifecycle proof was made against', async () => {
+    const { createRequire } = await import('node:module');
+    const req = createRequire(import.meta.url);
+    expect(req('fastify/package.json').version).toMatch(/^5\./);
+    expect(req('@fastify/rate-limit/package.json').version).toMatch(/^11\./);
+  });
+});
+
 describe('honest email capability (zero-cost staging has no mail provider)', () => {
   it('a deployed console mailer is not a delivery channel; local/test console delivery remains', () => {
     const log = { error: () => undefined, info: () => undefined } as never;
@@ -457,5 +523,42 @@ describe('password hashing is bounded for small instances', () => {
     expect(await verifyPassword(hashes[0]!, 'wrong')).toBe(false);
     expect(argon2Limiter.stats().peak).toBeLessThanOrEqual(ARGON2_MAX_CONCURRENT);
     expect(argon2Limiter.stats()).toMatchObject({ active: 0, waiting: 0 });
+  });
+});
+
+describe('operator-assisted recovery (no email provider)', () => {
+  it('issues a single-use, expiring, audited link that works once and invalidates earlier links', async () => {
+    const { email, userId } = await registeredClient(t.app);
+    const { IdentityService } = await import('../src/auth/service');
+    const { testConfig } = await import('./env');
+    const identity = new IdentityService(t.db, testConfig(), new MemoryMailer(false));
+    const first = await identity.issueOperatorResetLink(email);
+    const second = await identity.issueOperatorResetLink(email.toUpperCase());
+    const tokenOf = (link: string) => /#token=([A-Za-z0-9_-]+)$/.exec(link)![1]!;
+    expect(second.link).toMatch(/\/reset-password#token=/);
+    expect(second.expiresInMinutes).toBe(30);
+    const confirm = (token: string) =>
+      new Client(t.app).post('/auth/password-reset/confirm', {
+        token,
+        newPassword: 'operator reset passphrase 7',
+      });
+    expect((await confirm(tokenOf(first.link))).statusCode).toBe(400); // superseded
+    expect((await confirm(tokenOf(second.link))).statusCode).toBe(204);
+    expect((await confirm(tokenOf(second.link))).statusCode).toBe(400); // single use
+    expect(
+      await count(
+        t.db,
+        `SELECT count(*) AS n FROM audit_events WHERE subject_user_id = $1 AND action = 'auth.password_reset_issued_by_operator'`,
+        [userId],
+      ),
+    ).toBe(2);
+    expect(
+      await count(t.db, `SELECT count(*) AS n FROM audit_events WHERE metadata::text LIKE $1`, [
+        `%${tokenOf(second.link)}%`,
+      ]),
+    ).toBe(0); // the token never enters audit data
+    await expect(identity.issueOperatorResetLink('nobody-here@example.com')).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 });

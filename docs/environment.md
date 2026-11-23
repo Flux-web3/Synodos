@@ -2,17 +2,19 @@
 
 All variables are validated at startup (`apps/api/src/config.ts`); invalid configuration aborts the process
 and reports variable **names** only, never values. `.env.example` contains local placeholders only. Deployed
-values belong in the platform secret manager (the Render service's environment settings) and must never be committed.
+values belong in the platform's environment settings (the Vercel project) and must never be committed.
 
-**Zero-cost internal staging** runs both apps in one Render Free service via
-`scripts/staging/start-single-service.mjs` ([ADR-014](adr/014-zero-cost-staging-topology.md)). The launcher:
+**Staging target** ([ADR-014](adr/014-zero-cost-staging-topology.md)): one Vercel project. The API runs
+in-process in the web function (`API_EMBEDDED_MODULE`), so that project's server-side environment holds the
+variables of both tables below. Per-environment values:
+[ops/staging-environment-matrix.md](ops/staging-environment-matrix.md).
 
-- sets the API's `HOST`/`PORT` (loopback, `API_INTERNAL_PORT`, default `4000`);
-- forces the web's `API_ORIGIN`;
-- passes the web process an allowlisted environment;
-- refuses to start if `DATABASE_MIGRATION_URL` is present on the host.
+The single-host launcher (`scripts/staging/start-single-service.mjs`) is used for local-only staging. It:
 
-Per-environment values: [ops/staging-environment-matrix.md](ops/staging-environment-matrix.md).
+- runs a loopback API;
+- forces `API_ORIGIN`;
+- passes the web process an allowlist of variables;
+- refuses to start with `DATABASE_MIGRATION_URL` present.
 
 ## API (`apps/api`)
 
@@ -33,7 +35,7 @@ Per-environment values: [ops/staging-environment-matrix.md](ops/staging-environm
 | `SESSION_ABSOLUTE_DAYS` | no | `7` | Absolute expiry |
 | `COOKIE_SECURE` | no | true when deployed | Cannot be false in staging/production |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Per IP, per auth route; in-memory (single instance) |
-| `TRUST_PROXY_HOPS` | no | `0` | Keep `0` on Render (WP3). Hop counting through Render's Cloudflare + load-balancer edge is undocumented. The end-user IP comes from `x-synodos-client-ip`, which is trusted only on proxy-authenticated requests and keys the auth rate limit |
+| `TRUST_PROXY_HOPS` | no | `0` | Keep `0`. Hop counting is never used; The end-user IP comes from `x-synodos-client-ip`, which is trusted only on proxy-authenticated requests and keys the auth rate limit |
 | `PASSWORD_RESET_TTL_MINUTES` | no | `30` | |
 | `PAPER_STARTING_CASH` | no | `10000` | Simulated capital for new portfolios |
 | `PROVIDER_TIMEOUT_MS` | no | `3000` | Market-data provider call timeout |
@@ -43,6 +45,9 @@ Per-environment values: [ops/staging-environment-matrix.md](ops/staging-environm
 | `RECONCILE_INTERVAL_MS` | no | `30000` | Stale-order reconciler period; `0` disables the periodic run (startup run still happens) |
 | `ORDER_AUTHORIZED_TTL_MS` | no | `60000` | AUTHORIZED orders older than this are expired (never submitted) and their reservation released |
 | `ORDER_UNKNOWN_TTL_MS` | no | `60000` | UNKNOWN orders older than this without fills become FAILED; with fills they are left for manual review |
+| `CRON_SECRET` | serverless | — | **Secret** (≥ 32). Bearer for `GET/POST /internal/reconcile` (Vercel Cron). Unset → the route does not exist. Required for serverless |
+| `RATE_LIMIT_STORE` | serverless | `memory` | `postgres` shares counters across instances (migration 0011); **required for serverless**. `memory` is per process |
+| `DATABASE_POOL_MODE` | no | `session` | `transaction` for a transaction-mode pooler (Supabase Supavisor :6543): no startup parameters, so the role must carry `statement_timeout` (startup refuses otherwise). Migrations always use session mode |
 
 Test-only: `TEST_DATABASE_URL` / `E2E_DATABASE_URL` (runtime role `synodos_app`) and `TEST_ADMIN_DATABASE_URL` /
 `E2E_ADMIN_DATABASE_URL` (owner, used only to reset and migrate). Database names must end in `_test` / `_e2e`;
@@ -55,6 +60,10 @@ the reset scripts refuse any other name.
 | `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Platform header holding the end-user IP, set **only** where the platform overwrites it at its edge. On Render it is **unset** until the forgery test in the staging runbook §5 passes. The proxy then sends `x-synodos-client-ip`. Unset means no assertion (safe default) |
 | `INTERNAL_PROXY_SECRET` | staging/production | **Secret.** Same value as the API's; added server-side by the `/api/*` proxy and the session check |
 | `API_ORIGIN` | yes (production); forced by the staging launcher | Server-side only. Read **at runtime** by the `/api/*` route handler and the session check, so one build can be promoted across environments. Defaults to `http://127.0.0.1:4000` only in `next dev` |
+| `API_EMBEDDED_MODULE` | embedded mode | Path to `apps/api/dist/serverless.js`: the API is dispatched in-process (`src/lib/apiTransport.ts`) instead of over HTTP; `API_ORIGIN` unused |
+| `APP_ENV` | staging | `staging` turns on the **staging access gate** (`src/lib/stagingGate.ts`) in front of every page and `/api/*` route |
+| `STAGING_ACCESS_SECRET` | staging | **Secret** (≥ 43 base64/hex chars, ≥ 10 distinct, ≠ proxy secret). The gate fails closed (503) if missing or weak |
+| `WEB_ORIGIN` | staging | Exact public origin; the access form's same-origin check |
 
 No secret is ever exposed to the browser: there are no `NEXT_PUBLIC_*` variables.
 

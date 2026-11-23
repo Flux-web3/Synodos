@@ -1,5 +1,30 @@
 # WP3 — Zero-cost staging preparation (consolidated report)
 
+> **Reassessment, 23 Nov 2026 (later): Vercel + Supabase + GitHub.** The founder set the preferred stack to
+> Vercel + Supabase + GitHub. Render is not a dependency, and external testers are the goal. The Render
+> Free + Neon Free topology below is **superseded**.
+>
+> - **New target:** one Vercel project with the API in-process, plus Supabase and GitHub.
+>   - Implemented and locally tested on the reassessment branch.
+>   - Hosting is **blocked at $0** by Vercel Hobby's non-commercial terms and by the Supabase free-project
+>     slots, which are taken by FortaFlow.
+> - See [staging-architecture-decision.md](staging-architecture-decision.md) and
+>   [ADR-014](../adr/014-zero-cost-staging-topology.md).
+> - **PR #2 engineering kept and reused:**
+>   - 0009/0010 and the lockdown scripts;
+>   - owner/runtime separation;
+>   - the proxy secret;
+>   - the argon2 bound, now with a corrected handoff;
+>   - reset fail-closed;
+>   - readiness;
+>   - encrypted backups, now fail-closed on restore;
+>   - CI checks;
+>   - the procedural release control.
+> - The Render Blueprint draft was removed. The launcher now serves local-only staging. The Neon emulation
+>   became `provider-emulation-test.sh` (Supabase + Neon).
+>
+> The remainder of this document records the WP3 work as performed.
+
 **Dates:** 22 Nov 2026 (preparation) and 23 Nov 2026 (**zero-cost correction**)
 **Branch:** `ccr-96db0a47-351uhr` on top of merged `main` (`e61fe8b`). It reaches `main` through a new,
 separate WP3 pull request.
@@ -18,11 +43,10 @@ card was added.
 | Document | Purpose |
 | --- | --- |
 | [staging-architecture-decision.md](staging-architecture-decision.md) | $0 options compared (five), decision rules, evidence, terms, staging vs production |
-| [../adr/014-zero-cost-staging-topology.md](../adr/014-zero-cost-staging-topology.md) | Engineering decision: one Render Free service (web + loopback API) + Neon Free |
+| [../adr/014-zero-cost-staging-topology.md](../adr/014-zero-cost-staging-topology.md) | Engineering decision (revised): one Vercel project with in-process API + Supabase |
 | [staging-cost-model.md](staging-cost-model.md) | $0 bill of materials, free-allowance budget, card policy, features sacrificed |
 | [staging-environment-matrix.md](staging-environment-matrix.md) | Every variable × environment for the single-service topology |
 | [staging-operations-runbook.md](staging-operations-runbook.md) | Free monitoring, setup, encrypted backup/restore, release procedure, smoke test, incidents |
-| [render.staging.draft.yaml](render.staging.draft.yaml) | Free-plan Blueprint draft (one service, no database, no pre-deploy). **Not applied** |
 | [branch-protection.md](branch-protection.md) §5 | Procedural release control while protection is unavailable at $0 |
 | [supabase-security-verification.md](supabase-security-verification.md) | Kept. Applies only if Supabase Free replaces Neon |
 | [../staging-readiness.md](../staging-readiness.md), [../architecture-reconciliation.md](../architecture-reconciliation.md) | Reconciled |
@@ -39,7 +63,7 @@ card was added.
 | W6 | Invented decision IDs (DEC-018/019/020) | WP3 instruction | Withdrawn | — |
 | **Z1** | Static hosting (Cloudflare Pages) cannot run the app | `proxy.ts` nonce CSP, `(app)/layout.tsx` server session check, `api/[...path]/route.ts` runtime proxy. Workers Free: 10 ms CPU, 3 MB | Cloudflare rejected; no security control removed | — |
 | **Z2** | Render Free services **cannot receive private-network traffic**, so a separate free API would be public. 750 free hours cover one service | Render private-network docs | **Single-service launcher**: API on 127.0.0.1; owner credential refused on the host; allowlisted web env; crash propagation | 4 launcher unit tests + staging-mode drill |
-| **Z3** | **Neon's owner is not a superuser.** CI's owner is, which could hide superuser-only steps. Role attributes (CREATEROLE) are not inherited through `neon_superuser` membership | Emulation first failed at `create-app-role.sql`, before it was corrected to Neon's real owner shape | `scripts/db/neon-emulation-test.sh` reproduces the Neon role shape; **new CI step** | Migrations ×2, lockdown PASS, 15/15, integration 97/97 |
+| **Z3** | **Neon's owner is not a superuser.** CI's owner is, which could hide superuser-only steps. Role attributes (CREATEROLE) are not inherited through `neon_superuser` membership | Emulation first failed at `create-app-role.sql`, before it was corrected to Neon's real owner shape | `scripts/db/provider-emulation-test.sh` (then `neon-emulation-test.sh`) reproduces the Neon role shape; **new CI step** | Migrations ×2, lockdown PASS, 15/15, integration 97/97 |
 | **Z4** | A runtime role created in the Neon console (member of `neon_superuser`) can read and write everything | Emulation step 5 | Documented: create the role **with SQL**. Existing checks already reject it | Lockdown FAILs R4–R6; startup check reports 4 problems |
 | **Z5** | The UI and API implied email works where it cannot: deployed reset returned 202 "a reset link has been sent" with no transport | `ConsoleMailer` logs "not sent" when deployed | `Mailer.deliverable`; `GET /auth/capabilities`; reset fails closed with **503 `EMAIL_DELIVERY_UNAVAILABLE`** before any lookup or token; forgot-password UI shows an honest notice and fails closed if capabilities can't be fetched | 3 API tests (mutation-checked) + 1 E2E |
 | **Z6** | Concurrent argon2id hashes (19 MiB each) were unbounded. 8 concurrent logins took the API to 169 MB on a 512 MB instance shared with Next.js | Memory measurement in the drill | At most **2** concurrent argon2id operations per process (queue) | Test (mutation-checked). 20-login burst: API peak 127 MB |

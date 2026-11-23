@@ -12,4 +12,4 @@ Numbering follows the ADR list in Notion doc 03 ("ADRs required"); ADR-011+ are 
 | [010](010-live-trading-gate.md) | Live trading is structurally absent | Proposed |
 | [012](012-identity-and-sessions.md) | Identity and session management | Proposed (depends on DEC-011) |
 | [013](013-trade-decision-report-persistence.md) | Trade Decision Report persistence and immutability | Proposed |
-| [014](014-zero-cost-staging-topology.md) | Zero-cost internal staging topology (one Render Free service + Neon Free) | Proposed (input to DEC-011) |
+| [014](014-zero-cost-staging-topology.md) | Staging topology: one Vercel project (web + in-process API) + Supabase + GitHub | Proposed; hosting blocked at $0 (input to DEC-011) |

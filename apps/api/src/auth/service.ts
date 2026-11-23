@@ -246,28 +246,12 @@ export class IdentityService {
     );
     const user = rows[0];
     if (!user) return;
-    const token = newToken();
-    await withTransaction(this.db, async (tx) => {
-      // Only the newest token is valid.
-      await tx.query(
-        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-        [user.id],
-      );
-      await tx.query(
-        'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
-        [
-          user.id,
-          tokenHash(token),
-          new Date(Date.now() + this.config.PASSWORD_RESET_TTL_MINUTES * 60_000),
-        ],
-      );
-      await audit(tx, {
-        actorType: 'USER',
-        actorId: null,
-        subjectUserId: user.id,
-        action: 'auth.password_reset_requested',
-      });
-    });
+    const token = await this.createResetToken(
+      user.id,
+      'USER',
+      null,
+      'auth.password_reset_requested',
+    );
     // Token travels in the URL fragment: browsers do not send fragments to servers or in Referer headers.
     await this.mailer.send({
       to: user.email,
@@ -275,6 +259,61 @@ export class IdentityService {
       subject: 'Reset your SYNODOS password',
       text: `Use this link within ${this.config.PASSWORD_RESET_TTL_MINUTES} minutes to reset your password:\n${this.config.PUBLIC_WEB_URL}/reset-password#token=${token}\n\nIf you did not request this, ignore this email.`,
     });
+  }
+
+  /** Single-use reset token for `userId` (only the newest is valid), stored hashed, audited. */
+  private async createResetToken(
+    userId: string,
+    actorType: 'USER' | 'SYSTEM',
+    actorId: string | null,
+    action: string,
+  ): Promise<string> {
+    const token = newToken();
+    await withTransaction(this.db, async (tx) => {
+      // Only the newest token is valid.
+      await tx.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [userId],
+      );
+      await tx.query(
+        'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
+        [
+          userId,
+          tokenHash(token),
+          new Date(Date.now() + this.config.PASSWORD_RESET_TTL_MINUTES * 60_000),
+        ],
+      );
+      await audit(tx, { actorType, actorId, subjectUserId: userId, action });
+    });
+    return token;
+  }
+
+  /**
+   * Operator-assisted recovery for staging without an email provider (scripts: admin:reset-link). The
+   * operator verifies the tester's identity out of band, then delivers the link out of band. The token
+   * has the same single-use, expiring, hashed-at-rest properties as an emailed one; the action is audited
+   * and the token never enters logs or audit metadata.
+   */
+  async issueOperatorResetLink(
+    emailInput: string,
+  ): Promise<{ link: string; expiresInMinutes: number }> {
+    const parsed = Email.safeParse(emailInput);
+    if (!parsed.success) throw new AppError('VALIDATION_FAILED', 400, 'Invalid email address');
+    const { rows } = await this.db.query<{ id: string }>(
+      `SELECT id FROM users WHERE email_normalized = $1 AND status = 'ACTIVE'`,
+      [normalize(parsed.data)],
+    );
+    if (!rows[0]) throw new AppError('NOT_FOUND', 404, 'No active account for that address');
+    const token = await this.createResetToken(
+      rows[0].id,
+      'SYSTEM',
+      null,
+      'auth.password_reset_issued_by_operator',
+    );
+    return {
+      link: `${this.config.PUBLIC_WEB_URL}/reset-password#token=${token}`,
+      expiresInMinutes: this.config.PASSWORD_RESET_TTL_MINUTES,
+    };
   }
 
   async confirmPasswordReset(token: string, newPassword: string): Promise<void> {

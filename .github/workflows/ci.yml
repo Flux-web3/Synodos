@@ -31,15 +31,25 @@ jobs:
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U synodos" --health-interval 5s --health-timeout 5s --health-retries 10
-      # Empty throwaway cluster for the Neon-compatible privilege emulation (non-superuser owner).
+      # Empty throwaway clusters for the managed-provider privilege emulations (non-superuser owners).
       neonemu:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: neon_emu_superuser_local
+          POSTGRES_PASSWORD: emu_superuser_local
         ports: ['5433:5432']
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      # Supabase shape: the cluster superuser is supabase_admin, so `postgres` can be a non-superuser owner.
+      sbemu:
+        image: postgres:16
+        env:
+          POSTGRES_USER: supabase_admin
+          POSTGRES_PASSWORD: emu_superuser_local
+          POSTGRES_DB: postgres
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U supabase_admin -d postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TEST_DATABASE_URL: postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
       TEST_ADMIN_DATABASE_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
@@ -78,10 +88,22 @@ jobs:
           grep -q 'OVERALL: PASS' negative.txt
       - name: Integration tests (API + PostgreSQL, runtime role = synodos_app)
         run: pnpm test:integration
-      - name: Neon-compatible emulation (non-superuser owner; migrations, lockdown, integration, console-role rejection)
+      - name: Supabase-shaped emulation (non-superuser owner, Data API roles + legacy default privileges)
         env:
-          NEON_EMU_SUPERUSER_URL: postgres://postgres:neon_emu_superuser_local@localhost:5433/postgres
-        run: scripts/db/neon-emulation-test.sh
+          PROVIDER: supabase
+          EMU_SUPERUSER_URL: postgres://supabase_admin:emu_superuser_local@localhost:5434/postgres
+        run: scripts/db/provider-emulation-test.sh
+      - name: Neon-shaped emulation (non-superuser owner; console-role rejection)
+        env:
+          PROVIDER: neon
+          EMU_SUPERUSER_URL: postgres://postgres:emu_superuser_local@localhost:5433/postgres
+        run: scripts/db/provider-emulation-test.sh
+      - name: Integration suite through a transaction-mode pooler (PgBouncer; Supavisor :6543 stand-in)
+        env:
+          POOLER_ADMIN_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
+        run: |
+          sudo apt-get install -y -q pgbouncer >/dev/null
+          scripts/db/pooler-transaction-test.sh
       - name: Build
         run: pnpm build
       - name: Dependency audit (all dependencies, high+)
@@ -126,7 +148,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @synodos/web exec playwright install --with-deps chromium
       - run: pnpm build
-      - name: Playwright
+      - name: Playwright (HTTP mode, incl. the staging access gate)
+        run: pnpm test:e2e
+      - name: Playwright (embedded mode — API in-process, as a single Vercel project)
+        env:
+          E2E_API_MODE: embedded
         run: pnpm test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4

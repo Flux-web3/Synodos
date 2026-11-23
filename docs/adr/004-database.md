@@ -38,7 +38,7 @@ Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=v
 ## Amendment — 23 Nov 2026 (zero-cost staging, ADR-014)
 * Internal staging targets **Neon Free** (PostgreSQL 16). Its owner is not a superuser: it is a member of
   `neon_superuser` and holds CREATEROLE/CREATEDB directly. Verified in emulation by
-  `scripts/db/neon-emulation-test.sh`, which runs in CI: migrations, lockdown and the full integration
+  `scripts/db/neon-emulation-test.sh` (now `provider-emulation-test.sh PROVIDER=neon`), which runs in CI: migrations, lockdown and the full integration
   suite.
 * The runtime role **must be created with SQL**. Roles created in the Neon console join `neon_superuser`,
   which can read and write every table. Such a role is refused by the startup check and by
@@ -47,6 +47,16 @@ Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=v
   the encrypted backup/restore drill. Lockdown check R7 covers it.
 * Backups for staging are logical and encrypted (`scripts/db/backup-encrypted.sh`). No managed backup or
   PITR is claimed.
+
+## Amendment — 23 Nov 2026 (Vercel + Supabase reassessment, ADR-014 revised)
+* Staging targets **Supabase PostgreSQL**. The runtime connects through **Supavisor transaction mode (:6543)**
+  with `DATABASE_POOL_MODE=transaction`: no startup parameters, and the role carries `statement_timeout`
+  (startup refuses otherwise). Migrations, verification and backups use a session connection.
+* Supabase-shaped emulation (non-superuser `postgres`, Data API roles, legacy default privileges) runs in
+  CI (`scripts/db/provider-emulation-test.sh`). The integration suite also runs through PgBouncer in
+  transaction mode as a Supavisor stand-in. **Neither is a real-project verification.**
+* Migration 0011: shared rate-limit slots (serverless) and an index for the reconciler's candidate query.
+* The Data API is disabled in the Supabase dashboard; 0007–0011 lock it out independently.
 
 ## Consequences
 Switching between Neon, Supabase and a paid PostgreSQL is a connection-string change plus RLS work. Supabase Storage/backups policy is out of scope until provisioning.

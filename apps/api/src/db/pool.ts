@@ -28,16 +28,37 @@ export function sslOptions(
     : { rejectUnauthorized: true };
 }
 
-export function createPool(config: AppConfig): Db {
+export function createPool(
+  config: Pick<
+    AppConfig,
+    | 'DATABASE_URL'
+    | 'DATABASE_POOL_MAX'
+    | 'DATABASE_SSL'
+    | 'DATABASE_SSL_CA_FILE'
+    | 'DATABASE_STATEMENT_TIMEOUT_MS'
+    | 'DATABASE_POOL_MODE'
+    | 'APP_ENV'
+  >,
+): Db {
   const ssl = sslOptions(config);
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
     max: config.DATABASE_POOL_MAX,
     ssl,
-    statement_timeout: config.DATABASE_STATEMENT_TIMEOUT_MS,
+    // Transaction-mode poolers reject startup parameters; there the role-level setting applies.
+    ...(config.DATABASE_POOL_MODE === 'session'
+      ? { statement_timeout: config.DATABASE_STATEMENT_TIMEOUT_MS }
+      : {}),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     application_name: `synodos-api-${config.APP_ENV}`,
+  });
+  // An idle client can be closed by the server, a pooler (Supavisor closes idle client connections) or a
+  // suspended serverless instance. pg reports that as an 'error' event on the POOL; without a listener
+  // Node treats it as unhandled and the process crashes. The broken client is already discarded by pg;
+  // the next query opens a fresh connection. Only the message is logged (never connection details).
+  pool.on('error', (err) => {
+    console.error(`[db] idle client error (connection discarded): ${err.message}`);
   });
   return pool;
 }

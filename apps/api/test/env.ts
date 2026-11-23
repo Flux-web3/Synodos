@@ -21,6 +21,10 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     MAIL_TRANSPORT: 'memory',
     AUTH_RATE_LIMIT_PER_MINUTE: '1000',
     PROVIDER_TIMEOUT_MS: '500',
+    // Lets the whole suite run through a transaction-mode pooler (CI: PgBouncer, see ci.yml).
+    ...(process.env.DATABASE_POOL_MODE
+      ? { DATABASE_POOL_MODE: process.env.DATABASE_POOL_MODE }
+      : {}),
     ...overrides,
   });
 }

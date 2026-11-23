@@ -7,6 +7,7 @@ import { MockMarketDataProvider, type MarketDataProvider } from '@synodos/venues
 import type { AppConfig } from './config';
 import type { Db } from './db/pool';
 import { migrationStatus } from './db/migrate';
+import { createPgRateLimitStore } from './db/rateLimitStore';
 import { registerErrorHandler } from './errors';
 import { loggerOptions } from './logger';
 import { ConsoleMailer, type Mailer } from './mail/mailer';
@@ -27,6 +28,8 @@ import {
 import { PaperTradingService } from './trading/paperService';
 import { TradeReportRepository } from './trading/repository';
 import { registerTradingRoutes } from './trading/routes';
+import { registerInternalRoutes } from './http/internalRoutes';
+import { createReconcileTrigger, type ReconcileTrigger } from './runtime';
 
 export interface AppDeps {
   config: AppConfig;
@@ -38,6 +41,15 @@ export interface AppDeps {
   reports?: TradeReportRepository;
   /** When set, readiness also requires the database migrations to match this build. */
   migrationsDir?: string;
+  /** Clock for reconciliation sweeps (tests). */
+  reconcileClock?: () => Date;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Stale-order reconciliation trigger shared by the timer (server), requests (serverless) and cron. */
+    reconcile: ReconcileTrigger;
+  }
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -69,7 +81,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   await app.register(cookie);
   // Keyed on the proxy-asserted client IP when trusted (see CLIENT_IP_HEADER), else req.ip.
-  await app.register(rateLimit, { global: false, keyGenerator: rateLimitKey });
+  // Ordering is guaranteed, not incidental: with global:false the limiter is a ROUTE-level onRequest hook,
+  // and Fastify runs instance-level hooks (registerSecurityHooks' proxy-secret check, which sets
+  // trustedClientIp) before route-level ones regardless of registration order. Proven by the
+  // "rate-limit lifecycle" tests in test/auth.test.ts (fastify 5, @fastify/rate-limit 11).
+  await app.register(rateLimit, {
+    global: false,
+    keyGenerator: rateLimitKey,
+    // Shared across instances when configured (required for serverless; see db/rateLimitStore.ts).
+    ...(config.RATE_LIMIT_STORE === 'postgres' ? { store: createPgRateLimitStore(db) } : {}),
+    skipOnError: false, // a failing store rejects the request; it never disables the limit
+  });
 
   const mailer = deps.mailer ?? new ConsoleMailer(app.log, config.APP_ENV);
   const identity = new IdentityService(db, config, mailer);
@@ -115,5 +137,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerTradingRoutes(app, trading);
   registerPortfolioRoutes(app, db, provider, config.PROVIDER_TIMEOUT_MS);
   registerReportRoutes(app, reportService);
+
+  const reconcile = createReconcileTrigger(db, config, app.log, deps.reconcileClock);
+  app.decorate('reconcile', reconcile);
+  registerInternalRoutes(app, config, reconcile);
   return app;
 }

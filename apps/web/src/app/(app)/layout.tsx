@@ -2,7 +2,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/AppShell';
-import { serverApiHeaders, serverApiOrigin } from '@/lib/serverEnv';
+import { apiFetch } from '@/lib/apiTransport';
+import { serverApiHeaders } from '@/lib/serverEnv';
 
 /**
  * Server-side session check for every protected page. The API remains the authority: it re-checks
@@ -18,7 +19,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (!cookieHeader) redirect('/login');
   let user: { email: string; displayName: string | null } | null = null;
   try {
-    const res = await fetch(`${serverApiOrigin()}/auth/session`, {
+    const res = await apiFetch('/auth/session', {
       headers: { cookie: cookieHeader, ...serverApiHeaders() },
       cache: 'no-store',
     });
@@ -30,7 +31,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   // The user's time-zone preference drives every displayed timestamp.
   let timeZone = 'UTC';
   try {
-    const res = await fetch(`${serverApiOrigin()}/settings`, {
+    const res = await apiFetch('/settings', {
       headers: { cookie: cookieHeader, ...serverApiHeaders() },
       cache: 'no-store',
     });

@@ -1,0 +1,149 @@
+import { createHash } from 'node:crypto';
+import type { FastifyRateLimitStore } from '@fastify/rate-limit';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPgRateLimitStore } from '../src/db/rateLimitStore';
+import { adminPool, count, makeApp, type TestContext } from './helpers';
+
+const login = (app: TestContext['app'], ip: string) =>
+  app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    payload: { email: 'nobody@example.com', password: 'whatever long pw' },
+    headers: {
+      'x-synodos-csrf': '1',
+      'x-synodos-proxy-auth': 'k'.repeat(40),
+      'x-synodos-client-ip': ip,
+    },
+  });
+const env = (store: 'memory' | 'postgres') => ({
+  AUTH_RATE_LIMIT_PER_MINUTE: '3',
+  INTERNAL_PROXY_SECRET: 'k'.repeat(40),
+  RATE_LIMIT_STORE: store,
+});
+
+function incr(store: FastifyRateLimitStore, key: string, windowMs: number) {
+  return new Promise<{ current: number; ttl: number }>((resolve, reject) =>
+    store.incr(key, (err, res) => (err ? reject(err) : resolve(res!)), windowMs, 0),
+  );
+}
+
+let t: TestContext;
+beforeAll(async () => {
+  t = await makeApp();
+});
+afterAll(() => t.close());
+
+/** A store bound to a unique route so tests never share buckets with each other or the app. */
+function store(name: string) {
+  const Store = createPgRateLimitStore(t.db);
+  return new Store({} as never).child({
+    routeInfo: { method: 'TEST', url: `/${name}-${Date.now()}-${Math.random()}` },
+  } as never);
+}
+
+describe('shared (PostgreSQL) rate-limit store', () => {
+  it('two API instances share one budget; the in-memory store does not (why serverless needs it)', async () => {
+    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
+    const [a, b] = [
+      await makeApp({ env: env('postgres') }),
+      await makeApp({ env: env('postgres') }),
+    ];
+    try {
+      const codes = [];
+      for (const app of [a, b, a, b, a]) codes.push((await login(app.app, ip)).statusCode);
+      expect(codes).toEqual([401, 401, 401, 429, 429]); // limit 3 across BOTH instances
+    } finally {
+      await a.close();
+      await b.close();
+    }
+    const [m1, m2] = [await makeApp({ env: env('memory') }), await makeApp({ env: env('memory') })];
+    try {
+      const codes = [];
+      for (const app of [m1, m2, m1, m2, m1, m2]) codes.push((await login(app.app, ip)).statusCode);
+      expect(codes).toEqual([401, 401, 401, 401, 401, 401]); // 6 attempts, no limit hit: per-instance counters
+    } finally {
+      await m1.close();
+      await m2.close();
+    }
+  });
+
+  it('increments are atomic under concurrency: N parallel hits yield exactly 1..N', async () => {
+    const s = store('atomic');
+    const results = await Promise.all(
+      Array.from({ length: 25 }, () => incr(s, '203.0.113.1', 60_000)),
+    );
+    expect(results.map((r) => r.current).sort((x, y) => x - y)).toEqual(
+      Array.from({ length: 25 }, (_, i) => i + 1),
+    );
+    expect(results.every((r) => r.ttl > 0 && r.ttl <= 60_000)).toBe(true);
+  });
+
+  it('a window expires on the database clock and restarts at 1', async () => {
+    const s = store('window');
+    expect((await incr(s, '203.0.113.2', 300)).current).toBe(1);
+    expect((await incr(s, '203.0.113.2', 300)).current).toBe(2);
+    await new Promise((r) => setTimeout(r, 400));
+    expect((await incr(s, '203.0.113.2', 300)).current).toBe(1);
+  });
+
+  it('stores only a bucket hash, never the raw client key', async () => {
+    const s = store('privacy');
+    await incr(s, '203.0.113.77', 60_000);
+    expect(
+      await count(
+        t.db,
+        `SELECT count(*) AS n FROM rate_limit_slots WHERE bucket_key LIKE '%203.0.113.77%'`,
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        t.db,
+        `SELECT count(*) AS n FROM rate_limit_slots WHERE bucket_key !~ '^[0-9a-f]{64}$'`,
+      ),
+    ).toBe(0);
+  });
+
+  it('a slot collision during a live window shares the counter (stricter, never weaker)', async () => {
+    const route = `TEST /collision-${Date.now()}`;
+    const slotOf = (key: string) =>
+      createHash('sha256').update(`${route}|${key}`).digest().readUInt16BE(0);
+    const first = 'collide-0';
+    let second = '';
+    for (let i = 1; !second; i += 1)
+      if (slotOf(`collide-${i}`) === slotOf(first)) second = `collide-${i}`;
+    const Store = createPgRateLimitStore(t.db);
+    const s = new Store({} as never).child({
+      routeInfo: { method: 'TEST', url: route.slice(5) },
+    } as never);
+    await incr(s, first, 60_000);
+    await incr(s, first, 60_000);
+    expect((await incr(s, second, 60_000)).current).toBe(3);
+  });
+
+  it('a database failure is reported as an error (the plugin rejects the request), never as "allowed"', async () => {
+    const { createPool } = await import('../src/db/pool');
+    const { testConfig } = await import('./env');
+    const dead = createPool(testConfig());
+    await dead.end();
+    const Store = createPgRateLimitStore(dead);
+    const s = new Store({} as never).child({
+      routeInfo: { method: 'TEST', url: '/dead' },
+    } as never);
+    await expect(incr(s, '203.0.113.3', 60_000)).rejects.toThrow();
+  });
+
+  it('the runtime role can count but cannot delete, truncate or re-key slots', async () => {
+    const denied = (sql: string) => expect(t.db.query(sql)).rejects.toThrow(/permission denied/);
+    await denied('DELETE FROM rate_limit_slots WHERE false');
+    await denied('TRUNCATE rate_limit_slots');
+    await denied('UPDATE rate_limit_slots SET slot = slot WHERE false');
+    const admin = adminPool();
+    try {
+      await expect(
+        admin.query(`INSERT INTO rate_limit_slots VALUES (65536, repeat('a', 64), 1, now())`),
+      ).rejects.toThrow(/check constraint/); // bounded slot range, enforced by the database
+    } finally {
+      await admin.end();
+    }
+  });
+});

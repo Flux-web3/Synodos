@@ -43,19 +43,22 @@ validated statement by statement against PostgreSQL 16.
 
 Prerequisites: B-1 and B-2 in [staging-readiness.md](staging-readiness.md) §7 are approved.
 
-**Zero-cost internal staging** (one Render Free service + Neon Free, [ADR-014](adr/014-zero-cost-staging-topology.md)):
-the exact procedure is [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2–§5. In short:
+**Staging target** (one Vercel project with an in-process API + Supabase, [ADR-014](adr/014-zero-cost-staging-topology.md)).
+**Hosted staging is blocked** (Vercel Hobby terms, Supabase free-project slots) until the founder decides.
+The exact procedure is [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2–§5. In
+short:
 
-1. Once, as the Neon owner, with SQL: `psql "$OWNER_URL" -v app_password="$SYNODOS_APP_DB_PASSWORD" -f scripts/db/create-app-role.sql`.
-2. Per release, from the owner's workstation (Render Free has no pre-deploy command):
+1. Once, as the Supabase owner `postgres`, with SQL, through the session pooler:
+   `psql "$OWNER_URL" -v app_password="$SYNODOS_APP_DB_PASSWORD" -f scripts/db/create-app-role.sql`.
+2. Per release, from the owner's workstation (never from Vercel or GitHub):
    1. encrypted backup;
    2. `pnpm --filter @synodos/api db:migrate:deploy` with the owner URL;
    3. both verification scripts.
-3. Render service settings:
-   - build `pnpm install --frozen-lockfile && pnpm build`;
-   - start `node scripts/staging/start-single-service.mjs`;
-   - health check `/api/health/ready`;
+3. Vercel project:
+   - root `apps/web` (`vercel.json`: install, build, daily cron);
+   - variables per the matrix;
    - **no** `DATABASE_MIGRATION_URL`.
+4. Local-only staging (the working mode): runbook §8.
 
 Rehearsal of the fail-loud behaviour against the built artifact **[verified]**:
 
@@ -85,7 +88,7 @@ Then, in the browser: create/register and sign in to a **SYNODOS application acc
 
 ## 5. Rollback
 
-- **Application:** redeploy the previous recorded SHA (Render manual deploy) **[provider]**.
+- **Application:** re-promote the previous Vercel deployment **[provider]**.
   A build is only valid against the migrations it ships. If a rollback target lacks a migration that the
   database already has, startup reports `unknown=<name>` and refuses to start. That is intended.
 - **Schema:** migrations are forward-only. Roll back by shipping a new corrective migration, never by
@@ -96,8 +99,10 @@ Then, in the browser: create/register and sign in to a **SYNODOS application acc
 
 ## 6. Backup and restore
 
-Provider PITR (Supabase/Render) is the primary backup **[provider]; not verified**. Logical backup and
-restore drill **[verified]**, with row counts and trigger counts identical after restore:
+On the $0 plans there is **no** provider backup or PITR (Supabase Free). Use the encrypted scripts
+(`scripts/db/backup-encrypted.sh`, `restore-encrypted.sh`; [ops runbook](ops/staging-operations-runbook.md)
+§3). The manual steps below show what they automate. Logical backup and restore drill **[verified]**, with
+row counts and trigger counts identical after restore:
 
 ```bash
 pg_dump "$OWNER_URL" -Fc --no-owner --no-privileges -f synodos-$(date +%F).dump
@@ -116,7 +121,7 @@ Structured JSON logs (pino) carry request ids and redact secrets. Wire these ale
 
 | Signal | Source | Action |
 | --- | --- | --- |
-| `/health/ready` ≠ 200 | Render health check | See §10. A deploy with failed migrations never becomes healthy |
+| `/health/ready` ≠ 200 | platform health / daily check | See §10. A deploy with failed migrations never becomes healthy |
 | `[startup] FATAL` | logs | Configuration, migration or privilege problem; see §10 |
 | `reconciled stale orders` (warn) with `leftForManualReview` | logs | §9 |
 | `stale-order reconciliation failed` (error) | logs | Database connectivity; check pool and statement timeout |

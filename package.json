@@ -18,7 +18,7 @@
     "db:migrate": "pnpm --filter @synodos/api db:migrate",
     "dev:api": "pnpm --filter @synodos/api dev",
     "dev:web": "pnpm --filter @synodos/web dev",
-    "test:scripts": "node --test scripts/staging/start-single-service.test.mjs",
+    "test:scripts": "node --test scripts/staging/start-single-service.test.mjs apps/web/test/stagingGate.test.mjs apps/web/test/vercelConfig.test.mjs",
     "start:single-service": "node scripts/staging/start-single-service.mjs"
   },
   "devDependencies": {

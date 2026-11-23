@@ -1,135 +1,78 @@
-# Staging readiness — updated 23 November 2026 (WP3 zero-cost correction)
+# Staging readiness — updated 23 November 2026 (Vercel + Supabase reassessment)
 
-> **Binding constraint (founder, 23 Nov 2026):** the initial staging environment costs **exactly $0**.
+> **Founder direction:** Vercel + Supabase + GitHub (the FortaFlow pattern), exactly **$0**, external
+> testers, Render not required.
 >
-> - Every earlier paid estimate is withdrawn; **none is required**.
-> - Selected design (input to DEC-011):
->   - [ADR-014](adr/014-zero-cost-staging-topology.md) and [ops/staging-architecture-decision.md](ops/staging-architecture-decision.md);
->   - cost [ops/staging-cost-model.md](ops/staging-cost-model.md);
->   - operations [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md);
->   - consolidated report [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
+> **Decision record:** [ops/staging-architecture-decision.md](ops/staging-architecture-decision.md) ·
+> [ADR-014](adr/014-zero-cost-staging-topology.md) · cost [ops/staging-cost-model.md](ops/staging-cost-model.md) ·
+> operations [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) · variables
+> [ops/staging-environment-matrix.md](ops/staging-environment-matrix.md)
 
-**Status: staging is NOT provisioned.** No account or project was created, nothing was deployed, no card
-was added and no cost was incurred.
+**Status: hosted staging is NOT provisioned and is BLOCKED at $0.**
 
-## 1. Target architecture (zero-cost; pending the founder's DEC-011 decision)
+- **B1:** Vercel Hobby is limited to non-commercial personal use.
+- **B2:** both Supabase free-project slots are used by FortaFlow Org.
+- **B3:** there is no free hosted email.
+
+The target architecture is **implemented and locally tested**. The working environment is local-only
+staging. No account or project was created, nothing was deployed, and no card was added.
+
+## 1. Target architecture
 
 ```
-Browser ──HTTPS──▶ Render FREE web service "synodos-staging"   (one container, 512 MB, sleeps when idle)
-                   scripts/staging/start-single-service.mjs
-                     ├─ Next.js  (public $PORT)   nonce CSP; server session checks; no secrets in client code
-                     │    /api/* proxy adds x-synodos-proxy-auth: <INTERNAL_PROXY_SECRET>
-                     │    env allowlist: no DATABASE_* in this process
-                     ▼
-                     └─ API (Fastify) on 127.0.0.1:4000 ONLY — not reachable from the internet
-                          proxy secret still required (defence in depth); in-process reconciler
-                          ▼ TLS verify-full, role synodos_app (least privilege, created with SQL)
-                   Neon FREE PostgreSQL 16 (scale-to-zero; suspends at quota, never bills)
-                     ▲ owner credential (neondb_owner) used ONLY from the owner's workstation
-                       for migrations and encrypted backups. It is never stored on Render
+Browser ──HTTPS──▶ Vercel project (root apps/web, one function per route; Fluid compute)
+                     ├─ proxy.ts: staging access gate (APP_ENV=staging) → nonce CSP → login redirect
+                     └─ /api/[...path] route + (app) layout ──apiFetch()──▶ Fastify API IN-PROCESS
+                          (apps/api/dist/serverless.js: no listen(), memoised init, verify-only startup,
+                           proxy secret + CSRF + sessions + shared rate limits, request-triggered reconcile)
+                          ▼ TLS verify-full, role synodos_app, DATABASE_POOL_MODE=transaction
+                   Supabase PostgreSQL via Supavisor transaction pooler (:6543); Data API DISABLED
+                     ▲ owner `postgres` used ONLY from the owner's workstation (session pooler :5432)
+                       for migrations, verification and encrypted backups. Never stored on Vercel/GitHub
+Vercel Cron (daily) ──Bearer CRON_SECRET──▶ /api/internal/reconcile (idle-period backstop)
 ```
 
-Paper only, synthetic data only. The deterministic mock provider is used; no venue or crypto data source
-is connected (DEC-015, DEC-017; SYN-87/88 Blocked).
+Paper only and synthetic data only. No venue connection, credential or live path exists.
 
 ## 2. Environment separation
 
-| | local | test / CI | internal staging ($0) | production (future, separate decision) |
+| | local | test / CI | hosted staging (blocked) | production (future decision) |
 | --- | --- | --- | --- | --- |
-| `APP_ENV` | `local` | `test` | `staging` | `production` |
-| Migrations | auto at startup (owner URL) | auto / global setup | **owner step from a workstation**; the server only verifies | release step |
-| DB TLS | `disable` allowed | `disable` allowed | `verify-full` | **`verify-full` only** |
-| Runtime role | `synodos_app` (warning if over-privileged) | `synodos_app` | `synodos_app` (**fatal** if over-privileged) | same |
-| Proxy secret | optional | E2E test value | **required** (≥ 32 chars) | required |
-| Cookies | not Secure | not Secure | Secure `__Host-` | Secure `__Host-` |
-| Mail | console (stdout) | memory | **none: hosted email disabled.** The API reports `passwordResetEmail:false`; reset returns 503 | provider + DPA (future) |
-| Backups | — | — | manual encrypted `pg_dump` (`age`) | managed + PITR (future) |
+| `APP_ENV` | `local` | `test` | `staging` (access gate on) | `production` |
+| API runtime | long-running process (`server.ts`) | process, **and** embedded (E2E second pass) | embedded serverless (`serverless.ts`) | decided later |
+| Migrations | auto at startup | global setup | **owner step from a workstation** (session pooler) | release step |
+| DB connection | direct | direct; transaction pooler in a CI step | Supavisor transaction mode | — |
+| Rate-limit store | memory | memory; postgres in tests | **postgres (required)** | postgres |
+| Reconciliation | 30 s timer | timer / tests | request-triggered (30 s) + daily cron | — |
+| Mail | console | memory | none: reset 503, operator links | provider + DPA |
+| Backups | — | drills | manual encrypted `pg_dump` | managed + PITR |
 | Data | synthetic | synthetic | synthetic, labelled | not approved |
-| Databases | `synodos_dev` | `synodos_test`, `synodos_e2e`, `neondb_test` (emulation) | dedicated Neon project | dedicated project |
 
-Staging and production must never share a database, credentials or proxy secret.
-
-## 3. Secrets and configuration inventory
-
-Full reference: [ops/staging-environment-matrix.md](ops/staging-environment-matrix.md) and [environment.md](environment.md).
-
-| Variable | Secret? | Consumer | Staging source |
-| --- | --- | --- | --- |
-| `DATABASE_URL` (role `synodos_app`) | **Yes** | API process | Render env (secret) |
-| `DATABASE_MIGRATION_URL` (owner) | **Yes** | owner workstation only | **Never on Render.** The launcher refuses to start if it is present |
-| `INTERNAL_PROXY_SECRET` | **Yes** | both processes of the one service | Render env (secret); `openssl rand -hex 32` |
-| `synodos_app` password | **Yes** | used once by `create-app-role.sql` | owner password manager |
-| Backup private key (`age`) | **Yes** | restore only | offline, with the owner |
-| `WEB_ORIGIN`, `PUBLIC_WEB_URL` | No | API | `https://<service>.onrender.com` |
-| `API_ORIGIN` | No | web | **set by the launcher** (`http://127.0.0.1:4000`); an override is refused |
-| `TRUST_PROXY_HOPS` | No | API | `0` |
-| `TRUSTED_CLIENT_IP_HEADER` | No | web | **unset** until verified on Render (runbook §5 step 4) |
-| `STAGING_BASE_URL` | No | GitHub Actions variable | enables the daily health check |
-
-No `NEXT_PUBLIC_*` variables exist. Startup errors name variables, never values (tested).
-
-## 4. Deployment sequence (staging)
-
-Exact commands: [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2 and §4.
-
-1. **Once:** create the runtime role with SQL as the Neon owner, using `scripts/db/create-app-role.sql`.
-   Never use the Neon console for it: console roles join `neon_superuser` and are refused (tested).
-2. **Per release:**
-   1. the change is merged with three green checks;
-   2. record the SHA;
-   3. take an encrypted backup;
-   4. `db:migrate:deploy` from the workstation using the owner URL;
-   5. `verify-lockdown.sql` and `verify-runtime-negative.sql`.
-3. **Deploy:** a Render manual deploy of the recorded SHA (`autoDeploy` off). The build is
-   `pnpm install --frozen-lockfile && pnpm build`; the start command is
-   `node scripts/staging/start-single-service.mjs`.
-4. **The server refuses to start** (exit 1) if any of these holds:
-   - migrations are pending, modified or unknown;
-   - the runtime role is over-privileged;
-   - the configuration is invalid;
-   - `DATABASE_MIGRATION_URL` is present on the host.
-5. **Health check:** `/api/health/ready` (proxied). It covers the web tier, the API, Neon and migration
-   sync.
-6. **Smoke test:** runbook §5.
-
-## 5. Staging safety controls (enforced in code or by the database)
-
-- Paper only: `CHECK (mode = 'PAPER')`, no live adapter, venues not execution-eligible (ADR-010).
-- Synthetic data only: the mock provider labels every market "fictional"; the UI shows "Simulated market data".
-- Append-only history holds even against the application: the runtime role cannot DELETE, TRUNCATE,
-  ALTER or disable triggers, and cannot execute `apply_app_grants()` (check R7; migration 0010).
-- The API is not internet-facing in staging (loopback). The proxy secret is still required.
-- Password hashing is bounded to 2 concurrent argon2id operations per process, so login bursts cannot
-  exhaust the 512 MB instance.
-- No venue-account connection or customer trading authorization exists in the current MVP. SYNODOS
-  application login is enabled. No venue passwords, seed phrases or private keys are collected. Future
-  venue-issued API authorization is governed by the [venue account authorization model](venue-account-authorization.md)
-  and is not implied by staging readiness.
-
-## 6. Readiness checklist
+## 3. Readiness checklist
 
 | Item | Status |
 | --- | --- |
-| Fail-loud startup (migrations, privileges, configuration, owner credential on host) | **Verified locally** (tests + staging-mode launcher drill) |
-| Neon-compatible privileges (non-superuser owner): migrations, lockdown, runtime refusals, full integration suite; console-style roles rejected | **Verified in emulation** locally, and added to CI. **Not yet run on a real Neon project** |
-| Single-service launcher (loopback API, env isolation, crash propagation, memory < 512 MB) | **Verified locally** |
-| Honest email capability (API 503, no token, UI notice) | **Verified** (API tests, mutation-checked; E2E) |
-| Encrypted backup and restore | **Verified locally** (drill passed; it found and fixed the 0010/R7 gap). No managed backup or PITR claimed |
-| TLS `verify-full` | Implemented and tested. **Not verified against Neon's real certificate** |
-| Hosted CI green | Recorded on the WP3 pull request |
-| Trusted client-IP header on Render | **Unverified; left unset** (fails safe: one shared bucket) |
-| Branch protection | **Not active.** May be unavailable at $0 on a private repo. Procedural control in [ops/branch-protection.md](ops/branch-protection.md) §5 |
-| Accounts, projects, secrets | **Not provisioned** (owner action after DEC-011; all free, no card) |
-| Monitoring | Daily GitHub Actions check (inert until `STAGING_BASE_URL` is set) and free dashboards |
-| Provider terms for internal pre-release testing | **Owner review required** (Render and Neon; [decision record](ops/staging-architecture-decision.md) §6) |
+| Serverless request handler (no listen, memoised init, fail-closed 503, no timers) | **Implemented and locally tested** (`serverless.test.ts`) |
+| Single-project embedded API: full journey | **Implemented and locally tested** (E2E embedded mode; also in CI) |
+| Vercel packaging (API bundle, migrations, dependencies traced into functions) | **Implemented; trace manifest verified locally. Unverified on Vercel** |
+| `vercel.json` (install, build order, daily cron, duration) | **Implemented and validated by tests. Unverified on Vercel** |
+| Reconciliation without timers (request-triggered + bearer trigger through the gate) | **Implemented and locally tested** (mutation-checked) |
+| Shared rate limiting across instances (migration 0011) | **Implemented and locally tested** (cross-instance + concurrency; mutation-checked) |
+| Rate-limit lifecycle (proxy secret before limiter) | **Verified** against the installed Fastify / `@fastify/rate-limit` sources and tests |
+| Argon2 limiter (atomic handoff, bounded queue) | **Implemented and locally tested** (adversarial schedule; mutation-checked) |
+| Transaction-pooler compatibility | **Locally simulated** (PgBouncer, full suite 122/122). **Unverified on Supavisor** |
+| Supabase role model (non-superuser owner, Data API roles, legacy defaults) | **Locally emulated** (PASS, full suite). **Unverified on a real project** ([checklist](ops/supabase-security-verification.md) §4) |
+| Staging access gate for testers | **Implemented and locally tested** (unit + E2E; mutation-checked) |
+| Account recovery without email | **Implemented and locally tested** (`admin:reset-link`) |
+| Encrypted backup / fail-closed restore | **Implemented and drilled locally** |
+| Branch protection | Not active; procedural control |
+| Hosted deployment | **Blocked** (B1, B2): founder decisions |
 
-## 7. Blockers and decisions (none requires spending)
+## 4. Blockers and decisions
 
-| # | Item | Owner | Needed for |
-| --- | --- | --- | --- |
-| B-1 | DEC-011: approve the zero-cost topology (or choose local-only) | Founder | Creating free accounts |
-| B-2 | Read the Render and Neon terms for internal pre-release testing | Founder | Same |
-| B-3 | Mail: **deferred by the $0 constraint.** Hosted email is disabled honestly; no domain or provider in this phase | — | Not needed for internal staging |
-| B-4 | Branch protection: try once on Free. Otherwise the procedural control applies (no upgrade, no public repo) | Repo owner | Safe merges |
-| B-5 | Supabase real-project verification: needed **only** if Supabase Free replaces Neon | Owner + engineering | Fallback only |
-| B-6 | Single-instance constraint (in-memory rate limit, in-process reconciler) | Engineering | Scaling, not internal staging |
+| # | Item | Owner |
+| --- | --- | --- |
+| B1 | Vercel Hobby terms ("non-commercial personal use only"): stay local, ask Vercel in writing, or approve Pro (outside $0) | **Founder** |
+| B2 | Supabase free-project slots: pause or delete a FortaFlow-org project, and create a separate SYNODOS org | **Founder** |
+| B3 | No hosted email at $0: operator-assisted recovery accepted, or a later spending decision | Founder (informational) |
+| B4 | Real-project verification (Supabase checklist §4) and first-deploy verification (packaging, TLS, pooler) | Engineering, after B1/B2 |

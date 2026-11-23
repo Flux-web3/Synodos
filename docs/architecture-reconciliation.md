@@ -9,7 +9,26 @@ or rewritten. Sources:
 - Supabase vs Render review (3 Nov)
 - ADR-004, ADR-005, ADR-012 in this repository
 
-## 0. WP3 zero-cost correction (23 Nov 2026) — supersedes the 22 Nov WP3 recommendation
+## 0a. Vercel + Supabase reassessment (23 Nov 2026, later): current
+
+- **Founder direction:** Vercel + Supabase + GitHub (the FortaFlow pattern); $0; external testers; Render
+  not required.
+- **Target:**
+  - one Vercel project with the Fastify API in-process behind the same-origin proxy;
+  - Supabase PostgreSQL through the Supavisor transaction pooler;
+  - GitHub Actions.
+
+  Implemented and locally tested
+  ([decision](ops/staging-architecture-decision.md), [ADR-014](adr/014-zero-cost-staging-topology.md)).
+- **Blocked at $0:**
+  - Vercel Hobby is "non-commercial personal use only";
+  - both Supabase free-project slots are used by FortaFlow Org;
+  - there is no free hosted email.
+- **Working mode** until the founder decides: local-only staging.
+- **Supabase Auth is not adopted.** Custom sessions remain. There is no architectural benefit that
+  justifies a migration, and the Data API stays disabled.
+
+## 0. WP3 zero-cost correction (23 Nov 2026) — superseded by §0a
 
 - **Binding founder constraint:** internal staging and the current phase cost **exactly $0**.
   - The 22 Nov recommendation (Option B, Render PostgreSQL, about $33/month) and every paid scenario are
@@ -104,7 +123,7 @@ resolution, then score) and needs no external rights.
 
 | # | Decision | Recommended | Blocks |
 | --- | --- | --- | --- |
-| A-1 | DEC-011 stack | **Zero-cost (23 Nov):** one Render Free service + Neon Free; local-only or Supabase Free as fallbacks. No spending | Any staging environment |
+| A-1 | DEC-011 stack | **Reassessed (23 Nov):** one Vercel project (in-process API) + Supabase + GitHub. Hosted use blocked by Vercel Hobby terms and Supabase slots → founder decision; local-only meanwhile | Any hosted staging |
 | A-2 | Identity | Keep custom sessions. Email verification and a mail provider are deferred by the $0 constraint (reset email honestly disabled) | Private beta |
 | A-3 | Next milestone scope | [next-sprint-plan.md](next-sprint-plan.md) | Sprint planning |
 | A-6 | Branch protection on `main` and secret manager | Require PR, the 3 CI checks and one review; no force-push | Merge safety |
