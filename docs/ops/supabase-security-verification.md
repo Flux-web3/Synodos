@@ -132,7 +132,7 @@ chosen staging plan (see the operations runbook) and is not part of this package
 
 | # | Check | How | Pass criterion |
 | --- | --- | --- | --- |
-| P1 | Project is in a **separate SYNODOS organisation**, Free plan, **no payment method** | Dashboard → Organisation → Billing | Correct org; no card |
+| P1 | One account-wide Free-project slot has been freed by explicitly pausing an existing project; SYNODOS project is in a **separate SYNODOS organisation**, Free plan, **no payment method** | Confirm paused project and quota in dashboard; then Organisation → Billing | Slot available; correct org; no card |
 | P2 | **Data API disabled** | Dashboard → Integrations → Data API | Off; HTTP-1/HTTP-2 below return no SYNODOS data |
 | P3 | SSL enforcement on; server root certificate downloaded | Dashboard → Database → Settings | On; `verify-full` connection succeeds |
 | P4 | Owner is `postgres`: **not superuser**, has CREATEROLE | `SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user` | `f`, `t` |
