@@ -3,8 +3,8 @@
 **Status: NOT ACTIVE.** Verified 23 Nov 2026: `GET /repos/Flux-web3/Synodos/branches/main`
 returns `protected: false` and `protection.enabled: false`; `GET /repos/Flux-web3/Synodos/rulesets`
 returns `[]`. The connected GitHub integration exposes read access to these administration settings,
-but no branch-protection or ruleset write action; the attempted protection write was denied. Do not
-treat `main` as protected until the verification in §4 passes.
+but no branch-protection or ruleset write action, so it cannot enable the protection from this session.
+Do not treat `main` as protected until the verification in §4 passes.
 
 ## 1. Required status checks (exact names)
 
