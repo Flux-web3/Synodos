@@ -1,4 +1,5 @@
-// Staging-only internal access gate (founder-only internal staging; ADR-014, staging-architecture-decision.md §6).
+// Staging-only access gate for an access-restricted staging environment (invited testers, once approved;
+// ADR-014, staging-architecture-decision.md §6, ops/phase2-hosting-compliance-assessment.md §12).
 //
 // When APP_ENV=staging, every page and every /api/* route sits behind a separate access secret, BEFORE the
 // normal SYNODOS login. This keeps a hosted staging instance from becoming a publicly usable service

@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
 /**
  * Attempt limits for the access form: 5 per client and 20 overall per 15 minutes. Without a verified
  * client-IP header every visitor shares one client key. That is safe — an attacker can at worst lock the
- * founder out for 15 minutes, never get extra guesses — and documented.
+ * legitimate testers out for 15 minutes (an operator can reset it), never get extra guesses — and documented.
  *
  * Two layers: this in-memory limiter (per instance, cheap, stops floods before any database work) and
  * the API's shared PostgreSQL counter, which holds across instances and restarts. Both must allow.

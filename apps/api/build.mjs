@@ -11,6 +11,7 @@ await build({
     'src/serverless.ts',
     'src/db/migrateCli.ts',
     'src/admin/resetLinkCli.ts',
+    'src/admin/stagingGateResetCli.ts',
   ],
   outdir: 'dist',
   bundle: true,

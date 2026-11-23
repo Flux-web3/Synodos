@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/pool';
-import { GATE_ATTEMPT_LIMITS, GATE_ATTEMPT_PATH } from '../src/http/stagingGateRoutes';
-import { adminPool, makeApp, type TestContext } from './helpers';
+import {
+  GATE_ATTEMPT_LIMITS,
+  GATE_ATTEMPT_PATH,
+  resetGateAttempts,
+} from '../src/http/stagingGateRoutes';
+import { adminPool, count, makeApp, type TestContext } from './helpers';
 
 const PROXY = 'p'.repeat(40);
 const ENV = { INTERNAL_PROXY_SECRET: PROXY, RATE_LIMIT_STORE: 'postgres' };
@@ -93,6 +97,42 @@ describe('staging gate: shared (cross-instance) attempt counter', () => {
       headers: { 'x-synodos-proxy-auth': PROXY },
     });
     expect(res.statusCode).toBe(403);
+  });
+
+  it('concurrent attempts across instances never exceed the per-client limit (atomic upsert)', async () => {
+    const ip = uniqueIp();
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => attempt(i % 2 ? a : b, ip).then((r) => r.json())),
+    );
+    expect(results.filter((r) => r.allowed)).toHaveLength(GATE_ATTEMPT_LIMITS.perClient);
+  });
+
+  it('operator reset ends the live windows (global, shared and named clients) and is audited', async () => {
+    const ip = uniqueIp();
+    for (let i = 0; i < 6; i += 1) await attempt(a, ip);
+    expect((await attempt(b, ip)).json().allowed).toBe(false);
+    const before = await count(
+      admin,
+      "SELECT count(*) AS n FROM audit_events WHERE action = 'staging_gate.attempts_reset_by_operator'",
+    );
+    // Runs as the RUNTIME role (the CLI's credential), using only its existing grants.
+    const { windowsEnded } = await resetGateAttempts(a.db, [ip]);
+    expect(windowsEnded).toBeGreaterThanOrEqual(2); // global + this client
+    expect((await attempt(b, ip)).json().allowed).toBe(true);
+    const rows = await admin.query<{ metadata: Record<string, unknown>; actor_type: string }>(
+      `SELECT metadata, actor_type FROM audit_events
+        WHERE action = 'staging_gate.attempts_reset_by_operator' ORDER BY id DESC LIMIT 1`,
+    );
+    expect(
+      await count(
+        admin,
+        "SELECT count(*) AS n FROM audit_events WHERE action = 'staging_gate.attempts_reset_by_operator'",
+      ),
+    ).toBe(before + 1);
+    expect(rows.rows[0]!.actor_type).toBe('SYSTEM');
+    // Counts only: the client IP is not stored in the audit trail.
+    expect(JSON.stringify(rows.rows[0]!.metadata)).not.toContain(ip);
+    expect(rows.rows[0]!.metadata).toMatchObject({ clientIpsGiven: 1 });
   });
 
   it('fails closed: a database error is a 5xx, never an "allowed"', async () => {

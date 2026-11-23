@@ -3,3 +3,5 @@ dist
 .next
 coverage
 *.md
+apps/web/playwright-report-embedded-staging/
+apps/web/.e2e-embedded-staging/

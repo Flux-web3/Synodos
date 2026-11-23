@@ -27,6 +27,27 @@ const UPSERT = `
     window_ends_at = CASE WHEN s.window_ends_at <= clock_timestamp() THEN EXCLUDED.window_ends_at ELSE s.window_ends_at END
   RETURNING hits, GREATEST(0, ceil(extract(epoch FROM (window_ends_at - clock_timestamp())) * 1000))::bigint AS ttl_ms`;
 
+/** The bucket hash for (`scope`, `key`) and the slot its first 16 bits select. */
+function bucketOf(scope: string, key: string): { bucket: Buffer; slot: number } {
+  const bucket = createHash('sha256').update(`${scope}|${key}`).digest();
+  return { bucket, slot: bucket.readUInt16BE(0) };
+}
+
+/**
+ * Ends the live window of one bucket (operator reset). Only the slot still owned by that bucket is
+ * touched, so a colliding bucket is never reset by accident. Returns whether a live window was ended.
+ * Needs only the runtime role's existing UPDATE (window_ends_at) grant.
+ */
+export async function endBucketWindow(db: Queryable, scope: string, key: string): Promise<boolean> {
+  const { bucket, slot } = bucketOf(scope, key);
+  const { rowCount } = await db.query(
+    `UPDATE rate_limit_slots SET window_ends_at = clock_timestamp()
+      WHERE slot = $1 AND bucket_key = $2 AND window_ends_at > clock_timestamp()`,
+    [slot, bucket.toString('hex')],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 /** Result of one counted hit: hits in the current window and milliseconds until the window ends. */
 export interface BucketHit {
   current: number;
@@ -44,8 +65,7 @@ export async function hitBucket(
   key: string,
   windowMs: number,
 ): Promise<BucketHit> {
-  const bucket = createHash('sha256').update(`${scope}|${key}`).digest();
-  const slot = bucket.readUInt16BE(0);
+  const { bucket, slot } = bucketOf(scope, key);
   const { rows } = await db.query<{ hits: number; ttl_ms: string }>(UPSERT, [
     slot,
     bucket.toString('hex'),

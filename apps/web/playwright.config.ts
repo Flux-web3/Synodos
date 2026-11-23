@@ -128,8 +128,9 @@ export default defineConfig({
       },
     },
   ],
-  // Embedded mode has no API listener, so tests that address the API port directly do not apply there;
-  // the staging access gate runs on its own HTTP-mode stack (it needs APP_ENV=staging on the web only).
+  // Embedded mode has no API listener, so tests that address the API port directly do not apply there.
+  // This embedded run uses APP_ENV=test (no gate). The gate in EMBEDDED mode, with the full staging
+  // configuration (TLS verify-full, two instances), is covered by playwright.embedded-staging.config.ts.
   testIgnore: EMBEDDED ? ['**/staging-gate.spec.ts'] : [],
   webServer: EMBEDDED
     ? [embeddedWeb]
