@@ -32,7 +32,7 @@
 | --- | --- | --- |
 | Supabase database size | 500 MB; read-only above it | Synthetic data is tiny. The 65,536-slot rate-limit table is bounded (≈ 6 MB maximum) |
 | Supabase egress | 5 GB + 5 GB cached per org (shared with FortaFlow if the same org: **use a separate org**) | Small for a gated cohort |
-| Supabase pausing | After 7 days of low activity | Testers' traffic keeps it awake. If paused, restore from the dashboard (90 days) |
+| Supabase pausing | Free projects with low database activity for 7 days may be paused | Testers' traffic may keep it active; if paused, restore from the dashboard within the current **1-year restoration window** |
 | Supabase backups | None downloadable; no PITR on Free | Own encrypted dumps |
 | Vercel function duration | Hobby maximum 300 s (an older page says 60 s); configured at 30 s | Fine |
 | Vercel Cron | Once a day on Hobby | Request-triggered sweeps provide the 30 s cadence under traffic |
