@@ -1,6 +1,6 @@
 # Implementation log — Sprint 0 foundation
 
-**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 open, not merged)
+**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 merged by the owner on 22 Nov 2026 as `e61fe8b`; WP3 follows on the same branch name)
 **Environment:** local only. Nothing was deployed, provisioned or purchased. No live trading code exists.
 
 Status labels: **Verified** (implemented and proven by automated tests run in this session) ·
@@ -142,3 +142,16 @@ Full detail: [audit-2026-11-22.md](audit-2026-11-22.md), [test-report.md](test-r
 
 Final counts (local): domain 81, venues 11, API 76, E2E 7 — 175 passed, 0 failed, 0 skipped.
 Nothing deployed, provisioned or purchased. No live path exists.
+
+---
+
+# WP3 — zero-spend staging preparation (22–23 Nov 2026)
+
+See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
+
+- **Migration 0009** revokes PUBLIC's default USAGE on schema `public`. It was found by the new lockdown script; the test schema now mirrors PostgreSQL defaults.
+- **Trusted client-IP chain:** the web proxy asserts the end-user IP; the API trusts it only with the proxy secret; rate limits are per end user.
+- **Executable lockdown verification scripts**, also run in CI.
+- **Staging documents:** architecture decision (Render PostgreSQL recommended; DEC-011 awaits the founder), cost model, environment matrix, Supabase verification package, operations runbook, and a draft Render blueprint (not applied).
+- **Read-only vendor inspection:** nothing provisioned on Render. Resend is on the Free plan with no domains, and its only API key belongs to FortaFlow and must not be reused.
+- **Local test counts:** domain 104, venues 14, API 92, E2E 9 (219). The hosted CI result for the WP3 commit is recorded on its run.

@@ -319,4 +319,66 @@ describe('proxy trust', () => {
       await limited.close();
     }
   });
+
+  const SECRET = 'p'.repeat(40);
+  const login = (app: TestContext['app'], headers: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: 'x@example.com', password: 'whatever long pw' },
+      headers: { 'x-synodos-csrf': '1', ...headers },
+    });
+
+  it('keys rate limits on the client IP asserted by the authenticated web proxy', async () => {
+    const limited = await makeApp({
+      env: { AUTH_RATE_LIMIT_PER_MINUTE: '2', INTERNAL_PROXY_SECRET: SECRET },
+    });
+    try {
+      const a = { 'x-synodos-proxy-auth': SECRET, 'x-synodos-client-ip': '203.0.113.10' };
+      const b = { 'x-synodos-proxy-auth': SECRET, 'x-synodos-client-ip': '2001:db8::20' };
+      const codesA = [];
+      for (let i = 0; i < 3; i += 1) codesA.push((await login(limited.app, a)).statusCode);
+      expect(codesA).toEqual([401, 401, 429]);
+      // A different end user behind the same proxy is not locked out by A's failures.
+      expect((await login(limited.app, b)).statusCode).toBe(401);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('ignores the client-IP assertion without a proxy secret, or when it is not an IP address', async () => {
+    const noSecret = await makeApp({ env: { AUTH_RATE_LIMIT_PER_MINUTE: '2' } });
+    try {
+      const codes = [];
+      for (let i = 0; i < 4; i += 1)
+        codes.push(
+          (await login(noSecret.app, { 'x-synodos-client-ip': `203.0.113.${i}` })).statusCode,
+        );
+      expect(codes).toEqual([401, 401, 429, 429]); // one shared bucket: the assertion was not trusted
+    } finally {
+      await noSecret.close();
+    }
+    const withSecret = await makeApp({
+      env: { AUTH_RATE_LIMIT_PER_MINUTE: '2', INTERNAL_PROXY_SECRET: SECRET },
+    });
+    try {
+      const codes = [];
+      for (const v of ['not-an-ip', '203.0.113.5, 10.0.0.1', '999.1.1.1', ''])
+        codes.push(
+          (
+            await login(withSecret.app, {
+              'x-synodos-proxy-auth': SECRET,
+              'x-synodos-client-ip': v,
+            })
+          ).statusCode,
+        );
+      expect(codes).toEqual([401, 401, 429, 429]); // malformed values fall back to the shared key
+      // A direct call with a forged client IP but no proxy secret is refused outright.
+      expect(
+        (await login(withSecret.app, { 'x-synodos-client-ip': '198.51.100.1' })).statusCode,
+      ).toBe(403);
+    } finally {
+      await withSecret.close();
+    }
+  });
 });

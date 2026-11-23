@@ -53,7 +53,7 @@ owner-bound associated data and rotation) are tested and **wired to nothing**.
 | Kalshi registry vs the 22 Nov Kalshi response | Fixed (V2) |
 | `security.md` "no venue credential storage exists" vs the new vault primitive | Still true: the vault stores nothing and is unwired. Wording clarified |
 | ADR-012 / `venue-account-authorization.md` require secret redaction | Previously documented only; now implemented (V3, V4) |
-| Email verification (FR-001, DEC-018) | **Not implemented.** Documented as planned in WP4; no document claims otherwise |
+| Email verification (FR-001, owner identity direction (22 Nov, unnumbered)) | **Not implemented.** Documented as planned in WP4; no document claims otherwise |
 | MFA | Not implemented; shown as "planned" in the design. Not claimed anywhere |
 
 ## 5. Venue-specific blockers

@@ -7,7 +7,7 @@ Implementation is WP4, after design approval and the merge of PR #1.
 
 | Screen | Exists (PR #1) | Required (new) |
 | --- | --- | --- |
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `GET /auth/session`, reset request/confirm, change | `POST /auth/verify-email/request`, `POST /auth/verify-email/confirm` (single-use, expiring, revocable tokens), `email_verified_at` gate on paper and alert endpoints (DEC-018). Resend adapter behind `MAIL_TRANSPORT=resend` |
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `GET /auth/session`, reset request/confirm, change | `POST /auth/verify-email/request`, `POST /auth/verify-email/confirm` (single-use, expiring, revocable tokens), `email_verified_at` gate on paper and alert endpoints (owner identity direction (22 Nov, unnumbered)). Resend adapter behind `MAIL_TRANSPORT=resend` |
 | Onboarding | `PUT /settings/preferences` (time zone, TIF) | `user_settings.mode` (`OBSERVE`/`PAPER`), `region`, region allowlist check, onboarding-completed flag |
 | Home | `/portfolio`, `/reports`, `/decisions` | `GET /home/summary` (counts by signal state, alerts unread, limit usage), or client composition |
 | Signals feed / detail | — | `GET /signals?state&strategy&category&sort&cursor`, `GET /signals/:id`, `GET /signals/:id/versions/:v` (immutable), `GET /signals/:id/versions/:v/venue-actions`, `/evidence`, `/underlying` |
@@ -28,7 +28,7 @@ Implementation is WP4, after design approval and the merge of PR #1.
 4. **Scoring read model** (SYN-24), reusing `packages/domain/src/scoring/forecast.ts` unchanged.
 5. **Signal registry** (SYN-78) with versioning, then venue matching (SYN-81) and venue actions (SYN-89). All on synthetic fixtures.
 6. **Alerts** (SYN-84): in-app first; PWA push after a security review.
-7. **Email verification + Resend** (DEC-018). The DPA must be reviewed before any real email is sent.
+7. **Email verification + Resend** (owner identity direction (22 Nov, unnumbered)). The DPA must be reviewed before any real email is sent.
 
 ## 3. Frontend implementation notes
 

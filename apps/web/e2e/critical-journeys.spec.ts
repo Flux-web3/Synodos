@@ -190,3 +190,21 @@ test('the API refuses direct calls that bypass the web proxy', async ({ request 
   const health = await request.get('http://127.0.0.1:4100/health/ready');
   expect(await health.json()).toEqual({ status: 'ready' });
 });
+
+test('the web proxy asserts the trusted client IP, so auth rate limits are per end user', async ({
+  request,
+}) => {
+  const attempt = (ip: string) =>
+    request.post('/api/auth/login', {
+      headers: { 'x-synodos-csrf': '1', origin: 'http://localhost:3100', 'x-forwarded-for': ip },
+      data: { email: 'nobody@example.com', password: 'not the right password' },
+    });
+  const first = await attempt('203.0.113.77');
+  const second = await attempt('203.0.113.77');
+  expect(first.status()).toBe(401);
+  const r1 = Number(first.headers()['x-ratelimit-remaining']);
+  const r2 = Number(second.headers()['x-ratelimit-remaining']);
+  expect(r2).toBe(r1 - 1); // same end user → same bucket
+  const other = await attempt('203.0.113.78');
+  expect(Number(other.headers()['x-ratelimit-remaining'])).toBe(r1); // different user → fresh bucket
+});

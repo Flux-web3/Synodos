@@ -1,4 +1,4 @@
-# Branch protection for `main` (DEC-020) — owner action required
+# Branch protection for `main` — owner action required
 
 **Status: NOT ACTIVE.** Verified 22 Nov 2026 with `GET /repos/flux-web3/synodos/branches/main/protection`,
 which returned `404 Branch not protected`, and `GET /rulesets`, which returned `[]`. The automation

@@ -9,6 +9,29 @@ or rewritten. Sources:
 - Supabase vs Render review (3 Nov)
 - ADR-004, ADR-005, ADR-012 in this repository
 
+## 0. WP3 update (22 Nov 2026, later)
+
+- **DEC-011 is Open and awaiting the founder's decision.** The owner's 22 Nov instruction gave Option A as
+  the *working planning direction*. The WP3 instruction confirms the decision itself is unresolved.
+- **WP3 changes the engineering recommendation for internal staging to Render PostgreSQL** (Option B
+  below). The reasons:
+  - Supabase Auth is no longer wanted (owner identity direction);
+  - the Data API is an extra exposure class with real-project verification still outstanding (found
+    gap L2, fixed by migration 0009);
+  - B costs about $33/month against about $52 for A.
+
+  Full comparison: [ops/staging-architecture-decision.md](ops/staging-architecture-decision.md). Option A
+  remains viable once [ops/supabase-security-verification.md](ops/supabase-security-verification.md) passes.
+- New founder decisions in Notion 14 since §1 was written:
+  - **DEC-003A/003B:** the first venue to give complete written approval is integrated. Kalshi is
+    waitlisted.
+  - **DEC-004:** per-venue authorization mechanism.
+  - **DEC-005:** live product offers Manual (default) or opt-in Autonomous mode. Post-MVP only.
+  - None changes the Observe + Paper release.
+- Earlier drafts labelled the owner's identity, milestone and branch-protection directions DEC-018 to
+  DEC-020. **Those IDs were invented and have been withdrawn.** They are recorded as unnumbered owner
+  directions until the owner assigns IDs.
+
 ## 1. What changed in Notion after Sprint 0
 
 | Change | Effect on this repository |
@@ -79,7 +102,7 @@ resolution, then score) and needs no external rights.
 
 | # | Decision | Recommended | Blocks |
 | --- | --- | --- | --- |
-| A-1 | DEC-011 stack | Option A for staging, with cost approval | Any staging environment |
+| A-1 | DEC-011 stack | **Updated in WP3:** Option B (Render PostgreSQL) for internal staging; A if the founder prefers, after Supabase verification | Any staging environment |
 | A-2 | Identity | Keep custom sessions; add Resend and email verification | Staging password reset; private beta |
 | A-3 | Next milestone scope | [next-sprint-plan.md](next-sprint-plan.md) | Sprint planning |
 | A-6 | Branch protection on `main` and secret manager | Require PR, the 3 CI checks and one review; no force-push | Merge safety |

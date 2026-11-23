@@ -12,7 +12,7 @@ import { loggerOptions } from './logger';
 import { ConsoleMailer, type Mailer } from './mail/mailer';
 import { IdentityService } from './auth/service';
 import { registerAuthRoutes } from './auth/routes';
-import { registerSecurityHooks } from './http/security';
+import { rateLimitKey, registerSecurityHooks } from './http/security';
 import { registerMarketRoutes } from './markets/routes';
 import { registerVenueRoutes } from './markets/venueRoutes';
 import { registerPortfolioRoutes } from './portfolio/routes';
@@ -68,7 +68,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
   });
   await app.register(cookie);
-  await app.register(rateLimit, { global: false });
+  // Keyed on the proxy-asserted client IP when trusted (see CLIENT_IP_HEADER), else req.ip.
+  await app.register(rateLimit, { global: false, keyGenerator: rateLimitKey });
 
   const mailer = deps.mailer ?? new ConsoleMailer(app.log, config.APP_ENV);
   const identity = new IdentityService(db, config, mailer);

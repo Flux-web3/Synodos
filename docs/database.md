@@ -21,6 +21,7 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 | 0004 | `0004_strategy_research_risk.sql` | `strategies`, `strategy_versions`, `research_runs`, `evidence_items`, per-user versioned `risk_policies` |
 | 0005 | `0005_trading.sql` | `portfolios`, `trade_decisions`, `trade_reports`, `trade_report_versions`, `trade_report_events`, `orders`, `order_events`, `fills`, `positions`, `ledger_entries`, `trade_report_exports` |
 | 0006 | `0006_truncate_guards.sql` | Statement-level TRUNCATE guards on all append-only tables |
+| 0009 | `0009_revoke_public_schema_usage.sql` | Revokes PostgreSQL 15+'s default USAGE on schema `public` from PUBLIC (WP3 verification finding L2). The runtime role keeps an explicit grant |
 | 0008 | `0008_column_privileges_and_guards.sql` | Column-level runtime UPDATE grants; `orders_guard` (terms immutable, terminal states final, fills monotonic), `positions_guard` (identity immutable, closed final), portfolios immutable; Supabase `anon`/`authenticated`/`service_role` lockdown incl. default privileges and schema access |
 | 0007 | `0007_least_privilege.sql` | `apply_app_grants()` for runtime role `synodos_app` (append-only tables: SELECT/INSERT only); revokes Supabase `anon`/`authenticated`; open-position index |
 

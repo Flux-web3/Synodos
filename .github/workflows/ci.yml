@@ -61,6 +61,12 @@ jobs:
           pnpm --filter @synodos/api exec tsx scripts/ensure-app-role.ts
           pnpm db:migrate
           pnpm db:migrate
+      - name: Database lockdown verification (owner checks + runtime negative tests)
+        run: |
+          psql "$TEST_ADMIN_DATABASE_URL" -X -q -v runtime_role=synodos_app -f scripts/db/verify-lockdown.sql | tee lockdown.txt
+          grep -q 'OVERALL: PASS' lockdown.txt
+          psql "$TEST_DATABASE_URL" -X -q -f scripts/db/verify-runtime-negative.sql | tee negative.txt
+          grep -q 'OVERALL: PASS' negative.txt
       - name: Integration tests (API + PostgreSQL, runtime role = synodos_app)
         run: pnpm test:integration
       - name: Build

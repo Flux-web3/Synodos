@@ -56,7 +56,7 @@ breadcrumbs on desktop and a back button on mobile.
 | Target route | Screen | Today | Change |
 | --- | --- | --- | --- |
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | Auth | Exists | Restyle; add the paper-only disclosure |
-| `/verify-email`, `/onboarding` | Verification, onboarding | — | **New** (DEC-018) |
+| `/verify-email`, `/onboarding` | Verification, onboarding | — | **New** (owner identity direction (22 Nov, unnumbered)) |
 | `/dashboard` → `/home` | Home workspace | `/dashboard` | Redesign around signals needing attention |
 | `/signals`, `/signals/[id]`, `/signals/[id]/v/[version]` | Feed, detail | — | **New** (needs the signal API) |
 | `/markets`, `/markets/[marketId]` | Observe | Exists | Add signal links and the rights state |

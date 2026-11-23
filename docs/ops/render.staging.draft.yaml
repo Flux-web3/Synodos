@@ -1,0 +1,57 @@
+# DRAFT Render Blueprint for SYNODOS internal staging — NOT APPLIED.
+# Kept under docs/ops/ (not render.yaml at the repository root) so Render cannot auto-detect or sync it.
+# Applying it creates billable resources: requires the founder's DEC-011 decision and spending approval.
+# Assumes DEC-011 Option B (Render PostgreSQL). For Option A (Supabase), delete the `databases` block and
+# set DATABASE_URL / DATABASE_MIGRATION_URL manually to the Supavisor session-pooler URLs.
+# Field names follow Render's Blueprint specification; validate with Render's Blueprint validation before use.
+
+services:
+  - type: web
+    name: synodos-api-staging
+    runtime: node
+    plan: starter # ~$7/month (see docs/ops/staging-cost-model.md)
+    region: frankfurt # nearest Render region to the founder's time zone; confirm
+    branch: main
+    autoDeploy: false # deploys are deliberate until branch protection is verified
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    preDeployCommand: pnpm --filter @synodos/api db:migrate:deploy # non-zero exit aborts the deploy
+    startCommand: pnpm --filter @synodos/api start
+    healthCheckPath: /health/ready
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: '22'
+      - key: DATABASE_SSL
+        value: require # switch to verify-full once DATABASE_SSL_CA_FILE is provisioned and tested
+      - key: TRUST_PROXY_HOPS
+        value: '0'
+      - key: MAIL_TRANSPORT
+        value: console # deployed console mailer refuses to print and logs "not sent"; no provider yet
+      - key: WEB_ORIGIN
+        sync: false # https://<staging web host> — set in the dashboard
+      - key: PUBLIC_WEB_URL
+        sync: false
+      - key: INTERNAL_PROXY_SECRET
+        sync: false # SECRET: openssl rand -hex 32; identical value on Vercel (Sensitive)
+      - key: DATABASE_URL
+        sync: false # SECRET: synodos_app role — NEVER the owner (startup refuses)
+      - key: DATABASE_MIGRATION_URL
+        sync: false # SECRET: owner credential; used only by preDeployCommand
+
+databases:
+  - name: synodos-staging-db
+    plan: basic-256mb # ~$6/month + storage; PITR window per workspace plan
+    region: frankfurt
+    postgresMajorVersion: '16' # matches CI and local; confirm availability
+    ipAllowList: [] # no external access; services reach it over the private network
+# Order of operations (owner). The API refuses to start until steps 1–2 are done, by design:
+#   1. once the database exists: psql "<owner url>" -v app_password=<generated> -f scripts/db/create-app-role.sql
+#      (ipAllowList is empty: run it from a Render Shell on the API service, or temporarily allow only the
+#      operator's IP and remove the entry immediately afterwards)
+#   2. set DATABASE_URL (synodos_app) and DATABASE_MIGRATION_URL (owner), then trigger the first deploy
+#      (preDeployCommand migrates and applies grants)
+#   3. run scripts/db/verify-lockdown.sql (owner) and verify-runtime-negative.sql (runtime); both must be OVERALL PASS
+#   4. run the smoke test in docs/ops/staging-operations-runbook.md §4

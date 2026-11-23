@@ -23,7 +23,7 @@ values belong in the platform secret manager (Render / Vercel environment settin
 | `SESSION_ABSOLUTE_DAYS` | no | `7` | Absolute expiry |
 | `COOKIE_SECURE` | no | true when deployed | Cannot be false in staging/production |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | no | `10` | Per IP, per auth route; in-memory (single instance) |
-| `TRUST_PROXY_HOPS` | no | `0` | Trusted reverse-proxy hops in front of the API. Must match the real chain (e.g. Vercel → Render). `0` ignores `X-Forwarded-For` |
+| `TRUST_PROXY_HOPS` | no | `0` | Keep `0` on Render (WP3). Hop counting through Render's Cloudflare + load-balancer edge is undocumented. The end-user IP comes from `x-synodos-client-ip`, which is trusted only on proxy-authenticated requests and keys the auth rate limit |
 | `PASSWORD_RESET_TTL_MINUTES` | no | `30` | |
 | `PAPER_STARTING_CASH` | no | `10000` | Simulated capital for new portfolios |
 | `PROVIDER_TIMEOUT_MS` | no | `3000` | Market-data provider call timeout |
@@ -42,6 +42,7 @@ the reset scripts refuse any other name.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
+| `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Platform header holding the end-user IP, set **only** where the platform overwrites it at its edge (Vercel: `x-forwarded-for`). The proxy then sends `x-synodos-client-ip`. Unset means no assertion (safe default) |
 | `INTERNAL_PROXY_SECRET` | staging/production | **Secret.** Same value as the API's; added server-side by the `/api/*` proxy and the session check |
 | `API_ORIGIN` | yes (production) | Server-side only. Read **at runtime** by the `/api/*` route handler and the session check, so one build can be promoted across environments. Defaults to `http://127.0.0.1:4000` only in `next dev` |
 

@@ -1,5 +1,7 @@
 # PR #1 — Final independent review and release-readiness assessment (WP1)
 
+> **Outcome (recorded 23 Nov 2026):** the owner merged PR #1 on 22 Nov 2026 at 21:15 UTC as `e61fe8b`. Post-merge `main` CI passed ([run 45071095762](https://github.com/Flux-web3/Synodos/actions/runs/45071095762)). Branch protection was **not** active at merge and is still not active. Later WP3 work (migration 0009, the client-IP chain, verification scripts) is **not** part of PR #1.
+
 **Date:** 22 Nov 2026
 **Baseline reviewed:** `5a257c1` (hosted CI run 45064037567, 3/3 green), 169 files
 **Result commit:** the WP1 fix commit that follows this document on `ccr-96db0a47-351uhr`; its hosted
@@ -43,7 +45,7 @@ privileges, so those fixtures now use the owner pool. The assertions are unchang
 | --- | --- | --- | --- | --- | --- |
 | C1 | Client IP / rate limiting | `route.ts:52-53`, `apps/api/src/app.ts:59` | The web proxy forwards the incoming `X-Forwarded-For`. The API trusts `TRUST_PROXY_HOPS` hops. For Vercel → Render the correct value is expected to be **2** (Render edge + Vercel function egress); the staging boot drill used 1. Wrong values give either one shared IP for all users or spoofable IPs | Prefer an explicit header: the web proxy sets `x-synodos-client-ip` from Vercel's trusted client-IP header, and the API reads it only on proxy-authenticated requests. Until then, verify the hop count during the staging benchmark | WP3 / first staging week |
 | C2 | Supply chain | `.github/workflows/ci.yml:38-40,76,101-103,113,80` | Actions pinned to major tags; gitleaks image pinned to a tag, not a digest | Pin to full commit SHAs and an image digest, managed by Dependabot. **This session cannot resolve SHAs:** GitHub access here is limited to this repository. It is an owner/maintainer task with exact steps in [ops/branch-protection.md](ops/branch-protection.md) §3 | Before staging |
-| C3 | Auth | `auth/service.ts:94` | Registration returns 409 for an existing email (account enumeration) | Move to "check your email" once email verification exists (DEC-018) | WP4 (email verification) |
+| C3 | Auth | `auth/service.ts:94` | Registration returns 409 for an existing email (account enumeration) | Move to "check your email" once email verification exists (owner identity direction (22 Nov, unnumbered)) | WP4 (email verification) |
 | C4 | Auth | `auth/service.ts` (reset request) | A reset request for an existing account does extra DB and mail work, which is a timing signal | Enqueue the reset mail through the job outbox (WP4) so response time is constant | WP4 |
 | C5 | Rate limiting | `app.ts:71` | In-memory store; per-instance only | Shared store (Postgres or Redis) before more than one API instance | Before scaling |
 | C6 | MFA | — | Not implemented (by decision) | Evaluate before private beta. **Not claimed anywhere as implemented** | Pre-private-beta |
@@ -91,7 +93,7 @@ privileges, so those fixtures now use the owner pool. The assertions are unchang
 - **Deployment failure behaviour:** verified on the built artifact (unmigrated DB, owner role, missing secret, build newer than DB: all exit 1).
 - **Dependencies:** `pnpm audit --audit-level high` reports no known vulnerabilities; the lockfile is frozen in CI.
 
-## 5. Branch protection (DEC-020)
+## 5. Branch protection (owner branch-protection direction (22 Nov, unnumbered))
 
 **Not active.** Attempting it returned
 `HTTP 403 — Write access to this GitHub API path is not permitted through this proxy`, for both

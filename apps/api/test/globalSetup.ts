@@ -18,7 +18,11 @@ export default async function setup(): Promise<void> {
   await ensureTestRoles(TEST_ADMIN_DATABASE_URL);
   const admin = new pg.Pool({ connectionString: TEST_ADMIN_DATABASE_URL });
   try {
-    await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await admin.query(
+      // Recreate `public` exactly as PostgreSQL 15+ ships it (owner pg_database_owner, USAGE for PUBLIC),
+      // so privilege tests see the same defaults as a real cluster or managed provider.
+      'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;',
+    );
     await migrate(admin, resolveMigrationsDir());
   } finally {
     await admin.end();

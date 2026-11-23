@@ -35,7 +35,7 @@ Every signal must answer five questions (spec 17 §1):
 | Portfolio | Cash, positions, ledger, unrealized at executable bid | Drawdown, strategy budgets, limit meters |
 | Performance | **Does not exist** (scoring engine in the domain package only) | Forecast records, synthetic resolution, scoring read model (SYN-22/24/86) |
 | Alerts | **Do not exist** | In-app alert centre; PWA push later (SYN-84) |
-| Onboarding | Register leads straight to the dashboard | Email verification (DEC-018), mode choice, region, time zone |
+| Onboarding | Register leads straight to the dashboard | Email verification (owner identity direction (22 Nov, unnumbered)), mode choice, region, time zone |
 | Mobile | Responsive, but a desktop-first shell | Bottom tab bar, bottom sheets, a PWA manifest |
 
 ## 3. Inconsistencies challenged (not silently implemented)
@@ -43,12 +43,12 @@ Every signal must answer five questions (spec 17 §1):
 | # | Inconsistency | Evidence | Design position | Owner decision? |
 | --- | --- | --- | --- | --- |
 | I-1 | The spec says "a user can paper-enter **only** against a published signal version" (17 §8; FR-094). Yet the shipped app's core feature is **user-estimate** paper trades | `apps/web/src/app/(app)/probability`, `scalp` | Keep user-estimate trades as a separately labelled **"Own thesis"** track: secondary entry point, distinct badge, scored as the `USER_ESTIMATE` cohort. Signal-linked entry is primary. Rationale: they are already built and tested, they produce scoreable forecasts, and the user's own estimate is research, not advice. If you disagree, the design simply removes the entry point | **Yes — D-1** |
-| I-2 | The owner's numbering DEC-012/013/014 for identity, milestone and branch protection **collides** with existing Notion DEC-012 (scalp aggressiveness), DEC-013 (builder fee) and DEC-014 (payment processor) | Notion 14 | Record the new decisions as **DEC-018 (identity)**, **DEC-019 (paper-loop milestone)** and **DEC-020 (branch protection)**. The DEC-011 update stays on DEC-011. A mapping note was added to Notion 14 | Confirm the mapping (no action needed if acceptable) |
+| I-2 | The owner's instruction labelled identity, milestone and branch-protection decisions DEC-012/013/014, which **collide** with existing Notion DEC-012 (scalp aggressiveness), DEC-013 (builder fee) and DEC-014 (payment processor) | Notion 14 | Record them as **unnumbered owner working directions (22 Nov)** — no new DEC IDs are invented; canonical numbering is preserved (correction made in WP3; an earlier draft used owner identity direction (22 Nov, unnumbered)/019/020) | Owner may assign official IDs |
 | I-3 | The PRD onboarding asks the user to "choose Observe or Paper". Nothing defines what Observe hides | PRD §Core user journeys | Mode is an **account setting**. Observe hides paper entry and exit actions, replacing them with an explanation, and keeps every read surface. Switching mode never alters existing reports | No (design default) |
 | I-4 | Signal state `ACTIVE_PAPER` is **per-user**, but signals are shared objects | Spec 17 §5 | Display the signal's global state (WATCH, ENTRY_TRIGGERED …) and overlay the user's relation separately ("You hold a paper position"). `ACTIVE_PAPER` and `CLOSED_PAPER` are presented as user overlays, not global states | Engineering decision; recorded in the handoff |
 | I-5 | The mobile tab bar has room for 5 items, but there are 7 top-level areas | IA | Home · Signals · Markets · Paper · More (Performance, Alerts, Settings). Alerts is also on the top bar | No |
 | I-6 | Venue names in mock data: showing real venue brands next to synthetic prices could read as real data | `CLAUDE.md` rule; DEC-015 | Synthetic venues are named "Synthetic Venue Alpha/Beta/Gamma". Real venues appear **only** in "rights not cleared — data unavailable" states, with **no** prices | No |
-| I-7 | Email verification (FR-001) is not implemented, and MFA is a pre-beta requirement | DEC-018 | Verification is designed in (blocked states: Observe allowed, paper and alerts locked). MFA is shown as "planned — not available", never as implemented | No |
+| I-7 | Email verification (FR-001) is not implemented, and MFA is a pre-beta requirement | owner identity direction (22 Nov, unnumbered) | Verification is designed in (blocked states: Observe allowed, paper and alerts locked). MFA is shown as "planned — not available", never as implemented | No |
 
 ## 4. Constraints the design enforces
 
