@@ -43,13 +43,19 @@ validated statement by statement against PostgreSQL 16.
 
 Prerequisites: B-1 and B-2 in [staging-readiness.md](staging-readiness.md) §7 are approved.
 
-1. Once: `psql "$ADMIN_URL" -v app_password="$SYNODOS_APP_DB_PASSWORD" -f scripts/db/create-app-role.sql`
-2. Render API service:
-   - build `pnpm install --frozen-lockfile && pnpm build`
-   - **pre-deploy** `pnpm --filter @synodos/api db:migrate:deploy`
-   - start `pnpm --filter @synodos/api start`
-   - health check `/health/ready`
-3. Vercel web: root `apps/web`; set `API_ORIGIN` and `INTERNAL_PROXY_SECRET`.
+**Zero-cost internal staging** (one Render Free service + Neon Free, [ADR-014](adr/014-zero-cost-staging-topology.md)):
+the exact procedure is [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2–§5. In short:
+
+1. Once, as the Neon owner, with SQL: `psql "$OWNER_URL" -v app_password="$SYNODOS_APP_DB_PASSWORD" -f scripts/db/create-app-role.sql`.
+2. Per release, from the owner's workstation (Render Free has no pre-deploy command):
+   1. encrypted backup;
+   2. `pnpm --filter @synodos/api db:migrate:deploy` with the owner URL;
+   3. both verification scripts.
+3. Render service settings:
+   - build `pnpm install --frozen-lockfile && pnpm build`;
+   - start `node scripts/staging/start-single-service.mjs`;
+   - health check `/api/health/ready`;
+   - **no** `DATABASE_MIGRATION_URL`.
 
 Rehearsal of the fail-loud behaviour against the built artifact **[verified]**:
 
@@ -79,7 +85,7 @@ Then, in the browser: create/register and sign in to a **SYNODOS application acc
 
 ## 5. Rollback
 
-- **Application:** redeploy the previous build (Render "rollback" / Vercel "promote previous") **[provider]**.
+- **Application:** redeploy the previous recorded SHA (Render manual deploy) **[provider]**.
   A build is only valid against the migrations it ships. If a rollback target lacks a migration that the
   database already has, startup reports `unknown=<name>` and refuses to start. That is intended.
 - **Schema:** migrations are forward-only. Roll back by shipping a new corrective migration, never by

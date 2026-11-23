@@ -33,5 +33,5 @@ Columns:
 | FR-093 | Mobile-first responsive / PWA | All mobile screens, 07 doc | Tab bar, bottom sheet | — | Responsive today; PWA planned | Mobile E2E project (WP4) |
 | FR-094 | Paper entry frozen to signal version | 12, J3 | EntrySheet frozen notice | entry v2 | Planned (SYN-85) | — |
 | FR-097 | Per-venue action plans, never copied | 07, 12 | VenueActionRow per venue | venue-actions | Planned (SYN-89) | — |
-| DEC-018 | Custom sessions + email verification + Resend | 01–03, 20 | — | verify-email | Sessions implemented; verification planned | — |
+| owner identity direction (22 Nov, unnumbered) | Custom sessions + email verification + Resend | 01–03, 20 | — | verify-email | Sessions implemented; verification planned | — |
 | Venue auth model | SYNODOS login ≠ venue login; no venue passwords; future connections scoped, no withdrawal | 01 copy, 20/22 disabled slot | Callout, disabled button | none in MVP | See the identity and venue-authorization audit | See that audit's tests |

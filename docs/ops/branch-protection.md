@@ -1,4 +1,4 @@
-# Branch protection for `main` (DEC-020) — owner action required
+# Branch protection for `main` — owner action required
 
 **Status: NOT ACTIVE.** Verified 22 Nov 2026 with `GET /repos/flux-web3/synodos/branches/main/protection`,
 which returned `404 Branch not protected`, and `GET /rulesets`, which returned `[]`. The automation
@@ -40,9 +40,11 @@ The ruleset:
 When a second eligible reviewer joins, raise required approvals to **1**. Optionally add a CODEOWNERS
 file for `apps/api/migrations/**` and `.github/**`.
 
-Rulesets and branch protection on **private** repositories require a paid GitHub plan for user-owned
-repos (GitHub Pro or Team). If the Settings page offers no rules for this private repository, that is
-why. The cost decision belongs to the owner.
+Rulesets and branch protection on **private** repositories may not be available, or may not be enforced,
+on GitHub Free for user-owned repositories (community reports; GitHub's plan pages describe them as paid
+features for private repositories). Under the **$0 constraint** the account is **not upgraded** and the
+repository is **not made public**. Try §2 once. If GitHub does not offer it or does not enforce it
+(§4 fails), use the **procedural release control in §5**.
 
 ## 3. Supply-chain pinning (recommendation C2)
 
@@ -68,3 +70,21 @@ gh api repos/flux-web3/synodos/branches/main/protection --jq '.required_status_c
 ```
 
 Then confirm in practice: a direct `git push origin HEAD:main` from a non-PR branch is rejected.
+
+## 5. Procedural release control (in force while protection is unavailable at $0)
+
+The control is a written procedure the owner follows. **It is not enforced by GitHub.** Do not describe
+`main` as protected.
+
+| # | Rule | Evidence kept |
+| --- | --- | --- |
+| P1 | No direct pushes to `main`. Every change arrives through a pull request from a branch | PR link |
+| P2 | Merge only when **all three checks in §1 are green on the PR's head commit**, and the branch is up to date with `main` | Checks tab screenshot or `gh api repos/flux-web3/synodos/commits/<sha>/check-runs` |
+| P3 | No force-push to `main` and no deletion of `main` | `git log` continuity |
+| P4 | Resolve every review conversation before merging | PR conversation tab |
+| P5 | Staging deploys only a recorded `main` SHA whose post-merge CI run is green. Render `autoDeploy` stays **off** | Line in `docs/implementation-log.md`: SHA, CI run, migrations, smoke result |
+| P6 | Migrations run from the owner's workstation only after P5 and a fresh encrypted backup | Backup filename and migration output |
+| P7 | Automation sessions (Claude) open PRs but **never merge** and never push to `main` | Session instructions; PR history |
+
+**Detecting violations:** after each merge, the owner compares `git log --first-parent main` with the
+merged-PR list. A first-parent commit with no PR is a violation. Record it and review it.

@@ -8,8 +8,17 @@ export interface MailMessage {
   kind: 'PASSWORD_RESET' | 'PASSWORD_CHANGED';
 }
 
-/** Mail port. Resend adapter is not implemented yet (no approved account/key). */
+/**
+ * Mail port. No hosted provider is implemented: the zero-cost staging constraint excludes buying a
+ * sender domain, and another project's provider key must not be reused (docs/ops/staging-architecture-decision.md).
+ */
 export interface Mailer {
+  /**
+   * Whether a message handed to send() actually reaches the recipient (or, in tests, a recorded
+   * outbox). Flows whose only purpose is delivering a secret by email (password reset) must refuse
+   * when this is false instead of telling the user a message was sent.
+   */
+  readonly deliverable: boolean;
   send(message: MailMessage): Promise<void>;
 }
 
@@ -18,12 +27,16 @@ export interface Mailer {
  * Refuses to run outside local/test so tokens never land in deployed logs.
  */
 export class ConsoleMailer implements Mailer {
+  readonly deliverable: boolean;
   constructor(
     private readonly log: FastifyBaseLogger,
     private readonly appEnv: string,
-  ) {}
+  ) {
+    // Printing to the developer's own terminal is delivery only on a developer machine.
+    this.deliverable = appEnv === 'local' || appEnv === 'test';
+  }
   async send(message: MailMessage): Promise<void> {
-    if (this.appEnv !== 'local' && this.appEnv !== 'test') {
+    if (!this.deliverable) {
       this.log.error(
         { kind: message.kind },
         'no production mail transport configured; message not sent',
@@ -39,7 +52,10 @@ export class ConsoleMailer implements Mailer {
 
 export class MemoryMailer implements Mailer {
   readonly sent: MailMessage[] = [];
+  /** Tests construct an undeliverable mailer to exercise the deployed no-provider behaviour. */
+  constructor(readonly deliverable = true) {}
   async send(message: MailMessage): Promise<void> {
+    if (!this.deliverable) return; // emulate a transport that cannot deliver: nothing is recorded
     this.sent.push(message);
   }
 }

@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { tokenHash } from '../src/auth/crypto';
+import {
+  ARGON2_MAX_CONCURRENT,
+  argon2Limiter,
+  hashPassword,
+  tokenHash,
+  verifyPassword,
+} from '../src/auth/crypto';
+import { ConsoleMailer, MemoryMailer } from '../src/mail/mailer';
 import {
   adminPool,
   Client,
@@ -318,5 +325,137 @@ describe('proxy trust', () => {
     } finally {
       await limited.close();
     }
+  });
+
+  const SECRET = 'p'.repeat(40);
+  const login = (app: TestContext['app'], headers: Record<string, string>) =>
+    app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: 'x@example.com', password: 'whatever long pw' },
+      headers: { 'x-synodos-csrf': '1', ...headers },
+    });
+
+  it('keys rate limits on the client IP asserted by the authenticated web proxy', async () => {
+    const limited = await makeApp({
+      env: { AUTH_RATE_LIMIT_PER_MINUTE: '2', INTERNAL_PROXY_SECRET: SECRET },
+    });
+    try {
+      const a = { 'x-synodos-proxy-auth': SECRET, 'x-synodos-client-ip': '203.0.113.10' };
+      const b = { 'x-synodos-proxy-auth': SECRET, 'x-synodos-client-ip': '2001:db8::20' };
+      const codesA = [];
+      for (let i = 0; i < 3; i += 1) codesA.push((await login(limited.app, a)).statusCode);
+      expect(codesA).toEqual([401, 401, 429]);
+      // A different end user behind the same proxy is not locked out by A's failures.
+      expect((await login(limited.app, b)).statusCode).toBe(401);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('ignores the client-IP assertion without a proxy secret, or when it is not an IP address', async () => {
+    const noSecret = await makeApp({ env: { AUTH_RATE_LIMIT_PER_MINUTE: '2' } });
+    try {
+      const codes = [];
+      for (let i = 0; i < 4; i += 1)
+        codes.push(
+          (await login(noSecret.app, { 'x-synodos-client-ip': `203.0.113.${i}` })).statusCode,
+        );
+      expect(codes).toEqual([401, 401, 429, 429]); // one shared bucket: the assertion was not trusted
+    } finally {
+      await noSecret.close();
+    }
+    const withSecret = await makeApp({
+      env: { AUTH_RATE_LIMIT_PER_MINUTE: '2', INTERNAL_PROXY_SECRET: SECRET },
+    });
+    try {
+      const codes = [];
+      for (const v of ['not-an-ip', '203.0.113.5, 10.0.0.1', '999.1.1.1', ''])
+        codes.push(
+          (
+            await login(withSecret.app, {
+              'x-synodos-proxy-auth': SECRET,
+              'x-synodos-client-ip': v,
+            })
+          ).statusCode,
+        );
+      expect(codes).toEqual([401, 401, 429, 429]); // malformed values fall back to the shared key
+      // A direct call with a forged client IP but no proxy secret is refused outright.
+      expect(
+        (await login(withSecret.app, { 'x-synodos-client-ip': '198.51.100.1' })).statusCode,
+      ).toBe(403);
+    } finally {
+      await withSecret.close();
+    }
+  });
+});
+
+describe('honest email capability (zero-cost staging has no mail provider)', () => {
+  it('a deployed console mailer is not a delivery channel; local/test console delivery remains', () => {
+    const log = { error: () => undefined, info: () => undefined } as never;
+    expect(new ConsoleMailer(log, 'staging').deliverable).toBe(false);
+    expect(new ConsoleMailer(log, 'production').deliverable).toBe(false);
+    expect(new ConsoleMailer(log, 'local').deliverable).toBe(true);
+    expect(new ConsoleMailer(log, 'test').deliverable).toBe(true);
+  });
+
+  it('advertises delivery only when a mail transport can deliver', async () => {
+    expect((await new Client(t.app).get('/auth/capabilities')).json()).toEqual({
+      passwordResetEmail: true,
+    });
+    const u = await makeApp({ mailer: new MemoryMailer(false) });
+    try {
+      const res = await new Client(u.app).get('/auth/capabilities');
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ passwordResetEmail: false });
+    } finally {
+      await u.close();
+    }
+  });
+
+  it('without delivery, reset requests fail closed (503), identically for every address, and create no token', async () => {
+    const u = await makeApp({ mailer: new MemoryMailer(false) });
+    try {
+      const { email, userId } = await registeredClient(u.app);
+      for (const address of [email, 'nobody-at-all@example.com']) {
+        const res = await new Client(u.app).post('/auth/password-reset/request', {
+          email: address,
+        });
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error.code).toBe('EMAIL_DELIVERY_UNAVAILABLE');
+        expect(res.json().error.message).toMatch(/No email was sent/);
+      }
+      expect(
+        await count(u.db, 'SELECT count(*) AS n FROM password_reset_tokens WHERE user_id = $1', [
+          userId,
+        ]),
+      ).toBe(0);
+      expect(
+        await count(
+          u.db,
+          `SELECT count(*) AS n FROM audit_events WHERE subject_user_id = $1 AND action = 'auth.password_reset_requested'`,
+          [userId],
+        ),
+      ).toBe(0);
+      expect(u.mailer.sent).toHaveLength(0);
+    } finally {
+      await u.close();
+    }
+  });
+});
+
+describe('password hashing is bounded for small instances', () => {
+  it('never runs more than ARGON2_MAX_CONCURRENT argon2id operations at once, and all complete correctly', async () => {
+    const burst = Array.from({ length: 8 }, (_, i) => hashPassword(`burst passphrase number ${i}`));
+    expect(argon2Limiter.stats().active).toBeLessThanOrEqual(ARGON2_MAX_CONCURRENT);
+    expect(argon2Limiter.stats().waiting).toBeGreaterThan(0); // the excess is queued, not run
+    const hashes = await Promise.all(burst);
+    const checks = await Promise.all(
+      hashes.map((h, i) => verifyPassword(h, `burst passphrase number ${i}`)),
+    );
+    expect(checks.every(Boolean)).toBe(true);
+    expect(await verifyPassword(hashes[0]!, 'wrong')).toBe(false);
+    expect(argon2Limiter.stats().peak).toBeLessThanOrEqual(ARGON2_MAX_CONCURRENT);
+    expect(argon2Limiter.stats()).toMatchObject({ active: 0, waiting: 0 });
   });
 });

@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'EXECUTION_RECORDING_FAILED'
   | 'PROVIDER_UNAVAILABLE'
   | 'DATA_RIGHTS_DENIED'
+  | 'EMAIL_DELIVERY_UNAVAILABLE'
   | 'INTERNAL';
 
 export class AppError extends Error {

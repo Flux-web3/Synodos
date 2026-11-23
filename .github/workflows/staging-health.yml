@@ -1,0 +1,36 @@
+name: Staging health (daily, free)
+
+# Free external check of the zero-cost internal staging service. It is INERT until the owner sets the
+# repository variable STAGING_BASE_URL (not a secret, e.g. https://<service>.onrender.com).
+# Deliberately once a day: frequent pings would keep the free instance awake and exhaust the free
+# Render instance-hours and Neon compute (docs/ops/staging-operations-runbook.md §1).
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    name: Readiness, auth boundary and email honesty
+    if: ${{ vars.STAGING_BASE_URL != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: ${{ vars.STAGING_BASE_URL }}
+    steps:
+      - name: Readiness (allows for a cold start)
+        run: |
+          for i in 1 2 3 4 5 6; do
+            body=$(curl -s --max-time 60 "$BASE/api/health/ready" || true)
+            echo "attempt $i: $body"
+            [ "$body" = '{"status":"ready"}' ] && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Unauthenticated session is refused through the proxy
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/auth/session")" = 401
+      - name: The service does not claim email delivery (zero-cost staging has none)
+        run: test "$(curl -s "$BASE/api/auth/capabilities")" = '{"passwordResetEmail":false}'

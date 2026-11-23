@@ -68,6 +68,9 @@ export default defineConfig({
       env: {
         API_ORIGIN: `http://127.0.0.1:${API_PORT}`,
         INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
+        // Emulates a platform that overwrites X-Forwarded-For at its edge (Vercel). Test-only: locally the
+        // header is client-supplied, which is exactly why this is opt-in and off by default.
+        TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
         NEXT_TELEMETRY_DISABLED: '1',
       },
     },

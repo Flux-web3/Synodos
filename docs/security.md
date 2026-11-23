@@ -15,7 +15,7 @@ assessment before private beta).
 | CSRF | Custom header required on all non-GET requests + Origin check; no CORS |
 | Account enumeration | Generic login error with timing equalisation; reset request always 202. **Gap:** registration returns 409 for an existing email (rate limited) |
 | Brute force | Per-IP rate limit on auth routes. **Gap:** in-memory store (single instance); no per-account lockout |
-| Proxy trust | `TRUST_PROXY_HOPS` (default 0); never trusts arbitrary `X-Forwarded-For` (tested); spoofing via direct calls closed by the proxy secret |
+| Proxy trust | `TRUST_PROXY_HOPS=0` (default; never trusts arbitrary `X-Forwarded-For`, tested). The end-user IP comes from `x-synodos-client-ip`, set by the web proxy from a platform header that platform overwrites (`TRUSTED_CLIENT_IP_HEADER`) and accepted **only** with a valid proxy secret. Auth rate limits are therefore per end user and cannot be dodged by forging headers (WP3; API and E2E tests) |
 | Database | Runtime role `synodos_app` cannot DELETE/TRUNCATE/ALTER or disable triggers, and may UPDATE only application-maintained columns (order terms, ownership and portfolios are immutable — 0008); deployed startup aborts if over-privileged; TLS `verify-full` mandatory in production with optional pinned CA |
 | Tenancy | Every user-owned query scoped by `user_id`; cross-tenant tests for reports, exports, exits, portfolio, idempotency keys. **Gap:** no RLS yet (ADR-004) |
 | Financial integrity | DB-level PAPER-only constraints, append-only triggers, report hash verification, idempotency, risk reservations |

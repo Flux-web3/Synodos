@@ -11,13 +11,15 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "pnpm -r --filter './packages/**' test && pnpm --filter @synodos/api test",
+    "test": "pnpm -r --filter './packages/**' test && pnpm --filter @synodos/api test && pnpm test:scripts",
     "test:unit": "pnpm -r --filter './packages/**' test",
     "test:integration": "pnpm --filter @synodos/api test",
     "test:e2e": "pnpm --filter @synodos/web test:e2e",
     "db:migrate": "pnpm --filter @synodos/api db:migrate",
     "dev:api": "pnpm --filter @synodos/api dev",
-    "dev:web": "pnpm --filter @synodos/web dev"
+    "dev:web": "pnpm --filter @synodos/web dev",
+    "test:scripts": "node --test scripts/staging/start-single-service.test.mjs",
+    "start:single-service": "node scripts/staging/start-single-service.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

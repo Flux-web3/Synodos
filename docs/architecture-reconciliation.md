@@ -9,6 +9,31 @@ or rewritten. Sources:
 - Supabase vs Render review (3 Nov)
 - ADR-004, ADR-005, ADR-012 in this repository
 
+## 0. WP3 zero-cost correction (23 Nov 2026) — supersedes the 22 Nov WP3 recommendation
+
+- **Binding founder constraint:** internal staging and the current phase cost **exactly $0**.
+  - The 22 Nov recommendation (Option B, Render PostgreSQL, about $33/month) and every paid scenario are
+    **withdrawn**.
+  - Options A and B in §2 below are kept **only as history**. Neither is requested.
+- **Engineering recommendation for DEC-011 (founder decides):**
+  - **Hosting:** one **Render Free** web service runs the web app and the API (the API on loopback only).
+  - **Database:** **Neon Free** PostgreSQL 16.
+  - **Fallbacks:** **local-only** staging, or **Supabase Free** after its real-project verification.
+  - Evidence and comparison: [ops/staging-architecture-decision.md](ops/staging-architecture-decision.md),
+    [ADR-014](adr/014-zero-cost-staging-topology.md).
+- **Vercel is no longer in the staging path.** Hobby is excluded by its terms, and Pro costs money.
+  Cloudflare Pages/Workers Free cannot run the server-side proxy, CSP nonces and session checks without
+  weakening them.
+- **Email:** hosted email is disabled under $0. No domain, no provider and no reuse of the FortaFlow Resend
+  key. The API and UI now state that password-reset email is unavailable.
+- **Supabase lockdown work (0007–0009, the verification package) is retained.**
+  - It is harmless on Neon: the Data API role checks report INFO when the roles don't exist.
+  - It is mandatory if Supabase becomes the fallback.
+  - The regression tests are unchanged and still run in CI.
+- **Unchanged from 22 Nov:**
+  - DEC-003A/003B, DEC-004 and DEC-005 do not change the Observe + Paper release.
+  - The invented IDs DEC-018 to DEC-020 stay withdrawn.
+
 ## 1. What changed in Notion after Sprint 0
 
 | Change | Effect on this repository |
@@ -27,7 +52,7 @@ or rewritten. Sources:
 | **B. Vercel web + Render API/workers + Render PostgreSQL** (fallback) | One vendor for API, workers and DB: private network, simpler connections, no exposed Data API | No managed auth or RLS tooling. Notion requires a benchmark/ADR before choosing it |
 | **C. Defer** (current state) | Nothing to pay for yet. The code runs unchanged on A or B | Staging cannot exist until decided |
 
-**Recommendation:** approve **A for staging only**, on the free or lowest tier, behind an explicit
+**Historical (22 Nov, superseded by §0):** approve **A for staging only**, on the free or lowest tier, behind an explicit
 cost-approval step. Treat the first staging week as the benchmark Notion requires: p95 latency from Render
 to Supabase on the reconciler and report endpoints, connection counts under Supavisor session mode, and a
 restore drill. Switch to B only if those measurements fail.
@@ -79,9 +104,9 @@ resolution, then score) and needs no external rights.
 
 | # | Decision | Recommended | Blocks |
 | --- | --- | --- | --- |
-| A-1 | DEC-011 stack | Option A for staging, with cost approval | Any staging environment |
-| A-2 | Identity | Keep custom sessions; add Resend and email verification | Staging password reset; private beta |
+| A-1 | DEC-011 stack | **Zero-cost (23 Nov):** one Render Free service + Neon Free; local-only or Supabase Free as fallbacks. No spending | Any staging environment |
+| A-2 | Identity | Keep custom sessions. Email verification and a mail provider are deferred by the $0 constraint (reset email honestly disabled) | Private beta |
 | A-3 | Next milestone scope | [next-sprint-plan.md](next-sprint-plan.md) | Sprint planning |
 | A-6 | Branch protection on `main` and secret manager | Require PR, the 3 CI checks and one review; no force-push | Merge safety |
-| — | Resend (mail) account and its DPA | Approve the free tier for staging | Password reset and verification in staging |
+| — | Mail provider and DPA | **Deferred** ($0 phase; no domain). Do not reuse the FortaFlow key | Email features, private beta |
 | — | DEC-009 / DEC-015 / DEC-017 | Unchanged (legal/data) | Any real market data |

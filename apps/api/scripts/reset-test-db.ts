@@ -9,7 +9,10 @@ if (!/_(test|e2e)$/.test(name))
   throw new Error(`Refusing to reset non-disposable database "${name}"`);
 const pool = new pg.Pool({ connectionString: url });
 try {
-  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await pool.query(
+    // Recreate `public` exactly as PostgreSQL 15+ ships it (owner pg_database_owner, USAGE for PUBLIC).
+    'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;',
+  );
 } finally {
   await pool.end();
 }

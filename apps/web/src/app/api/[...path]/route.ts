@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server';
-import { serverApiHeaders, serverApiOrigin } from '@/lib/serverEnv';
+import { serverApiHeaders, serverApiOrigin, trustedClientIp } from '@/lib/serverEnv';
 
 /**
  * Runtime same-origin proxy to the SYNODOS API.
@@ -52,6 +52,9 @@ async function forward(
   const forwardedFor = req.headers.get('x-forwarded-for');
   if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);
   for (const [k, v] of Object.entries(serverApiHeaders())) headers.set(k, v);
+  // Client-supplied x-synodos-client-ip is never forwarded (not in REQUEST_HEADERS); only this proxy sets it.
+  const clientIp = trustedClientIp((name) => req.headers.get(name));
+  if (clientIp) headers.set('x-synodos-client-ip', clientIp);
 
   let upstream: Response;
   try {

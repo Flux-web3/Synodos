@@ -21,6 +21,7 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 | 0004 | `0004_strategy_research_risk.sql` | `strategies`, `strategy_versions`, `research_runs`, `evidence_items`, per-user versioned `risk_policies` |
 | 0005 | `0005_trading.sql` | `portfolios`, `trade_decisions`, `trade_reports`, `trade_report_versions`, `trade_report_events`, `orders`, `order_events`, `fills`, `positions`, `ledger_entries`, `trade_report_exports` |
 | 0006 | `0006_truncate_guards.sql` | Statement-level TRUNCATE guards on all append-only tables |
+| 0009 | `0009_revoke_public_schema_usage.sql` | Revokes PostgreSQL 15+'s default USAGE on schema `public` from PUBLIC (WP3 verification finding L2). The runtime role keeps an explicit grant |
 | 0008 | `0008_column_privileges_and_guards.sql` | Column-level runtime UPDATE grants; `orders_guard` (terms immutable, terminal states final, fills monotonic), `positions_guard` (identity immutable, closed final), portfolios immutable; Supabase `anon`/`authenticated`/`service_role` lockdown incl. default privileges and schema access |
 | 0007 | `0007_least_privilege.sql` | `apply_app_grants()` for runtime role `synodos_app` (append-only tables: SELECT/INSERT only); revokes Supabase `anon`/`authenticated`; open-position index |
 
@@ -34,6 +35,21 @@ Migrations live in `apps/api/migrations` and are applied in filename order by `a
 The triggers below protect history **only if the runtime connection is not the owner** — an owner can disable
 triggers. Deployed startup refuses an over-privileged runtime role (`startupChecks.ts`, tested), and all
 integration/E2E tests run as `synodos_app`. Create the role once with `scripts/db/create-app-role.sql`.
+
+**Managed providers:**
+
+- On **Neon**, run that script as the project owner. Never create the runtime role in the Neon console:
+  console roles join `neon_superuser`, which can read and write every table, and the startup check refuses
+  them. `scripts/db/neon-emulation-test.sh` proves both points in CI.
+- `apply_app_grants()` is owner-only, and since **0010** it re-revokes PUBLIC's EXECUTE on itself every
+  time it runs. That makes it safe after a `pg_restore --no-privileges`.
+
+**Backups (zero-cost staging):**
+
+- `scripts/db/backup-encrypted.sh` takes an encrypted logical dump.
+- `scripts/db/restore-encrypted.sh` restores into an empty database, then re-applies grants and runs the
+  lockdown. See [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §3.
+- No managed backup or PITR is claimed for staging.
 
 ## Invariants enforced by the database (independent of application code)
 

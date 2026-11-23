@@ -1,6 +1,6 @@
 # Implementation log — Sprint 0 foundation
 
-**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 open, not merged)
+**Period:** 22 November 2026 · **Branch:** `ccr-96db0a47-351uhr` (PR #1 merged by the owner on 22 Nov 2026 as `e61fe8b`; WP3 follows on the same branch name)
 **Environment:** local only. Nothing was deployed, provisioned or purchased. No live trading code exists.
 
 Status labels: **Verified** (implemented and proven by automated tests run in this session) ·
@@ -142,3 +142,44 @@ Full detail: [audit-2026-11-22.md](audit-2026-11-22.md), [test-report.md](test-r
 
 Final counts (local): domain 81, venues 11, API 76, E2E 7 — 175 passed, 0 failed, 0 skipped.
 Nothing deployed, provisioned or purchased. No live path exists.
+
+---
+
+# WP3 — zero-spend staging preparation (22–23 Nov 2026)
+
+See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
+
+- **Migration 0009** revokes PUBLIC's default USAGE on schema `public`. It was found by the new lockdown script; the test schema now mirrors PostgreSQL defaults.
+- **Trusted client-IP chain:** the web proxy asserts the end-user IP; the API trusts it only with the proxy secret; rate limits are per end user.
+- **Executable lockdown verification scripts**, also run in CI.
+- **Staging documents:** architecture decision (Render PostgreSQL recommended; DEC-011 awaits the founder), cost model, environment matrix, Supabase verification package, operations runbook, and a draft Render blueprint (not applied).
+- **Read-only vendor inspection:** nothing provisioned on Render. Resend is on the Free plan with no domains, and its only API key belongs to FortaFlow and must not be reused.
+- **Local test counts:** domain 104, venues 14, API 92, E2E 9 (219). The hosted CI result for the WP3 commit is recorded on its run.
+
+---
+
+# WP3 correction — zero-cost infrastructure and free-tier staging (23 Nov 2026)
+
+**Founder constraint:** staging and the current phase cost exactly **$0**. The paid scenarios are withdrawn. See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md) §2 (Z1–Z9) and [ADR-014](adr/014-zero-cost-staging-topology.md).
+
+- **Selected design (DEC-011 input):**
+  - one Render Free service runs Next.js (public) and the API (loopback) via `scripts/staging/start-single-service.mjs`;
+  - Neon Free PostgreSQL 16;
+  - local-only staging and Supabase Free as fallbacks;
+  - Cloudflare Pages/Workers rejected on evidence.
+- **Neon emulation:**
+  - `scripts/db/neon-emulation-test.sh`, a new CI step, runs with a non-superuser owner;
+  - migrations, lockdown, 15/15 runtime refusals and the full integration suite pass;
+  - console-style roles are rejected.
+- **Honest email:**
+  - `Mailer.deliverable` and `GET /auth/capabilities`;
+  - deployed reset returns 503 `EMAIL_DELIVERY_UNAVAILABLE` with no token;
+  - the UI shows that email is unavailable.
+- **argon2id concurrency** is bounded to 2 per process, for the 512 MB instance.
+- **Backups:**
+  - encrypted backup/restore scripts (`pg_dump` → `age`);
+  - the drill found the `apply_app_grants()` EXECUTE gap after a privilege-less restore, which is fixed by **migration 0010** and **check R7**.
+- **Release and monitoring:**
+  - procedural release control (branch-protection.md §5);
+  - daily free health workflow (inert until `STAGING_BASE_URL` is set).
+- **No change to the money, paper-only, report-before-submission or tenant-isolation code paths.** Nothing provisioned, deployed or purchased; no card added.

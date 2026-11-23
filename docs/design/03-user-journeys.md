@@ -3,7 +3,7 @@
 Each journey lists its trigger, steps, decision points, failure branches and the screens involved
 (prototype routes in brackets). Diagrams are Mermaid, so they render on GitHub.
 
-## J1 — Registration, verification and onboarding (FR-001, DEC-018)
+## J1 — Registration, verification and onboarding (FR-001, owner identity direction (22 Nov, unnumbered))
 
 ```mermaid
 flowchart LR
