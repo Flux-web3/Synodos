@@ -111,7 +111,7 @@ policy. Evidence comes from:
 | Question | Finding | Label |
 | --- | --- | --- |
 | CI on private repo, Free | Runs succeed (2,000 min/month). The new CI adds about 3–4 min per run (emulations, pooler, embedded E2E) | Verified (runs) |
-| Branch protection / rulesets | Not active; may not be enforceable on Free private repos | Verified (API) |
+| Branch protection / rulesets | Not active (`protected: false`; no rulesets). GitHub docs require Pro+ for private repositories; connected account plan not visible. The integration cannot write admin settings | Verified (API, 23 Nov); plan gate documented in `branch-protection.md` |
 | Owner credentials | **Never** stored as repository secrets. Migrations and backups run from the owner's workstation (session pooler). Vercel holds only runtime-tier secrets | Decision |
 
 ## 3. Backend: what serverless requires, and what was built
