@@ -57,7 +57,7 @@ Project settings:
 
 | Setting | Value |
 | --- | --- |
-| Organisation | **A separate SYNODOS org** (not "FortaFlow Org") |
+| Organisation | **A separate SYNODOS org** (not "FortaFlow Org"), created only after one existing account-wide Free-project slot has been freed by explicitly pausing a current project |
 | Data API | **Disabled** (Integrations → Data API) |
 | SSL enforcement | On |
 | Runtime role | `synodos_app`, created **with SQL** by `postgres` (`scripts/db/create-app-role.sql`, including `ALTER ROLE … SET statement_timeout`) |
