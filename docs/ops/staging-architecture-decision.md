@@ -224,8 +224,11 @@ trusts it only with the proxy secret. Lifecycle proof against the installed sour
    - **(a)** keep local-only staging (no cost, no testers);
    - **(b)** ask Vercel in writing whether pre-revenue staging with invited testers is permitted on Hobby;
    - **(c)** approve Vercel Pro. That is outside the $0 constraint and only you can change the constraint.
-2. **B2 (Supabase slot).** Pause or delete one of the two FortaFlow-org free projects (paused projects
-   don't count). Create a **separate SYNODOS organisation** for project separation.
+2. **B2 (Supabase slot).** Supabase's two-active-Free-project quota is counted per Owner/Administrator
+   across all organisations. The founder must explicitly select one existing FortaFlow-org project to
+   pause (preferred; paused projects do not count). Do not delete an existing project to free the slot.
+   Then create a **separate SYNODOS organisation** for project separation; the new organisation does
+   not bypass or increase the account-wide quota.
 3. **Read the Supabase terms** to confirm commercial pre-release use on Free.
 4. Whether FortaFlow's own Vercel deployment has the same Hobby issue is outside SYNODOS scope, but
    worth checking.
