@@ -17,7 +17,7 @@
 | Item | Plan that would make it $0 | $0 today? | Blocker |
 | --- | --- | --- | --- |
 | Web + API (one Vercel project) | Vercel **Hobby** | **No, on terms.** Hobby is "non-commercial personal use only"; commercial use needs Pro | **B1**: founder decision |
-| Database | Supabase **Free** | **No, on quota.** 2 free projects across orgs where you are Owner/Admin, and both are used by FortaFlow Org | **B2**: founder decision (pause or delete one; separate SYNODOS org) |
+| Database | Supabase **Free** | **No, on quota.** 2 active free projects across all orgs where you are Owner/Admin, and both are used by FortaFlow Org | **B2**: founder must select one existing project to pause (preferred; no deletion); separate SYNODOS org is for isolation only and does not add a slot |
 | Source, CI | GitHub Free (private) | Yes: 2,000 Actions min/month; CI ≈ 18–20 min per run | — |
 | Scheduled reconciliation | Vercel Cron (1/day on Hobby) or Supabase `pg_cron` | Yes (within B1/B2) | — |
 | Email | None | Yes (disabled honestly) | Hosted recovery is operator-assisted |
