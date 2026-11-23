@@ -2,11 +2,12 @@ import { notFound } from 'next/navigation';
 import { gateConfig, MAX_SECRET_INPUT, STAGING_ACCESS_SESSION_ROUTE } from '@/lib/stagingGate';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Internal staging access' };
+export const metadata = { title: 'Staging access' };
 
 const NOTICES: Record<string, string> = {
   denied: 'Access was not granted.',
   limited: 'Too many attempts. Wait and try again later.',
+  unavailable: 'Access is temporarily unavailable. Try again later.',
 };
 
 /**
@@ -28,15 +29,22 @@ export default async function StagingAccessPage({
       <div className="auth-card stack">
         <div>
           <div className="auth-brand">SYNODOS</div>
-          <div className="small muted">Internal staging — not a public service</div>
+          <div className="small muted">Staging environment — not a public service</div>
         </div>
         <form className="card" method="post" action={STAGING_ACCESS_SESSION_ROUTE}>
-          <h1>Internal staging access</h1>
+          <h1>Staging access</h1>
           <p className="small muted">
-            This environment is restricted to the SYNODOS founder for internal testing. Enter the
-            staging access key to continue to the SYNODOS sign-in. This is not your SYNODOS
-            password.
+            This is an access-restricted SYNODOS staging environment for invited testers. It is not
+            the public SYNODOS service.
           </p>
+          <ul className="small muted">
+            <li>The staging access key is not your SYNODOS password.</li>
+            <li>
+              Entering it does not create a SYNODOS account. You still sign in with, or create, your
+              own SYNODOS account.
+            </li>
+            <li>Market data here is synthetic and all trading is simulated (paper only).</li>
+          </ul>
           {notice && (
             <div className="notice notice-error" role="alert">
               {notice}

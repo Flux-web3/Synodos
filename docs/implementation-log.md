@@ -227,3 +227,108 @@ See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
   - **B1:** Vercel Hobby non-commercial terms;
   - **B2:** both Supabase free-project slots are used by FortaFlow Org;
   - **B3:** no free hosted email.
+
+## Phase 2: hosting compliance and closed-beta readiness (23 Nov 2026)
+
+Branch `ccr-96db0a47-351uhr`, restarted from `main` at `ffc99cf` (post-merge CI 45219185508 green).
+Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-compliance-assessment.md).
+
+- **Verified state:**
+  - `main` is `ffc99cf`;
+  - PRs #1–#3 are merged, with none open;
+  - the repository is private;
+  - `main` is unprotected (404 "Branch not protected"; rulesets `[]`).
+- **Accounts (read-only):**
+  - Supabase "FortaFlow Org" holds 2 active FortaFlow projects;
+  - neither is unused (staging: 19 migrations, no users; the older project has 5 users and 6 Edge
+    Functions);
+  - the FortaFlow Vercel project uses both (Production/Preview, inferred);
+  - no change made.
+- **Experiments (local, no deploy):**
+  - the real API bundle fails to start in workerd;
+  - Fastify cannot start in Workers (`new Function` forbidden);
+  - `pg` works over Workers sockets;
+  - WASM argon2 is blocked (runtime compile);
+  - **Node** CPU benchmarks on this host, not Workers CPU measurements (corrected in revision 2):
+    argon2id native 13.1 ms / WASM 77.2 ms; PBKDF2 100k 15.6 ms / 600k 97.7 ms;
+  - **Node** process CPU per request: paper entry 20.5 ms, login 22.8 ms;
+  - OpenNext builds the web (1.26 MiB gzip), but returns 500 after the gate on its experimental Node
+    middleware;
+  - vinext builds, but the gate env was not applied in preview.
+- **Code (`9805c04`):**
+  - shared staging-gate attempt counter (`POST /internal/staging-gate/attempt`, PostgreSQL, fail closed);
+  - `/api/internal/*` refused by the web proxy;
+  - 6 API tests, 2 web unit tests and 1 E2E test (mutation-checked).
+- **Gates:**
+  - format, lint and typecheck: clean;
+  - tests: domain 104, venues 14, API 128, scripts 21;
+  - build: clean;
+  - E2E: HTTP 20/20; embedded 9 passed, 1 skipped (by design).
+- **Docs:**
+  - assessment;
+  - provider enquiry drafts (not submitted);
+  - dated notes in the decision record, ADR-014, security, branch protection and readiness.
+- **Not done:**
+  - nothing deployed, created, paused, upgraded, submitted or sent;
+  - no repository settings changed.
+- **Open, for the founder:**
+  - submit the enquiries;
+  - choose a project to pause (if any);
+  - confirm the GitHub plan;
+  - decide DEC-011.
+
+### Phase 2, revision 2: independent review of PR #4 (23 Nov 2026)
+
+- **Embedded gate gap: root cause.**
+  - Embedded mode has one environment, so `APP_ENV=staging` also enforces the API's deployed validation.
+  - The earlier manual run was correctly refused (TLS disabled, `COOKIE_SECURE=false`, http origin).
+  - **Fix:** a test fixture that meets staging requirements: a throwaway CA, PostgreSQL TLS `verify-full`,
+    a local HTTPS edge, and two embedded instances. No validation was relaxed.
+  - New suite `test:e2e:embedded-staging` (8 tests), added as a CI step. Mutation-checked.
+- **Security fixes:**
+  - **S12 (Medium):** one client can no longer drain the global gate budget.
+  - **S11 (Low):** rate-limit slot collisions can only extend a window.
+  - Both are mutation-checked, and neither needs a migration.
+- **Operations:**
+  - once-per-window alert log `staging_gate.global_limit_reached`;
+  - operator reset `admin:staging-gate-reset` (runtime role, no HTTP route); revision 3 makes it
+    staging-only and transactional, and corrects its attribution (system-recorded, operator-initiated).
+- **Copy:** the staging-access page now describes invited testers, the non-password key, the separate
+  SYNODOS account, and synthetic paper-only data.
+- **Docs corrected:**
+  - capacity: High ≈ 1.7 months to 500 MB (was "~5 months"); measurement clarified (1.34 MB over 28
+    trades; 14 MB is the whole database);
+  - GitHub Pro inference withdrawn;
+  - Cloudflare evidence split into direct workerd results and Node benchmarks;
+  - lockout trade-off and rate-limit store review documented.
+- **Tests:** see the PR #4 description and the assessment §12.1 for exact counts.
+
+### Phase 2, revision 3: second follow-up review of PR #4 (23 Nov 2026)
+
+Findings from PR #4 comment 7116890776, all fixed on the PR branch:
+
+- **S14 (Medium):** the operator CLI was not environment-scoped. It now checks for exactly
+  `APP_ENV=staging` before config and before any pool exists; any other value exits 3 and nothing
+  changes.
+  - CLI spawn tests: 6 refusals, 0 connections; the real DB is unchanged.
+  - Staging passes the guard, is validated, then connects.
+  - The embedded E2E also checks a refusal.
+- **S15 (Medium):** the reset and its audit event now run in one `withTransaction`. Real-PostgreSQL
+  trigger failure injection showed that a failing counter update or a failing audit insert rolls back
+  everything, and the call rejects.
+- **S16 (Medium, availability):** the in-memory first layer now uses the same rule as the shared layer:
+  an over-limit client does not count globally. The overflow bucket is bounded and fail-safe. One older
+  unit assertion encoded the old behaviour and was updated deliberately.
+- **S17 (Low):** attribution is now truthful.
+  - Actor SYSTEM, no actor id.
+  - Metadata: `initiatedVia`, `databaseRole` (shared runtime role) and
+    `attribution: operator-initiated; not individually authenticated`.
+  - A correlation id is printed for the ops log.
+  - No migration.
+- **Docs:** the Supabase restore window is 90 days (conservative) repository-wide. The 1-year
+  statements are marked superseded/conflicting. Enquiry Q6 is kept.
+- **Mutation checks:**
+  - CLI guard: 6 tests fail;
+  - transaction: 2 fail;
+  - local drain: 3 fail;
+  - S12 and S11 re-checked: 1 each.

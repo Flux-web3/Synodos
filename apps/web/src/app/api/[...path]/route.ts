@@ -3,6 +3,7 @@ import { apiFetch } from '@/lib/apiTransport';
 import { serverApiHeaders, trustedClientIp } from '@/lib/serverEnv';
 import {
   gateConfig,
+  isForwardableApiPath,
   SCHEDULED_TRIGGER_PATH,
   STAGING_ACCESS_COOKIE,
   stripAccessCookie,
@@ -46,6 +47,13 @@ async function forward(
   const { path } = await ctx.params;
   // Dot segments are refused outright: they could re-target the upstream URL after normalisation.
   if (!path.every((p) => PATH_SEGMENT.test(p) && p !== '.' && p !== '..')) {
+    return Response.json(
+      { error: { code: 'NOT_FOUND', message: 'Route not found' } },
+      { status: 404 },
+    );
+  }
+  // Internal API routes (e.g. the gate's shared attempt counter) are server-to-server only.
+  if (!isForwardableApiPath(`/api/${path.join('/')}`)) {
     return Response.json(
       { error: { code: 'NOT_FOUND', message: 'Route not found' } },
       { status: 404 },

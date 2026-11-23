@@ -269,3 +269,16 @@ test('the scheduled reconciliation trigger passes the gate only with the API bea
   // Without CRON_SECRET configured (the open stack) the route does not exist at all.
   expect((await request.get(`${OPEN}/api/internal/reconcile`)).status()).toBe(404);
 });
+
+test('internal API routes are not reachable from a browser, even with access', async ({
+  request,
+}) => {
+  const cookie = await grantedCookie(request, '203.0.113.153');
+  for (const path of ['/api/internal/staging-gate/attempt', '/api/Internal/staging-gate/attempt']) {
+    const res = await request.post(path, {
+      headers: { cookie, 'x-synodos-csrf': '1', origin: GATED },
+      data: {},
+    });
+    expect(res.status(), path).toBe(404);
+  }
+});
