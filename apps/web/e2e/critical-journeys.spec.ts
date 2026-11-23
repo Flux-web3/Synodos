@@ -84,6 +84,9 @@ test('responses carry a strict nonce-based CSP', async ({ page }) => {
   expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
   expect(csp).not.toContain('unsafe-inline');
   expect(csp).toContain("frame-ancestors 'none'");
+  // Behind an HTTPS edge (Vercel sets x-forwarded-proto) mixed content is upgraded as well.
+  const https = await page.request.get('/login', { headers: { 'x-forwarded-proto': 'https' } });
+  expect(https.headers()['content-security-policy']).toContain('upgrade-insecure-requests');
 });
 
 test('probability trade: preview → frozen report → paper fill → exit → closed report', async ({
@@ -172,8 +175,13 @@ test('settings: risk policy versioning and venue permissions', async ({ page }) 
   await expect(page.getByText('version 2')).toBeVisible();
   // Preferences have a real effect: the time zone drives every displayed timestamp.
   await page.getByLabel(/Time zone/).fill('Asia/Tokyo');
+  // Wait for the preferences save itself: the risk-policy section's "Saved" is already visible, so
+  // waiting on the text alone raced the navigation below against the PUT.
+  const prefsSaved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/settings/preferences') && r.request().method() === 'PUT',
+  );
   await page.getByRole('button', { name: 'Save preferences' }).click();
-  await expect(page.getByText('Saved').first()).toBeVisible();
+  expect((await prefsSaved).ok()).toBe(true);
   await page.goto('/markets');
   await expect(page.getByRole('table', { name: 'Markets' })).toContainText('GMT+9');
   await page.goto('/settings');
@@ -185,6 +193,7 @@ test('settings: risk policy versioning and venue permissions', async ({ page }) 
 });
 
 test('the API refuses direct calls that bypass the web proxy', async ({ request }) => {
+  test.skip(process.env.E2E_API_MODE === 'embedded', 'embedded mode has no API listener at all');
   const direct = await request.get('http://127.0.0.1:4100/auth/session');
   expect(direct.status()).toBe(403);
   const health = await request.get('http://127.0.0.1:4100/health/ready');

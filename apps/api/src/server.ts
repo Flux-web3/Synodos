@@ -1,9 +1,8 @@
 import { buildApp } from './app';
 import { loadConfig } from './config';
-import { migrate, migrationStatus, resolveMigrationsDir } from './db/migrate';
+import { migrate, resolveMigrationsDir } from './db/migrate';
 import { createPool } from './db/pool';
-import { runtimePrivilegeProblems } from './db/startupChecks';
-import { reconcileStaleOrders } from './trading/reconciler';
+import { startupProblems } from './runtime';
 import { syncReferenceData } from './trading/referenceData';
 
 const config = loadConfig();
@@ -27,17 +26,10 @@ if (!deployed) {
   if (migrationDb !== db) await migrationDb.end();
 }
 
-const status = await migrationStatus(db, migrationsDir);
-if (!status.upToDate) {
-  const detail = `pending=${status.pending.join(',') || '-'} modified=${status.modified.join(',') || '-'} unknown=${status.unknownApplied.join(',') || '-'}`;
-  if (deployed) fatal(`database migrations are not in sync with this build (${detail})`);
-  console.error(`[startup] WARNING: migrations out of sync (${detail})`);
-}
-
-const privilegeProblems = await runtimePrivilegeProblems(db);
-if (privilegeProblems.length) {
-  if (deployed) fatal(`runtime database role is over-privileged: ${privilegeProblems.join('; ')}`);
-  console.error(`[startup] WARNING (local/test only): ${privilegeProblems.join('; ')}`);
+const problems = await startupProblems(db, migrationsDir, config.DATABASE_POOL_MODE);
+for (const p of problems) {
+  if (deployed) fatal(p);
+  console.error(`[startup] WARNING (local/test only): ${p}`);
 }
 
 await syncReferenceData(db);
@@ -45,29 +37,11 @@ await syncReferenceData(db);
 const app = await buildApp({ config, db, migrationsDir });
 
 // Stale-order reconciliation: runs once now, then periodically. Moves to the background worker in
-// the next milestone (ADR-005); the function is idempotent and safe to run from several processes.
+// the next milestone (ADR-005); the sweep is idempotent and safe to run from several processes.
+await app.reconcile.runNow();
 let reconcileTimer: NodeJS.Timeout | undefined;
-let reconciling = false;
-async function reconcileOnce(): Promise<void> {
-  if (reconciling) return;
-  reconciling = true;
-  try {
-    const r = await reconcileStaleOrders(db, {
-      now: new Date(),
-      authorizedTtlMs: config.ORDER_AUTHORIZED_TTL_MS,
-      unknownTtlMs: config.ORDER_UNKNOWN_TTL_MS,
-    });
-    if (r.expired.length || r.failed.length || r.leftForManualReview.length)
-      app.log.warn({ reconcile: r }, 'reconciled stale orders');
-  } catch (err) {
-    app.log.error({ err }, 'stale-order reconciliation failed');
-  } finally {
-    reconciling = false;
-  }
-}
-await reconcileOnce();
 if (config.RECONCILE_INTERVAL_MS > 0) {
-  reconcileTimer = setInterval(() => void reconcileOnce(), config.RECONCILE_INTERVAL_MS);
+  reconcileTimer = setInterval(() => void app.reconcile.runNow(), config.RECONCILE_INTERVAL_MS);
   reconcileTimer.unref();
 }
 

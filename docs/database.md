@@ -1,6 +1,6 @@
 # Database schema and migrations
 
-PostgreSQL 16, vendor-portable (runs locally, on Supabase or on Render PostgreSQL — see ADR-004).
+PostgreSQL 16 (15+ supported), vendor-portable: runs locally, on Supabase (the staging target) or any managed PostgreSQL. See ADR-004.
 Migrations live in `apps/api/migrations` and are applied in filename order by `apps/api/src/db/migrate.ts`.
 
 ## Migration rules
@@ -38,9 +38,13 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
 
 **Managed providers:**
 
-- On **Neon**, run that script as the project owner. Never create the runtime role in the Neon console:
-  console roles join `neon_superuser`, which can read and write every table, and the startup check refuses
-  them. `scripts/db/neon-emulation-test.sh` proves both points in CI.
+- On **Supabase** (the target), run that script as `postgres`, a non-superuser with CREATEROLE, through the
+  **session** pooler. It also sets the role-level `statement_timeout` that transaction-mode pooling needs.
+  On **Neon**, never create the runtime role in the console: console roles join `neon_superuser`, which can
+  read and write every table. `scripts/db/provider-emulation-test.sh` (`PROVIDER=supabase|neon`) proves
+  both shapes in CI, including rejection of a BYPASSRLS or console-created runtime role.
+- **0011** adds `rate_limit_slots`: the shared, bounded (65,536 slots), hash-keyed rate-limit counters for
+  serverless. The runtime may SELECT, INSERT and UPDATE(bucket_key, hits, window_ends_at) only.
 - `apply_app_grants()` is owner-only, and since **0010** it re-revokes PUBLIC's EXECUTE on itself every
   time it runs. That makes it safe after a `pg_restore --no-privileges`.
 

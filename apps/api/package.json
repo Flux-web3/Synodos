@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrateCli.ts",
-    "db:migrate:deploy": "node dist/db/migrateCli.js"
+    "db:migrate:deploy": "node dist/db/migrateCli.js",
+    "admin:reset-link": "node dist/admin/resetLinkCli.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

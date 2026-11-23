@@ -6,7 +6,12 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const external = Object.keys(pkg.dependencies ?? {}).filter((d) => !d.startsWith('@synodos/'));
 
 await build({
-  entryPoints: ['src/server.ts', 'src/db/migrateCli.ts'],
+  entryPoints: [
+    'src/server.ts',
+    'src/serverless.ts',
+    'src/db/migrateCli.ts',
+    'src/admin/resetLinkCli.ts',
+  ],
   outdir: 'dist',
   bundle: true,
   platform: 'node',

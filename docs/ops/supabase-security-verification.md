@@ -1,15 +1,35 @@
 # Supabase security verification package (executable; **not yet run on a real project**)
 
-**Status:** prepared and verified **locally only**, against PostgreSQL 16 with emulated
-`anon`/`authenticated`/`service_role` roles. **No Supabase project was created or touched.** Real-project
-verification is **OUTSTANDING**. It is required before any staging traffic if Supabase is used.
+**Status:** Supabase is the **target** staging database ([ADR-014](../adr/014-zero-cost-staging-topology.md)).
+This package is:
 
-> **Zero-cost update (23 Nov 2026):** the recommended staging database is **Neon Free**
-> ([ADR-014](../adr/014-zero-cost-staging-topology.md)). This package now applies only if **Supabase Free**
-> becomes the fallback. The free tier has no backups and pauses after 7 days of inactivity.
->
-> - The scripts and migrations 0007–0010 stay in place, and run on every CI build.
-> - Check **R7** (migration 0010) is new and applies here too.
+- **verified locally only**, in a **Supabase-shaped emulation** (non-superuser `postgres` owner, Data API
+  roles, legacy default privileges) that runs on every CI build;
+- **not run against a real Supabase project.** No project was created or modified. Real-project
+  verification is **OUTSTANDING** and is a precondition for admitting any tester (§4).
+
+### Supabase-shaped emulation evidence (local + CI, 23 Nov 2026)
+
+`PROVIDER=supabase scripts/db/provider-emulation-test.sh`, against a cluster whose superuser is
+`supabase_admin`. As the non-superuser owner `postgres` it runs:
+
+- `create-app-role.sql` → **PASS**;
+- migrations 0001–0011 twice (idempotent) → **PASS**;
+- `verify-lockdown.sql` → **OVERALL PASS**, including R5/R7; L4 is a WARN by design, from
+  `supabase_admin`'s default privileges;
+- `verify-runtime-negative.sql` → **15/15 refused**;
+- the full API integration suite → **122/122**;
+- negative control: a BYPASSRLS runtime role holding every runtime grant → lockdown R1 **FAIL** and the
+  startup check reports BYPASSRLS. A server would refuse it.
+
+Transaction pooling, as used on Vercel (Supavisor :6543), is stood in for by **PgBouncer in transaction
+mode** with prepared statements disabled:
+
+- a client sending `statement_timeout` as a startup parameter is **rejected**;
+- the role-level timeout is in effect;
+- the **full integration suite (122/122)** passes through the pooler.
+
+That is a simulation, not Supavisor.
 
 ## 1. What this package proves
 
@@ -46,13 +66,22 @@ only counts SQLSTATE `42501` (privilege refused) or `23514` (CHECK) as a pass. A
 
 ## 3. Procedure for a real Supabase project (owner-authorised; zero cost on the Free plan)
 
-**Owner authorisation required:**
+**Owner authorisation required** (blocker B2: both active Free-project slots are currently used by
+FortaFlow Org):
 
-1. Permission to create **one throwaway Supabase project** (Free plan, $0, no payment method), or to use
-   an existing empty project.
-2. Permission for an operator to hold that project's `postgres` password and the throwaway
+Supabase counts the two active Free projects per member across **all** Free organisations where that
+member is an Owner or Administrator. A separate SYNODOS organisation is useful for resource isolation,
+but it does not provide an extra free-project slot.
+
+1. The founder must explicitly select one existing active Free project to **pause** (preferred, because
+   pausing preserves its data, frees the active-project slot, and Supabase currently allows restoration
+   for up to one year). Do not pause or delete either current project without that selection. Do not
+   delete an existing project merely to free quota.
+2. Once the slot is available, permission to create the SYNODOS staging project in a **separate SYNODOS
+   organisation** (Free plan, $0, no payment method).
+3. Permission for an operator to hold that project's `postgres` password and the throwaway
    `synodos_app` password for the duration of the test.
-3. Agreement to **delete the project afterwards**.
+4. For a throwaway verification project only: agreement to **delete it afterwards**.
 
 Do not run this against a project holding any real data.
 
@@ -100,7 +129,30 @@ curl -s -w '\nHTTP-2 GraphQL: %{http_code}\n' "https://<ref>.supabase.co/graphql
 **Note on the PITR/backups test:** Free projects have no backups. The restore drill runs against the
 chosen staging plan (see the operations runbook) and is not part of this package.
 
-## 4. Acceptance report template
+## 4. Pre-tester checklist (all must pass on the REAL project before any external tester is admitted)
+
+| # | Check | How | Pass criterion |
+| --- | --- | --- | --- |
+| P1 | One account-wide Free-project slot has been freed by explicitly pausing an existing project; SYNODOS project is in a **separate SYNODOS organisation**, Free plan, **no payment method** | Confirm paused project and quota in dashboard; then Organisation → Billing | Slot available; correct org; no card |
+| P2 | **Data API disabled** | Dashboard → Integrations → Data API | Off; HTTP-1/HTTP-2 below return no SYNODOS data |
+| P3 | SSL enforcement on; server root certificate downloaded | Dashboard → Database → Settings | On; `verify-full` connection succeeds |
+| P4 | Owner is `postgres`: **not superuser**, has CREATEROLE | `SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user` | `f`, `t` |
+| P5 | Runtime role created **with SQL**, carries a role-level `statement_timeout` | `create-app-role.sql`; `SELECT rolconfig FROM pg_roles WHERE rolname = 'synodos_app'` | Contains `statement_timeout=10s` |
+| P6 | Migrations 0001–0011 applied via the **session** pooler (:5432) | `db:migrate:deploy`; I3 | 11 applied; a re-run applies 0 |
+| P7 | Public and anonymous access | `verify-lockdown.sql` L1, L2, L6 | PASS |
+| P8 | `anon` / `authenticated` / `service_role` privileges and default privileges | L1–L4 (L4 WARN acceptable only with L5 PASS) | PASS (L4 WARN) |
+| P9 | Runtime boundaries: no superuser/CREATEROLE/CREATEDB/BYPASSRLS, not an owner member, no CREATE, no DELETE/TRUNCATE, column UPDATE allowlist, no UPDATE on append-only tables, no EXECUTE on admin functions | R1–R7 | PASS |
+| P10 | Owner/runtime separation | R2 | PASS |
+| P11 | Integrity triggers enabled; PAPER CHECKs; append-only guarantees; order/position identity protection | I1, I2; `verify-runtime-negative.sql` | PASS; **15/15** refused |
+| P12 | Unauthorised updates and deletes refused | `verify-runtime-negative.sql` | 15/15 (42501/23514 only) |
+| P13 | TLS on the runtime connection | I4; API readiness with `DATABASE_SSL=verify-full` | `ssl = t`; readiness 200 |
+| P14 | Transaction pooler works for the runtime | API with `DATABASE_POOL_MODE=transaction` at :6543 reaches readiness; one paper trade end to end | Readiness 200; report VERIFIED |
+| P15 | Data API exposure over HTTP | HTTP-1 / HTTP-2 below | No rows; no SYNODOS types |
+| P16 | Backup and restore drill against this project (session pooler) | Runbook §3 | Restore PASS; lockdown PASS on the restored copy |
+
+Record the results in the template below and attach them to DEC-011.
+
+## 5. Acceptance report template
 
 ```
 SYNODOS — Supabase lockdown verification
@@ -118,7 +170,7 @@ OVERALL: PASS / FAIL      Deviations and decisions: ______
 Project deleted after test: yes/no (timestamp) ______      Signed: ______
 ```
 
-## 5. Remediation if a check fails
+## 6. Remediation if a check fails
 
 | Failing check | Action |
 | --- | --- |

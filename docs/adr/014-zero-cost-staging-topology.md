@@ -1,67 +1,113 @@
-# ADR-014 — Zero-cost internal staging topology
+# ADR-014 — Staging topology: one Vercel project (web + in-process API) + Supabase + GitHub
 
-**Status:** Proposed (input to DEC-011; the founder decides) · **Date:** 23 Nov 2026
-**Constraint (binding, founder, 23 Nov 2026):** the initial staging environment and the current development
-phase cost exactly **$0**. No payment card, trial, paid plan, domain or paid email.
+**Status:** Proposed — **technically implemented and locally tested; hosted use blocked** (see Blockers).
+The founder decides under DEC-011.
+**Date:** 23 Nov 2026 (revised the same day; supersedes the Render Free + Neon Free version of this ADR)
+**Constraints (founder):**
+
+- infrastructure spend is exactly **$0**;
+- preferred stack: **Vercel + Supabase + GitHub**, the FortaFlow pattern;
+- Render is not a dependency;
+- external testers are the goal;
+- Observe + Paper only.
+
 **Full analysis:** [docs/ops/staging-architecture-decision.md](../ops/staging-architecture-decision.md)
 
 ## Context
 
-The application is a Next.js server (nonce CSP middleware, server-rendered session checks, a runtime
-`/api/*` proxy that adds the proxy secret) in front of a Fastify API and PostgreSQL. Static hosting cannot
-run any of those server parts.
+SYNODOS has three parts:
 
-On Render's Free plan, a web service can send private-network traffic but cannot receive it. A separate free
-API service would therefore need a public URL. The free instance-hour allowance (750 per workspace per month)
-also covers only one service running all month.
+- **Web:** a Next.js 16 server app with nonce CSP middleware, server-rendered session checks, and a
+  same-origin `/api/*` proxy that adds the internal proxy secret.
+- **API:** a Fastify 5 application that was written as a long-running process. It calls `listen()`, does
+  startup verification, and runs a `setInterval` reconciler.
+- **Database:** PostgreSQL. It separates the owner role from the runtime role, has lockdown migrations
+  (0007–0011) and append-only integrity triggers.
 
-## Decision
+Serverless hosting breaks three assumptions of a long-running process:
 
-1. **One Render Free web service runs both processes** through `scripts/staging/start-single-service.mjs`:
-   - Next.js listens on the public `$PORT`. The API listens on **127.0.0.1** only. The proxy-secret check
-     stays on as a second layer.
-   - The launcher refuses to start if the schema-owner credential (`DATABASE_MIGRATION_URL`) is present in
-     the runtime environment.
-   - The web process receives an allowlisted environment, so it gets no database URL.
-   - If either process exits, the whole unit stops and the platform restarts it.
-2. **Neon Free PostgreSQL 16** (no card, no overage billing; it suspends instead) is the database:
-   - TLS is `verify-full`, using Neon's publicly trusted certificate chain.
-   - The runtime role `synodos_app` is created **with SQL** by the owner, never through the Neon console.
-     Console-created roles join `neon_superuser`, which can read and write every table. The startup check
-     and `verify-lockdown.sql` reject such a role; this is tested in emulation.
-3. **Migrations are an owner step from a workstation**, before a manual deploy. The free plan has no
-   pre-deploy command, and the owner credential is never stored on the host. The deployed server still
-   refuses to start on migration drift.
-4. **Hosted email is disabled.** The API reports `passwordResetEmail: false`. Reset requests return
-   `503 EMAIL_DELIVERY_UNAVAILABLE` before any lookup or token creation. The UI says so.
-5. **Backups are logical and encrypted:** `pg_dump` is piped to `age` using a public-key recipient. The file
-   is stored locally, and the restore is verified by script. No managed backup or PITR is relied on.
-6. **Local-only staging is the fallback** if the founder rejects the providers' terms for this use.
+- there is no `listen()`;
+- there is no timer;
+- in-memory state, such as rate-limit counters, is per instance.
+
+## Decision (target architecture)
+
+1. **One Vercel project** (root `apps/web`) serves the web app. The **Fastify API runs in-process** in the
+   same function (`API_EMBEDDED_MODULE` → `apps/api/dist/serverless.js`, loaded by
+   `apps/web/src/lib/apiTransport.ts`).
+   - There is **no API URL** that could bypass the proxy.
+   - The proxy secret, CSRF, session, security-header and rate-limit hooks still run on every request.
+     Dispatch goes through `app.inject()`, which runs the full Fastify lifecycle.
+   - Each request is one invocation, with one cold start, not two.
+2. **`apps/api/src/serverless.ts`** is the request handler.
+   - It never calls `listen()`.
+   - It initialises once per instance (memoised, safe under concurrent first requests).
+   - It verifies migrations and runtime-role privileges, and never migrates.
+   - It fails closed with a 503 on any problem. After a back-off it retries, without crash-looping.
+3. **Reconciliation without a timer.** Each instance sweeps on incoming requests, at most once per
+   `RECONCILE_INTERVAL_MS`, which is the same cadence as the server timer. A bearer-authenticated
+   `/internal/reconcile` covers idle periods:
+   - Vercel Cron calls it daily, the most Hobby allows;
+   - Supabase `pg_cron` + `pg_net` can call it every minute if wanted.
+
+   **TTLs are unchanged.**
+4. **Shared rate limiting** (`RATE_LIMIT_STORE=postgres`, migration 0011):
+   - 65,536 bounded slots, so the table cannot grow without limit;
+   - SHA-256 bucket keys, so no raw IPs are stored;
+   - an atomic upsert on the database clock;
+   - **required for serverless** (startup refuses without it).
+5. **Supabase PostgreSQL:**
+   - The runtime uses **Supavisor transaction mode (:6543)** with `DATABASE_POOL_MODE=transaction`.
+     There are no startup parameters; the role carries `statement_timeout`, and startup refuses without it.
+   - Migrations, backups and verification run from the owner's workstation over a direct or
+     **session-mode** connection.
+   - The Data API is **disabled** in the dashboard, and the 0007–0011 lockdown also neutralises it.
+6. **Client IP:** Vercel overwrites `x-forwarded-for` at its edge, per Vercel's request-header docs. So
+   `TRUSTED_CLIENT_IP_HEADER=x-forwarded-for`, and the proxy-secret / rate-limit ordering keeps forged
+   values out.
+7. **Access control for testers:** the staging access gate (`APP_ENV=staging`) sits in front of the
+   SYNODOS login:
+   - a shared access key, an HMAC-signed `__Host-` cookie with a 12-hour expiry, rate limiting;
+   - the readiness probe and the bearer-authenticated trigger are exempt.
+8. **No hosted email at $0.** Reset requests return 503 and the UI says email is unavailable. Recovery is
+   **operator-assisted** through `admin:reset-link`: identity is verified out of band, and the link is
+   single-use, expiring and audited.
+
+## Blockers (why this is not deployable at $0 today)
+
+| # | Blocker | Evidence | Status |
+| --- | --- | --- | --- |
+| B1 | **Vercel Hobby is non-commercial, personal use only.** Commercial usage is "any Deployment used for the purpose of financial gain of anyone involved in any part of the production of the project". Commercial use requires Pro or Enterprise | Vercel Fair Use Guidelines and Hobby plan page (via Vercel's documentation index and search excerpts; vercel.com fetches are blocked here) | **Blocked: requires founder approval** (pay for Pro outside $0, obtain written permission from Vercel, or stay local) |
+| B2 | **Supabase Free allows 2 active projects per member across all organisations where they are Owner/Admin.** The two current slots are already occupied by projects in "FortaFlow Org" (Free). Creating another organisation does not add a slot; paused projects do not count | Supabase billing docs; read-only org/project listing on 23 Nov | **Requires founder approval:** explicitly select one existing project to pause (preferred; do not delete to free quota). Then create a separate SYNODOS org for isolation only |
+| B3 | **No SYNODOS-approved sender/domain is configured for this $0 phase.** The available Resend credential belongs to FortaFlow and must not be reused; Supabase's built-in SMTP is not intended for production delivery to customers | Supabase Auth SMTP docs; read-only Resend account inspection | Accepted: operator-assisted recovery; revisit a sender/domain separately |
 
 ## Consequences
 
-- Each workspace month allows about 24×31 = 744 awake hours for one service, under 750. Keep-alive pingers
-  are prohibited: they would also exhaust Neon's compute allowance. Cold starts after 15 minutes idle are
-  accepted.
-- Memory: the measured peak was about 300 MB of the 512 MB instance, with web and API together under a
-  20-request concurrent login burst. That burst motivated a fix: argon2id concurrency is now bounded to 2 per
-  process.
-- Deploys restart both tiers together. That is acceptable for single-user internal staging.
-- The Vercel trusted-IP assumption no longer applies. `TRUSTED_CLIENT_IP_HEADER` stays **unset** until
-  Render's header behaviour is verified on the real service. Until then, all users share one auth
-  rate-limit bucket, which fails safe.
-- **Upgrade path:** each paid step is a configuration change that needs a new founder spending decision, not
-  a code change:
-  - split the API into a paid private service;
-  - move to a paid database with PITR;
-  - add a mail provider.
+- The code is host-ready for this topology and is still fully runnable locally (`pnpm dev`, the HTTP-mode
+  E2E stack). Local-only staging remains the working environment until B1 is resolved.
+- CI proves the topology on every PR:
+  - E2E in embedded mode;
+  - the integration suite through a transaction-mode pooler (PgBouncer as a stand-in for Supavisor);
+  - Supabase-shaped and Neon-shaped role emulations;
+  - Vercel config validation.
+- **Not verified against a real provider:**
+  - Vercel packaging of the embedded API (the local file-trace manifest is verified);
+  - Supavisor itself;
+  - Supabase TLS;
+  - the real project's roles, default privileges and Data API switch.
 
 ## Rejected
 
-- **Cloudflare Pages static export:** breaks the server proxy, CSP nonces and server-side session checks.
-- **OpenNext on Workers Free:** the 10 ms CPU and 3 MB limits are too tight for SSR plus auth.
-- **Two free Render services:** the API would be public, cold starts chain, and both share 750 hours.
-- **Render Free PostgreSQL:** expires after 30 days.
-- **Supabase Free:** viable fallback, but it adds a Data API surface that still needs real-project
-  verification, pauses after 7 days of inactivity, and has no backups.
-- **Vercel Hobby:** excluded by its terms.
+| Option | Why |
+| --- | --- |
+| B. A separate Vercel project for the Fastify API | A second public URL that only the proxy secret protects, two cold starts and double invocations. The same Hobby terms block (B1) applies |
+| C. Supabase Edge Functions | A Deno runtime: the Fastify app, `pg` and native argon2 would need a rewrite, with edge CPU limits on argon2id |
+| Render Free + Neon Free (previous version of this ADR) | Render is not in the founder's preferred stack. The internal-testing terms question is similar. Its engineering (lockdown, launcher, backups, gate) is retained and reused |
+| Cloudflare Pages/Workers Free | Cannot run the server proxy, CSP nonces and session checks without weakening them; 10 ms CPU |
+| Vercel Hobby "because it is free" | Terms (B1). Free is not the same as commercially permitted |
+
+## History
+
+- **23 Nov 2026 (earlier):** one Render Free service (web + loopback API) + Neon Free. Superseded by the
+  founder's Vercel + Supabase + GitHub direction. The launcher (`scripts/staging/start-single-service.mjs`)
+  remains for local-only and single-container use.

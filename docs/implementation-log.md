@@ -183,3 +183,47 @@ See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
   - procedural release control (branch-protection.md §5);
   - daily free health workflow (inert until `STAGING_BASE_URL` is set).
 - **No change to the money, paper-only, report-before-submission or tenant-isolation code paths.** Nothing provisioned, deployed or purchased; no card added.
+
+---
+
+# Staging reassessment — Vercel + Supabase + GitHub (23 Nov 2026)
+
+**Founder direction:** Vercel + Supabase + GitHub, $0, external testers, Render not required. See [ops/staging-architecture-decision.md](ops/staging-architecture-decision.md) and the revised [ADR-014](adr/014-zero-cost-staging-topology.md).
+
+- **Baseline (verified):** PR #2 merged as `f11c3aa`; post-merge CI green. The reassessment branch was restarted from it.
+- **Serverless API.** `serverless.ts` is a fetch handler with:
+  - no `listen()`;
+  - memoised init;
+  - verify-only startup that fails closed with 503;
+  - no timers.
+
+  `server.ts` shares the startup and reconcile code (`runtime.ts`).
+- **Single Vercel project.** The web `/api` route and `(app)` layout dispatch to the API in-process (`apiTransport.ts`), so no API URL exists. Supporting pieces:
+  - `vercel.json` (validated by tests);
+  - tracing includes (manifest verified locally);
+  - E2E runs in embedded mode in CI.
+- **Reconciliation:**
+  - request-triggered sweep at the unchanged 30 s interval;
+  - bearer-authenticated `/internal/reconcile` for Vercel Cron (daily), which passes the staging gate only with `CRON_SECRET`.
+- **Rate limiting:**
+  - **migration 0011** adds a shared, bounded PostgreSQL store, required for serverless;
+  - the rate-limit lifecycle is proven against the installed Fastify sources;
+  - argon2 permit-handoff race fixed (adversarial deterministic test); bounded queue → 503.
+- **Supabase.**
+  - `DATABASE_POOL_MODE=transaction` with a role-level `statement_timeout` (enforced at startup); migrations forced to session mode.
+  - `provider-emulation-test.sh` covers both a Supabase shape and a Neon shape.
+  - The full suite also runs through PgBouncer in transaction mode (CI).
+- **Defects fixed:**
+  - the pool had no `'error'` listener, so an idle-connection error crashed the process;
+  - the runtime privilege check now reports missing schema access cleanly;
+  - a latent E2E race in the settings test.
+- **Testers:**
+  - staging access gate (signed `__Host-` cookie, rate limited, prefetch-safe);
+  - operator-assisted password recovery (`admin:reset-link`);
+  - honest "no email" UI.
+- **Backups:** restore requires the checksum and revokes the runtime role's CONNECT if the lockdown fails (drilled).
+- **Not done:** nothing deployed, provisioned or purchased. Vercel and Supabase accounts were inspected read-only.
+- **Blocked:**
+  - **B1:** Vercel Hobby non-commercial terms;
+  - **B2:** both Supabase free-project slots are used by FortaFlow Org;
+  - **B3:** no free hosted email.

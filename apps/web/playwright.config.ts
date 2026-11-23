@@ -17,6 +17,96 @@ const chromiumPath =
   process.env.PLAYWRIGHT_CHROMIUM_PATH ??
   (process.env.CI ? undefined : '/opt/pw-browsers/chromium');
 
+// E2E_API_MODE=embedded runs the whole suite against ONE Next.js server with the API dispatched
+// in-process (apps/web/src/lib/apiTransport.ts), as a single Vercel project would. Default: HTTP mode.
+const EMBEDDED = process.env.E2E_API_MODE === 'embedded';
+const GATED_API_PORT = 4101;
+const GATED_WEB_PORT = 3101;
+const GATED_ORIGIN = `http://localhost:${GATED_WEB_PORT}`;
+/** Test-only scheduler bearer secret (exported for the gate spec). Not a secret. */
+export const E2E_CRON_SECRET = 'e2e-cron-'.repeat(5);
+/** Test-only staging access key (exported for the gate spec). Not a secret. */
+export const E2E_STAGING_ACCESS_SECRET = 'e2e-staging-key-'.repeat(3);
+
+const apiEnv = (origin: string) => ({
+  APP_ENV: 'test',
+  LOG_LEVEL: 'warn',
+  DATABASE_URL: E2E_DB,
+  DATABASE_MIGRATION_URL: E2E_ADMIN_DB,
+  INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
+  WEB_ORIGIN: origin,
+  PUBLIC_WEB_URL: origin,
+  MAIL_TRANSPORT: 'console',
+  AUTH_RATE_LIMIT_PER_MINUTE: '200',
+});
+
+/** API process. Only the first one resets the database; the second waits for it, then serves. */
+const api = (port: number, origin: string, reset: boolean) => ({
+  command: reset
+    ? 'pnpm exec tsx scripts/ensure-app-role.ts && pnpm exec tsx scripts/reset-test-db.ts && pnpm exec tsx src/server.ts'
+    : `until curl -sf http://127.0.0.1:${API_PORT}/health/ready >/dev/null; do sleep 1; done; pnpm exec tsx src/server.ts`,
+  cwd: '../api',
+  url: `http://127.0.0.1:${port}/health/ready`,
+  reuseExistingServer: false,
+  timeout: 90_000,
+  env: {
+    ...apiEnv(origin),
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    // The gated stack's API also serves the scheduled trigger (test-only value, not a secret).
+    ...(reset ? {} : { CRON_SECRET: E2E_CRON_SECRET }),
+  },
+});
+
+const web = {
+  command: `pnpm exec next start --port ${WEB_PORT}`,
+  url: `${WEB_ORIGIN}/login`,
+  reuseExistingServer: false,
+  timeout: 60_000,
+  env: {
+    API_ORIGIN: `http://127.0.0.1:${API_PORT}`,
+    INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
+    // Emulates a platform that overwrites X-Forwarded-For at its edge (Vercel). Test-only: locally the
+    // header is client-supplied, which is exactly why this is opt-in and off by default.
+    TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
+    NEXT_TELEMETRY_DISABLED: '1',
+  },
+};
+
+/** Staging-mode web tier (access gate ON) in front of its own API, for e2e/staging-gate.spec.ts. */
+const gatedWeb = {
+  command: `pnpm exec next start --port ${GATED_WEB_PORT}`,
+  url: `${GATED_ORIGIN}/staging-access`,
+  reuseExistingServer: false,
+  timeout: 60_000,
+  env: {
+    APP_ENV: 'staging',
+    STAGING_ACCESS_SECRET: E2E_STAGING_ACCESS_SECRET,
+    WEB_ORIGIN: GATED_ORIGIN,
+    API_ORIGIN: `http://127.0.0.1:${GATED_API_PORT}`,
+    INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
+    TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
+    NEXT_TELEMETRY_DISABLED: '1',
+  },
+};
+
+/** Single server: release-style reset + migrate, then Next.js with the API in-process. */
+const embeddedWeb = {
+  command:
+    'pnpm --dir ../api exec tsx scripts/ensure-app-role.ts && pnpm --dir ../api exec tsx scripts/reset-test-db.ts && ' +
+    'pnpm --dir ../api exec tsx src/db/migrateCli.ts && ' +
+    `pnpm exec next start --port ${WEB_PORT}`,
+  url: `${WEB_ORIGIN}/login`,
+  reuseExistingServer: false,
+  timeout: 90_000,
+  env: {
+    ...apiEnv(WEB_ORIGIN),
+    API_EMBEDDED_MODULE: new URL('../api/dist/serverless.js', import.meta.url).pathname,
+    TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
+    NEXT_TELEMETRY_DISABLED: '1',
+  },
+};
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -38,41 +128,10 @@ export default defineConfig({
       },
     },
   ],
-  webServer: [
-    {
-      command:
-        'pnpm exec tsx scripts/ensure-app-role.ts && pnpm exec tsx scripts/reset-test-db.ts && pnpm exec tsx src/server.ts',
-      cwd: '../api',
-      url: `http://127.0.0.1:${API_PORT}/health/ready`,
-      reuseExistingServer: false,
-      timeout: 60_000,
-      env: {
-        APP_ENV: 'test',
-        PORT: String(API_PORT),
-        HOST: '127.0.0.1',
-        LOG_LEVEL: 'warn',
-        DATABASE_URL: E2E_DB,
-        DATABASE_MIGRATION_URL: E2E_ADMIN_DB,
-        INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
-        WEB_ORIGIN,
-        PUBLIC_WEB_URL: WEB_ORIGIN,
-        MAIL_TRANSPORT: 'console',
-        AUTH_RATE_LIMIT_PER_MINUTE: '200',
-      },
-    },
-    {
-      command: `pnpm exec next start --port ${WEB_PORT}`,
-      url: `${WEB_ORIGIN}/login`,
-      reuseExistingServer: false,
-      timeout: 60_000,
-      env: {
-        API_ORIGIN: `http://127.0.0.1:${API_PORT}`,
-        INTERNAL_PROXY_SECRET: E2E_PROXY_SECRET,
-        // Emulates a platform that overwrites X-Forwarded-For at its edge (Vercel). Test-only: locally the
-        // header is client-supplied, which is exactly why this is opt-in and off by default.
-        TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
-        NEXT_TELEMETRY_DISABLED: '1',
-      },
-    },
-  ],
+  // Embedded mode has no API listener, so tests that address the API port directly do not apply there;
+  // the staging access gate runs on its own HTTP-mode stack (it needs APP_ENV=staging on the web only).
+  testIgnore: EMBEDDED ? ['**/staging-gate.spec.ts'] : [],
+  webServer: EMBEDDED
+    ? [embeddedWeb]
+    : [api(API_PORT, WEB_ORIGIN, true), web, api(GATED_API_PORT, GATED_ORIGIN, false), gatedWeb],
 });

@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   health:
-    name: Readiness, auth boundary and email honesty
+    name: Readiness and access-gate enforcement
     if: ${{ vars.STAGING_BASE_URL != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -30,7 +30,9 @@ jobs:
             sleep 10
           done
           exit 1
-      - name: Unauthenticated session is refused through the proxy
-        run: test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/auth/session")" = 401
-      - name: The service does not claim email delivery (zero-cost staging has none)
-        run: test "$(curl -s "$BASE/api/auth/capabilities")" = '{"passwordResetEmail":false}'
+      - name: The API is closed without staging access (generic 401)
+        run: test "$(curl -s "$BASE/api/auth/session")" = '{"error":{"code":"ACCESS_REQUIRED","message":"Access required"}}'
+      - name: Pages redirect to the access page (the internal access gate is on)
+        run: |
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$BASE/login")
+          case "$loc" in */staging-access) ;; *) echo "gate not enforcing: $loc"; exit 1 ;; esac

@@ -17,6 +17,7 @@ export type ErrorCode =
   | 'PROVIDER_UNAVAILABLE'
   | 'DATA_RIGHTS_DENIED'
   | 'EMAIL_DELIVERY_UNAVAILABLE'
+  | 'SERVICE_BUSY'
   | 'INTERNAL';
 
 export class AppError extends Error {

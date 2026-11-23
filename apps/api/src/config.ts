@@ -42,6 +42,18 @@ const EnvSchema = z
     RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
     ORDER_AUTHORIZED_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
     ORDER_UNKNOWN_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
+    // Bearer secret for the scheduled reconciliation trigger (GET/POST /internal/reconcile). Unset = the
+    // route does not exist. Serverless hosts need it for idle-period sweeps (Vercel Cron sends it as
+    // `Authorization: Bearer <CRON_SECRET>`).
+    CRON_SECRET: z.string().min(32).optional(),
+    // Where rate-limit counters live. `memory` is per process (correct only with ONE instance);
+    // `postgres` is shared across instances (required for serverless, see db/rateLimitStore.ts).
+    RATE_LIMIT_STORE: z.enum(['memory', 'postgres']).default('memory'),
+    // `session`: direct connection or a session-mode pooler. `transaction`: a transaction-mode pooler
+    // (Supabase Supavisor :6543, PgBouncer) for serverless clients. Transaction poolers reject per-connection
+    // startup parameters, so the statement timeout must then be set on the ROLE (create-app-role.sql);
+    // startup refuses to run in transaction mode without it.
+    DATABASE_POOL_MODE: z.enum(['session', 'transaction']).default('session'),
   })
   .superRefine((env, ctx) => {
     const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';

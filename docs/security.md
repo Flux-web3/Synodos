@@ -14,13 +14,15 @@ assessment before private beta).
 | Identity | **SYNODOS application account only**: argon2id (OWASP params); 256-bit session tokens stored as SHA-256; HttpOnly, SameSite=Lax, Secure (`__Host-` prefix) cookies; idle + absolute expiry; rotation on login; revocation on logout/reset/change. This is not a prediction-market venue login |
 | CSRF | Custom header required on all non-GET requests + Origin check; no CORS |
 | Account enumeration | Generic login error with timing equalisation; reset request always 202. **Gap:** registration returns 409 for an existing email (rate limited) |
-| Brute force | Per-IP rate limit on auth routes. **Gap:** in-memory store (single instance); no per-account lockout |
+| Brute force | Per-IP rate limit on auth routes; on serverless the counters are **shared in PostgreSQL** (`RATE_LIMIT_STORE=postgres`, migration 0011: bounded slots, hashed keys, atomic upsert, fails closed on DB error). The limiter runs **after** the proxy-secret hook (proved against the installed Fastify sources and tests). Argon2id concurrency is bounded (2 per process; queue ≤ 16 → 503), with an atomic permit handoff. **Gap:** no per-account lockout |
 | Proxy trust | `TRUST_PROXY_HOPS=0` (default; never trusts arbitrary `X-Forwarded-For`, tested). The end-user IP comes from `x-synodos-client-ip`, set by the web proxy from a platform header that platform overwrites (`TRUSTED_CLIENT_IP_HEADER`) and accepted **only** with a valid proxy secret. Auth rate limits are therefore per end user and cannot be dodged by forging headers (WP3; API and E2E tests) |
 | Database | Runtime role `synodos_app` cannot DELETE/TRUNCATE/ALTER or disable triggers, and may UPDATE only application-maintained columns (order terms, ownership and portfolios are immutable — 0008); deployed startup aborts if over-privileged; TLS `verify-full` mandatory in production with optional pinned CA |
 | Tenancy | Every user-owned query scoped by `user_id`; cross-tenant tests for reports, exports, exits, portfolio, idempotency keys. **Gap:** no RLS yet (ADR-004) |
 | Financial integrity | DB-level PAPER-only constraints, append-only triggers, report hash verification, idempotency, risk reservations |
 | Exports | Data-rights check for EXPORT purpose; internal user id redacted; CSV formula-injection neutralised; exports audited |
 | Logging | Cookies, auth headers, passwords and tokens redacted; bodies never logged; dev mail printed only in local/test |
+| Staging access gate | `APP_ENV=staging`: every page, prefetch and `/api/*` route requires a signed (HMAC-SHA256), expiring (12 h), `__Host-` HttpOnly Secure SameSite=Strict cookie, obtained with a high-entropy access key. Constant-time comparison; rate limited; same-origin form posts only (Origin or `Sec-Fetch-Site`); fails closed if misconfigured. The key never reaches the client bundle, URLs, logs or the API. Exempt: the access page, `/api/health/ready` (up/down only) and `/api/internal/reconcile` (bearer `CRON_SECRET`) |
+| Serverless runtime | In-process API (no API URL to bypass the proxy); verify-only startup that fails closed with 503 (migration drift, over-privileged role, memory rate-limit store, missing CRON_SECRET or role timeout); pool `'error'` listener; transaction-pooler mode with a role-level statement timeout |
 | Live execution | Structurally absent (ADR-010) |
 | Venue authorization | Disabled, fail-closed model only (`evaluateVenueGrant`, `authorizeLiveOrder` always REJECT; no route, table or connector). Logs and audit metadata redact credential-shaped fields at any depth. See [identity-venue-authorization-audit.md](identity-venue-authorization-audit.md) |
 | Credentials | Current MVP collects no venue-account credentials or authorization and no venue passwords, seed phrases or private keys. Future venue-issued API tokens/keys, if explicitly approved, are not venue passwords and require least privilege, encryption, isolation, revocation and a verified no-withdrawal scope |
@@ -46,9 +48,9 @@ The intended future authority is necessary venue-account/trading reads plus perm
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.
-2. Distributed rate-limit store before running more than one API instance.
+2. ~~Distributed rate-limit store~~ done (migration 0011). The staging-gate attempt limiter is still per instance (the key is high-entropy).
 3. RLS defence in depth once DEC-011 is decided; verify the Supabase `anon`/`authenticated` revocation on a real project.
-4. Production mail transport (Resend) with DPA review.
+4. Production mail transport with DPA review (deferred by the $0 constraint; operator-assisted recovery meanwhile).
 5. Dependency pinning of GitHub Actions to commit SHAs.
 6. Independent security assessment (SYN-36) before private beta.
 7. Branch protection on `main` (not configured); dual-key rotation for `INTERNAL_PROXY_SECRET`.

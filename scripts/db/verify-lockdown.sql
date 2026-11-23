@@ -126,7 +126,9 @@ WITH allowed(t, col) AS (
          ('orders', 'filled_quantity'), ('orders', 'average_fill_price'), ('orders', 'cancel_reason'),
          ('orders', 'reserved_amount'), ('positions', 'quantity'), ('positions', 'cost_basis'),
          ('positions', 'realized_pnl'), ('positions', 'fees_paid'), ('positions', 'status'),
-         ('positions', 'closed_at'), ('positions', 'updated_at'), ('portfolios', 'created_at')),
+         ('positions', 'closed_at'), ('positions', 'updated_at'), ('portfolios', 'created_at'),
+         ('rate_limit_slots', 'bucket_key'), ('rate_limit_slots', 'hits'),
+         ('rate_limit_slots', 'window_ends_at')),
 reference(t) AS (VALUES ('venues'), ('markets')),
 granted AS (
   SELECT c.relname AS t, a.attname AS col
