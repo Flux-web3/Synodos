@@ -9,9 +9,11 @@ Sources, read on 22 Nov 2026:
 - Notion 13 Trade Decision Reports
 - The repository at PR #1 head: routes, API and screens
 
+**Status update (24 November 2026):** The table below records the PR #1 baseline on 22 November; it is not the current implementation state. Open PR #5 now implements the synthetic Signal Registry/version lifecycle, venue matching and `SignalVenueAction` plans, signal-linked paper entry/report freezing, synthetic settlement/scoring/replay, in-app/browser alerts, and the responsive signal/performance UI. PR #5 current head is `02f67e50178d424e5f4daa90849c8f7490c9abcd`; hosted CI run [45456750761](https://github.com/Flux-web3/Synodos/actions/runs/45456750761) passed. PR #5 remains open/unmerged and is not deployed. All data remains synthetic; models are experimental and uncalibrated; no live order path or venue account connection exists. PWA install/offline and Web Push remain outside the current MVP.
+
 ## 1. What the product must be (canonical)
 
-The product is a **mobile-first responsive web/PWA** with **Observe and Paper modes only** (DEC-016). Its
+The product is a **mobile-first responsive web application** with **Observe and Paper modes only** (DEC-016). PWA installation/offline is not current MVP scope. Its
 core object is a **versioned, immutable signal** (Probability/value or Price scalp). Each signal is mapped
 to venue listings with explicit match grades, and each Exact or reviewed-Equivalent listing carries its own
 **SignalVenueAction**: venue-specific entry, exit, stop, max-hold and costs.
@@ -26,7 +28,7 @@ Every signal must answer five questions (spec 17 §1):
 
 ## 2. What the repository does today
 
-| Area | Today (PR #1) | Gap to canonical |
+| Area | PR #1 baseline (22 Nov 2026) | Gap at that baseline |
 | --- | --- | --- |
 | Primary object | **User-entered trade idea**. The user types their own probability in the Probability workspace or a scalp plan in the Scalp workspace | No signal registry, signal versions, venue matching or SignalVenueAction (SYN-78, 81, 82, 89) |
 | Market discovery | Market list and detail over synthetic markets | Becomes the secondary Observe surface; the primary surface is the signal feed |
