@@ -9,14 +9,14 @@
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `GET /auth/session`, reset request/confirm, change | `POST /auth/verify-email/request`, `POST /auth/verify-email/confirm` (single-use, expiring, revocable tokens), `email_verified_at` gate on paper and alert endpoints (owner identity direction (22 Nov, unnumbered)). Resend adapter behind `MAIL_TRANSPORT=resend` |
 | Onboarding | `PUT /settings/preferences` (time zone, TIF) | `user_settings.mode` (`OBSERVE`/`PAPER`), `region`, region allowlist check, onboarding-completed flag |
 | Home | `/portfolio`, `/reports`, `/decisions` | `GET /home/summary` (counts by signal state, alerts unread, limit usage), or client composition |
-| Signals feed / detail | — | `GET /signals?state&strategy&category&sort&cursor`, `GET /signals/:id`, `GET /signals/:id/versions/:v` (immutable), `GET /signals/:id/versions/:v/venue-actions`, `/evidence`, `/underlying` |
-| Watchlist | — | `PUT/DELETE /watchlist/signals/:id` |
-| Paper entry from signal | `POST /paper/preview`, `POST /paper/entries` (user-estimate input) | Accept `{signalId, signalVersion, venueActionId}`. Freeze the signal version and venue action into the snapshot (`tdr-snapshot-v2`). Refuse superseded versions unless explicitly confirmed. Refuse Related/Unverified listings |
+| Signals feed / detail | **Exists in PR #5 (synthetic)**: feed, detail, versions, venue actions, evidence/underlying views | Remaining: rights-cleared real-provider coverage and any later licensed source adapter |
+| Watchlist | **Exists in PR #5**: user-scoped watchlist APIs and UI | Future enhancements only if new requirements are approved |
+| Paper entry from signal | **Exists in PR #5**: signal/action version is frozen into the report snapshot; report commits before simulator submission | Live execution remains absent; real-data availability and model validation remain blocked |
 | Markets | `GET /markets`, `/markets/:id`, `/markets/:id/history` | Add `signalIds`, `rightsState` |
 | Portfolio | `GET /portfolio` | Drawdown series; per-strategy budget usage; `SETTLEMENT` ledger entries |
 | Reports | `GET /reports`, `/reports/:id`, JSON/CSV exports, `POST /paper/reports/:id/exit` | `SETTLED` status, a settlement event, the signal link; PDF later |
-| Performance | — (domain `scoreForecasts` exists) | `forecasts` (append-only), `market_resolutions` (append-only, `source = SYNTHETIC`), a settlement job, `GET /analytics/forecasts?segment=` (user-scoped plus a global published-signal view) |
-| Alerts | — | `alerts` table (dedupe key: user, signal, version, kind), `GET /alerts`, `POST /alerts/read`, preferences in `user_settings` |
+| Performance | **Exists in PR #5 on synthetic data**: persisted forecasts/resolutions, scoring/replay and performance view | Real licensed data, representative resolved outcomes and genuine calibration are not available; synthetic scores are diagnostics only |
+| Alerts | **Exists in PR #5**: opt-in in-app inbox and browser Notification API, version/kind-aware dedupe and rate limits | Web Push, email and SMS are deferred; browser notifications are not a Web Push service |
 | Settings → venue connections | — | **Not in this release.** The disabled slot only; see [venue-account-authorization.md](../venue-account-authorization.md) |
 
 ## 2. Backend capabilities the design depends on (WP4 order)
