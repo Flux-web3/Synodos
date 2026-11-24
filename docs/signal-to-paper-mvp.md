@@ -7,7 +7,7 @@ Not deployed. Every dataset is **SYNTHETIC**, all execution is **PAPER**, and th
 Binding boundaries carried over unchanged:
 - ADR-010: paper only; no live adapter, route, signer, key or credential exists.
 - DEC-011 stays open.
-- No real provider is contacted; no venue credentials are collected.
+- No real provider API or production data feed is connected; separate commercial/regulatory correspondence is in progress. No venue credentials are collected.
 
 ---
 
