@@ -358,11 +358,10 @@ clock mismatch; synthetic snapshot provenance; PR #4 tampered-MAC E2E flake; and
 generation-time rights as current authorization. Policy updates and consuming actions now synchronize;
 historical signal provenance remains immutable.
 
-**Latest verification on this head:** format/lint/typecheck/build pass; domain 149, venues 14, API 173,
-scripts 24; database lockdown pass; runtime-negative 27/27; Supabase/Neon emulation and transaction
-pooler tests pass; HTTP E2E 25/25, embedded 14/14, embedded-staging 8/8; rights regression tests and
-mutation checks pass. Hosted CI run 45395168486 is green on `d888846`. Earlier run 45351595511 passed on
-the superseded `ca37f96` head and is not current-head evidence.
+**Implementation-code verification snapshot:** format/lint/typecheck/build pass; domain 149, venues 14,
+API 173, scripts 24; database lockdown pass; runtime-negative 27/27; Supabase/Neon emulation and
+transaction-pooler tests pass; HTTP E2E 25/25, embedded 14/14, embedded-staging 8/8; rights regression
+tests and mutation checks pass. These detailed local test counts and CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486) refer to implementation-code head `d888846`, not the current PR head. Current PR #5 head `02f67e50178d424e5f4daa90849c8f7490c9abcd` passed hosted CI [45456750761](https://github.com/Flux-web3/Synodos/actions/runs/45456750761) on the exact current head (all three required jobs green). Earlier run 45351595511 on `ca37f96` is superseded.
 
 **Still open:** licensed real-provider data and commercial rights (DEC-015/017); regulatory classification
 of paid/actionable signals (SYN-87); hosting approval under DEC-011 and the $0 constraint; PWA
