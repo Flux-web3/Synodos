@@ -2,14 +2,14 @@
 
 Prediction-market research, intelligence and **paper** trading platform.
 
-> **Release status: Sprint 0 foundation, paper trading only.** There is no real-money execution path,
-> no live trading switch and no approved venue integration. All market data comes from a deterministic
-> mock adapter describing **fictional** markets. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md)
-> and [docs/implementation-log.md](docs/implementation-log.md) for exactly what is verified and what is not.
+> **Default-branch baseline:** Sprint 0 foundation, paper trading only. There is no real-money execution path,
+> no live trading switch and no approved real-venue integration in `main`. The main-branch market catalogue
+> uses a deterministic mock adapter describing **fictional** markets. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md)
+> and [docs/implementation-log.md](docs/implementation-log.md) for the dated implementation evidence.
 
-> **Current delivery boundary (24 November 2026):** The default branch still contains the Sprint 0 foundation described below. Signal-to-Paper implementation is on open, unmerged PR [#5](https://github.com/Flux-web3/Synodos/pull/5), stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4). PR #5 head `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486), but these changes are not in `main` and nothing is deployed. The PR implementation uses synthetic data and paper execution only; models remain experimental and uncalibrated. No commercial data rights or regulatory clearance have been obtained.
+> **Current delivery boundary (24 November 2026):** Signal-to-Paper implementation is in open, unmerged PR [#5](https://github.com/Flux-web3/Synodos/pull/5), stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4). The current PR #5 head is `02f67e50178d424e5f4daa90849c8f7490c9abcd`; hosted CI run [45456750761](https://github.com/Flux-web3/Synodos/actions/runs/45456750761) passed all three required jobs on that exact head. The implementation-code test snapshot on earlier head `d888846` passed run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486). PR #5 is not in `main`, neither PR is merged, and nothing is deployed. The PR implementation uses synthetic data and paper execution only; models remain experimental and uncalibrated. No commercial data rights or regulatory clearance have been obtained.
 
-## What works today (verified locally)
+## What works on `main` (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.
@@ -22,8 +22,10 @@ Prediction-market research, intelligence and **paper** trading platform.
   closure append to the same report. Search, JSON and CSV export.
 - Paper portfolio with append-only ledger, realized P&L from fills and estimated unrealized P&L.
 - Versioned per-user risk policy; data-rights and capability gates that fail closed.
-- Stale-order reconciliation (crash-safe release of risk reservations) and deterministic forecast scoring
-  (Brier, log loss, reliability) in the domain package — scoring is not yet wired to stored forecasts.
+- On `main`, stale-order reconciliation (crash-safe release of risk reservations) and deterministic forecast
+  scoring (Brier, log loss, reliability) exist in the domain package; persisted forecasts are not wired to
+  scoring there. PR #5 adds persisted **synthetic** forecasts/resolutions, scoring, a performance view and
+  walk-forward replay. Those diagnostics do not establish real-world calibration or skill.
 - Deployment safety: least-privilege runtime DB role, fail-loud startup on migration drift or misconfiguration,
   direct-API access refused. **Nothing is deployed** — see [docs/staging-readiness.md](docs/staging-readiness.md).
 
