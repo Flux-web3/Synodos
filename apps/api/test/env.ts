@@ -15,7 +15,7 @@ export const TEST_ADMIN_DATABASE_URL =
  * files whose assertions depend on pipeline state that other files change by moving the injected clock
  * (the shared database is not monotonic in time across files). Names keep the `_test` suffix guard.
  */
-export const ISOLATED_DATABASES = ['rights'] as const;
+export const ISOLATED_DATABASES = ['rights', 'platform'] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);
   u.pathname = u.pathname.replace(/_test$/, `_${name}_test`);

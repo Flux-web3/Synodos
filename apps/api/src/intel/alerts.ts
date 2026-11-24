@@ -166,6 +166,15 @@ export async function deliverAlert(
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
         `alert-rate:${u.user_id}`,
       ]);
+      const dedupeKey = `${payload.signalId}:${payload.version}:${kind}`;
+      const dup = await tx.query(`SELECT 1 FROM alerts WHERE user_id = $1 AND dedupe_key = $2`, [
+        u.user_id,
+        dedupeKey,
+      ]);
+      if (dup.rowCount) {
+        res.duplicates += 1; // a retried delivery: neither a new alert nor a rate-limit event
+        continue;
+      }
       if ((await alertsInLastHour(tx, u.user_id, now)) >= ALERT_RATE_LIMIT_PER_HOUR) {
         res.rateLimited += 1;
         continue;
@@ -183,7 +192,7 @@ export async function deliverAlert(
           payload.signalId,
           payload.version,
           kind,
-          `${payload.signalId}:${payload.version}:${kind}`,
+          dedupeKey,
           text.title,
           text.body,
           expiresAt,

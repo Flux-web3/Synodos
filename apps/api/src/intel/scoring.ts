@@ -87,10 +87,10 @@ export async function scoreSignals(
       WHERE (v.publication ->> 'publishable')::boolean IS TRUE
         AND NOT EXISTS (SELECT 1 FROM signal_evaluations x WHERE x.signal_id = v.signal_id AND x.version = v.version AND x.methodology_version = $1)
         AND (
-          (s.strategy = 'PRICE_SCALP' AND v.created_at + make_interval(secs => (v.content ->> 'maxHoldSeconds')::int) <= $2)
+          (s.strategy = 'PRICE_SCALP' AND (v.content ->> 'generatedAt')::timestamptz + make_interval(secs => (v.content ->> 'maxHoldSeconds')::int) <= $2)
           OR (s.strategy = 'PROBABILITY_VALUE' AND r.outcome IN ('YES', 'NO', 'VOID'))
         )
-      ORDER BY v.created_at, v.signal_id, v.version
+      ORDER BY (v.content ->> 'generatedAt')::timestamptz, v.signal_id, v.version
       LIMIT $3`,
     [EVAL_METHODOLOGY, iso(now), o.limit ?? 2000],
   );
@@ -112,7 +112,7 @@ export async function scoreSignals(
       const res = r.resolution!;
       horizonSeconds = Math.max(
         1,
-        Math.round((Date.parse(c.expiresAt) - r.created_at.getTime()) / 1000),
+        Math.round((Date.parse(c.expiresAt) - Date.parse(c.generatedAt)) / 1000),
       );
       const actionable = r.actions.filter((a) => a.status === 'ACTIONABLE');
       const sideWon = res === 'VOID' ? null : won(c.outcomeId, res);
@@ -152,7 +152,7 @@ export async function scoreSignals(
         outcome = { exit: 'NO_PLAN' };
         benchmark = { label: 'contract-price-path', source: null };
       } else {
-        const from = r.created_at;
+        const from = new Date(c.generatedAt); // the signal's own clock (deterministic replays)
         const to = new Date(from.getTime() + c.maxHoldSeconds * 1000);
         let path: { timestamp: string; bestBid: string | null }[] = [];
         try {
@@ -229,7 +229,7 @@ export async function scoreSignals(
           anchor?.venueId ?? null,
           anchor?.grade ?? null,
           horizonSeconds,
-          iso(r.created_at),
+          c.generatedAt,
           iso(now),
           finalState,
           r.triggered,

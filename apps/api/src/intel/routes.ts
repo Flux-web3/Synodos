@@ -102,6 +102,11 @@ class Where {
     this.params.push(v);
     return `$${this.params.length}`;
   }
+  /** Placeholder bound only if used (PostgreSQL cannot type an unreferenced parameter). */
+  lazy(v: unknown): () => string {
+    let ph: string | null = null;
+    return () => (ph ??= this.p(v));
+  }
   add(sql: string) {
     this.clauses.push(sql);
   }
@@ -519,7 +524,7 @@ export function registerIntelRoutes(
     return withSnapshot(db, async (tx) => {
       const ev = new RightsEvaluator(tx, at);
       const w = new Where();
-      const NOW = w.p(at.toISOString());
+      const NOW = w.lazy(at.toISOString());
       const uid = w.p(userId);
       if (q.state) w.add(`s.state = ${w.p(q.state)}`);
       if (q.strategy) w.add(`s.strategy = ${w.p(q.strategy)}`);
@@ -528,7 +533,7 @@ export function registerIntelRoutes(
       if (q.proposition) w.add(`s.proposition_id = ${w.p(q.proposition)}`);
       if (q.quality) w.add(`v.content -> 'dataQuality' ->> 'state' = ${w.p(q.quality)}`);
       if (q.horizon)
-        w.add(`${HORIZON_SQL('p.observe_at').replaceAll('$NOW', NOW)} = ${w.p(q.horizon)}`);
+        w.add(`${HORIZON_SQL('p.observe_at').replaceAll('$NOW', NOW())} = ${w.p(q.horizon)}`);
       const ts = tsQuery(q.q);
       if (ts) w.add(`p.search_tsv @@ to_tsquery('simple', ${w.p(ts)})`);
       if (q.venue)
@@ -541,7 +546,7 @@ export function registerIntelRoutes(
         );
       if (q.live === 'true')
         w.add(
-          `s.state IN ('WATCH', 'ENTRY_TRIGGERED', 'EXIT_TRIGGERED', 'NO_TRADE') AND s.expires_at > ${NOW}`,
+          `s.state IN ('WATCH', 'ENTRY_TRIGGERED', 'EXIT_TRIGGERED', 'NO_TRADE') AND s.expires_at > ${NOW()}`,
         );
       if (after) {
         const r = w.p(after[0]);
