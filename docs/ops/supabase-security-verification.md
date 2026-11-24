@@ -151,13 +151,13 @@ chosen staging plan (see the operations runbook) and is not part of this package
 | P3 | SSL enforcement on; server root certificate downloaded | Dashboard → Database → Settings | On; `verify-full` connection succeeds |
 | P4 | Owner is `postgres`: **not superuser**, has CREATEROLE | `SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user` | `f`, `t` |
 | P5 | Runtime role created **with SQL**, carries a role-level `statement_timeout` | `create-app-role.sql`; `SELECT rolconfig FROM pg_roles WHERE rolname = 'synodos_app'` | Contains `statement_timeout=10s` |
-| P6 | Migrations 0001–0011 applied via the **session** pooler (:5432) | `db:migrate:deploy`; I3 | 11 applied; a re-run applies 0 |
+| P6 | Migrations 0001–0012 applied via the owner **session/direct** connection (:5432 where Supavisor is used) | `db:migrate:deploy`; I3 | 12 applied; a re-run applies 0 |
 | P7 | Public and anonymous access | `verify-lockdown.sql` L1, L2, L6 | PASS |
 | P8 | `anon` / `authenticated` / `service_role` privileges and default privileges | L1–L4 (L4 WARN acceptable only with L5 PASS) | PASS (L4 WARN) |
 | P9 | Runtime boundaries: no superuser/CREATEROLE/CREATEDB/BYPASSRLS, not an owner member, no CREATE, no DELETE/TRUNCATE, column UPDATE allowlist, no UPDATE on append-only tables, no EXECUTE on admin functions | R1–R7 | PASS |
 | P10 | Owner/runtime separation | R2 | PASS |
-| P11 | Integrity triggers enabled; PAPER CHECKs; append-only guarantees; order/position identity protection | I1, I2; `verify-runtime-negative.sql` | PASS; **15/15** refused |
-| P12 | Unauthorised updates and deletes refused | `verify-runtime-negative.sql` | 15/15 (42501/23514 only) |
+| P11 | Integrity triggers enabled; PAPER CHECKs; append-only guarantees; order/position identity protection | I1, I2; current `verify-runtime-negative.sql` | PASS; **27/27** refused (current migration-0012 runtime-negative suite) |
+| P12 | Unauthorised updates and deletes refused | current `verify-runtime-negative.sql` | 27/27 (42501/23514 only) |
 | P13 | TLS on the runtime connection | I4; API readiness with `DATABASE_SSL=verify-full` | `ssl = t`; readiness 200 |
 | P14 | Transaction pooler works for the runtime | API with `DATABASE_POOL_MODE=transaction` at :6543 reaches readiness; one paper trade end to end | Readiness 200; report VERIFIED |
 | P15 | Data API exposure over HTTP | HTTP-1 / HTTP-2 below | No rows; no SYNODOS types |
