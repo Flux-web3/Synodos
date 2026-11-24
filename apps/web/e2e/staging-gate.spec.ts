@@ -146,7 +146,9 @@ test('invalid, expired, tampered and foreign access cookies are rejected', async
   const [v, exp, nonce, mac] = value.split('.');
   const bad = [
     'garbage',
-    `${v}.${exp}.${nonce}.${mac!.slice(0, -2)}AA`, // tampered MAC
+    // Tampered MAC: always changes the first character (replacing the tail with a constant was a
+    // no-op whenever the MAC already ended in that constant, which made this case flaky).
+    `${v}.${exp}.${nonce}.${mac![0] === 'A' ? 'B' : 'A'}${mac!.slice(1)}`,
     `${v}.${Number(exp) + 3600}.${nonce}.${mac}`, // extended expiry without re-signing
     token(SECRET, now() - 1), // expired, correctly signed
     token(SECRET, now() + 30 * 24 * 3600), // longer-lived than the server ever issues

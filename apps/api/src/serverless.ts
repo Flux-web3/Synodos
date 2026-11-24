@@ -115,6 +115,7 @@ export function createFetchHandler(options: FetchHandlerOptions = {}): FetchHand
     const r = await getReady();
     if (!r.ok) return UNAVAILABLE();
     await r.app.reconcile.maybeRun();
+    await r.app.intel.maybeRun();
 
     const url = new URL(request.url);
     const headers: Record<string, string> = {};

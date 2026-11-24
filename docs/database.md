@@ -88,10 +88,43 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
 - **ledger_entries** — signed cash deltas; one row per trade notional and one per fee component; realized P&L on sells.
   Balances are `SUM()` projections, never stored.
 
-## Not yet in the schema (deliberately)
+## Signal intelligence (migration 0012)
 
-RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider
-output, privacy processing inventory (SYN-71), raw high-frequency market data (out of the transactional path).
+- **Reference (upsert):** `underlying_assets`, `instruments`.
+- **Append-only (UPDATE/DELETE/TRUNCATE rejected):**
+  - observations and rights: `data_source_policies`, `market_observations`;
+  - catalogue: `propositions`, `venue_listings`, `contract_matches`;
+  - registry: `signal_versions`, `signal_state_events`, `signal_venue_actions`, `signal_paper_links`;
+  - outcomes: `forecasts`, `proposition_resolutions`, `paper_settlements`.
+- **`signals`:** the state/version may change only through `signals_guard`, a copy of the domain
+  transition table. Identity is immutable and rows cannot be deleted.
+- **Database-enforced invariants:**
+  - `contract_matches`: not actionable unless EXACT/EQUIVALENT;
+  - `signal_venue_actions`: ACTIONABLE only for EXACT/EQUIVALENT;
+  - `signal_paper_links`: UNIQUE (user, action);
+  - `alerts`: UNIQUE (user, dedupe_key);
+  - one resolution per proposition and one settlement per report (PKs);
+  - `forecasts`: unique per signal version and per replay run/proposition/as-of.
+- **User-owned (all scoped by `user_id`):** `watchlist_items` (by proposition), `alert_preferences`
+  (opt-in, default off), `alerts`.
+- **Operations:**
+  - `jobs` is the PostgreSQL outbox (claims via `FOR UPDATE SKIP LOCKED`);
+  - `system_controls` holds `KILL_SWITCH`, seeded false; a missing row reads as engaged.
+- **Grants:** `apply_app_grants()` (0012 body) adds append-only and column-level update lists;
+  `scripts/db/verify-lockdown.sql` R5 allowlist updated.
+
+See `docs/signal-to-paper-mvp.md` and ADR-015.
+
+## Not yet implemented (deliberately)
+
+- PostgreSQL RLS policies / a Supabase-specific tenancy layer (pending DEC-011, ADR-004 and a deployed
+  Supabase project). Current `user_id` scoping, application authorization, grants and cross-tenant
+  negative tests are implemented; do not describe these as RLS.
+- Research-provider output and the privacy processing inventory (SYN-71).
+- Raw high-frequency market data, intentionally excluded from the transactional database.
+
+Forecasts, proposition resolutions and paper settlements are already in migration 0012. They are not
+outstanding schema work.
 
 ## Account deletion
 

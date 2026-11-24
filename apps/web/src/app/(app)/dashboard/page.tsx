@@ -17,6 +17,10 @@ export default function DashboardPage() {
   const portfolio = useApi<Portfolio>('/portfolio');
   const reports = useApi<{ items: ReportListItem[] }>('/reports?limit=5');
   const decisions = useApi<{ items: DecisionItem[] }>('/decisions?limit=5');
+  const signals = useApi<{ items: { signalId: string }[]; killSwitchEngaged: boolean }>(
+    '/signals?state=ENTRY_TRIGGERED',
+  );
+  const alerts = useApi<{ unreadCount: number }>('/alerts?unread=true');
   const p = portfolio.data;
 
   return (
@@ -30,6 +34,16 @@ export default function DashboardPage() {
         </div>
       </div>
       <SyntheticDataNotice />
+      <section className="card" data-testid="dashboard-signals">
+        <h2>Signals</h2>
+        <p>
+          <strong>{signals.data ? signals.data.items.length : '…'}</strong> signal(s) with entry
+          conditions met · <strong>{alerts.data ? alerts.data.unreadCount : '…'}</strong> unread
+          alert(s){signals.data?.killSwitchEngaged ? ' · kill switch ENGAGED' : ''}.{' '}
+          <Link href="/signals">Open signals</Link> · <Link href="/alerts">Alerts</Link>
+        </p>
+        <p className="small muted">Experimental signals on synthetic data; paper entries only.</p>
+      </section>
       <ErrorNotice error={portfolio.error} />
       {portfolio.loading && !p ? (
         <Loading />

@@ -80,6 +80,15 @@ export const VENUE_CONNECTION_CAPABILITIES: readonly VenueConnectionCapability[]
     evidence: 'Synthetic development venue; has no accounts',
     lastVerified: '2026-11-22',
   },
+  {
+    venue: 'mock_alt',
+    accountConnection: 'BLOCKED',
+    noWithdrawalEnforcement: 'NOT_ENFORCEABLE',
+    supportedMethods: [],
+    unattendedSigningSupported: false,
+    evidence: 'Second synthetic development venue (venue-isolation fixture); has no accounts',
+    lastVerified: '2026-11-24',
+  },
 ];
 
 export function getConnectionCapability(venue: string): VenueConnectionCapability | null {

@@ -9,6 +9,19 @@ import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 interface Snapshot {
+  /** Present when the entry was made against a published signal version. */
+  signal?: {
+    signalId: string;
+    signalVersion: number;
+    contentHash: string;
+    strategy: string;
+    strategyVersion: string;
+    modelVersion: string;
+    listingId: string;
+    matchGrade: string;
+    planHash: string;
+    actionId: string;
+  };
   identification: { reportId: string; decisionId: string; mode: string };
   strategy: {
     engine: string;
@@ -350,6 +363,35 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             bestBid={null}
             onDone={reload}
           />
+        </section>
+      )}
+
+      {s.signal && (
+        <section className="card" data-testid="report-signal">
+          <h2>Signal (frozen at entry)</h2>
+          <dl className="kv">
+            {(
+              [
+                [
+                  'Signal',
+                  <a key="l" href={`/signals/${s.signal.signalId}`}>
+                    {s.signal.signalId}
+                  </a>,
+                ],
+                ['Version', `v${s.signal.signalVersion}`],
+                ['Strategy', `${s.signal.strategy} @ ${s.signal.strategyVersion}`],
+                ['Model', `${s.signal.modelVersion} (experimental)`],
+                ['Venue listing', `${s.signal.listingId} · match ${s.signal.matchGrade}`],
+                ['Content hash', s.signal.contentHash],
+                ['Plan hash', s.signal.planHash],
+              ] as [string, React.ReactNode][]
+            ).map(([k, v]) => (
+              <div key={k} className="sr-contents">
+                <dt>{k}</dt>
+                <dd className={k.endsWith('hash') ? 'mono small' : ''}>{v}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
       )}
 

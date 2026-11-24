@@ -12,6 +12,8 @@ await build({
     'src/db/migrateCli.ts',
     'src/admin/resetLinkCli.ts',
     'src/admin/stagingGateResetCli.ts',
+    'src/admin/killSwitchCli.ts',
+    'src/admin/replayCli.ts',
   ],
   outdir: 'dist',
   bundle: true,

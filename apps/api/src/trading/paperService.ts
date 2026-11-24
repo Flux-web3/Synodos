@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type SignalSnapshotRef,
   ACCOUNTING_SCALE,
   applyFill,
   assertAccountingScale,
@@ -152,7 +153,17 @@ export class PaperTradingService {
    * order are committed together BEFORE the execution port is called. If that commit fails, nothing is
    * submitted.
    */
-  async enter(userId: string, raw: unknown, correlationId: string): Promise<TradeResult> {
+  async enter(
+    userId: string,
+    raw: unknown,
+    correlationId: string,
+    signal?: SignalSnapshotRef,
+    /**
+     * Extra authorization evaluated INSIDE Transaction A, after the portfolio lock and before any order
+     * row exists (signal entries re-check current data rights here; R1). Throwing aborts the entry.
+     */
+    authorize?: (tx: Tx) => Promise<void>,
+  ): Promise<TradeResult> {
     const req = PaperEntryRequest.parse(raw);
     const replay = await this.findReplay(userId, req.idempotencyKey, req);
     if (replay) return replay;
@@ -215,6 +226,7 @@ export class PaperTradingService {
       req,
       ids: { reportId, decisionId, userId },
       assumptions: this.d.assumptions,
+      signal,
     });
     const hash = snapshotHash(snapshot);
     const reserved = e.expectedCost!;
@@ -224,6 +236,7 @@ export class PaperTradingService {
       await withTransaction(this.d.db, async (tx) => {
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
+        if (authorize) await authorize(tx);
         await this.recheckReservation(
           tx,
           e.portfolio.id,
@@ -274,6 +287,13 @@ export class PaperTradingService {
             e.ctx.feeSchedule.version,
           ],
         );
+        // Signal linkage is part of Transaction A: it commits with the report, before any submission.
+        // UNIQUE (user_id, action_id) prevents a second paper position against the same venue action.
+        if (signal)
+          await tx.query(
+            `INSERT INTO signal_paper_links (report_id, user_id, signal_id, version, action_id) VALUES ($1, $2, $3, $4, $5)`,
+            [reportId, userId, signal.signalId, signal.signalVersion, signal.actionId],
+          );
         await transitionOrder(
           tx,
           orderId,
@@ -302,6 +322,15 @@ export class PaperTradingService {
         const again = await this.findReplay(userId, req.idempotencyKey, req);
         if (again) return again;
       }
+      if (
+        (err as { code?: string }).code === '23505' &&
+        String((err as { constraint?: string }).constraint).startsWith('signal_paper_links')
+      )
+        throw new AppError(
+          'CONFLICT',
+          409,
+          'You already have a paper position for this signal venue action',
+        );
       await audit(this.d.db, {
         actorType: 'SYSTEM',
         actorId: null,
@@ -746,6 +775,8 @@ export class PaperTradingService {
     reportId: string,
     req: PaperExitRequest,
     correlationId: string,
+    /** Set when the exit is initiated by an automated monitor (attributed to it, never to the user). */
+    initiator?: { system: string },
   ): Promise<TradeResult> {
     const replay = await this.findReplay(
       userId,
@@ -921,17 +952,19 @@ export class PaperTradingService {
             quantity: exitQty.toFixed(),
             limitPrice: req.limitPrice,
             timeInForce: req.timeInForce,
+            initiatedBy: initiator ? `system:${initiator.system}` : 'user',
           },
-          `user:${userId}`,
+          initiator ? `system:${initiator.system}` : `user:${userId}`,
         );
         await audit(tx, {
-          actorType: 'USER',
-          actorId: userId,
+          actorType: initiator ? 'SYSTEM' : 'USER',
+          actorId: initiator ? null : userId,
           subjectUserId: userId,
           action: 'trade.exit_authorized',
           entityType: 'trade_report',
           entityId: reportId,
           correlationId,
+          ...(initiator ? { metadata: { initiator: initiator.system, reason: req.reason } } : {}),
         });
       });
     } catch (err) {

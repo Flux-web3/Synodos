@@ -40,6 +40,9 @@ const EnvSchema = z
     INTERNAL_PROXY_SECRET: z.string().min(32).optional(),
     // Stale-order reconciliation (paper). 0 disables the periodic run.
     RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+    // Signal pipeline (ingest → generate → alerts → exit monitor → settle) over SYNTHETIC data. 0 disables
+    // the periodic run (the CRON_SECRET-protected /internal/pipeline route still works).
+    INTEL_PIPELINE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
     ORDER_AUTHORIZED_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
     ORDER_UNKNOWN_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
     // Bearer secret for the scheduled reconciliation trigger (GET/POST /internal/reconcile). Unset = the

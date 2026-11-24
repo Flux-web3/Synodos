@@ -457,6 +457,73 @@ input[aria-invalid='true'] {
   padding: 4px 8px;
 }
 
+/* Signals (mobile-first: cards stack; tables scroll inside .table-wrap) */
+.signal-list {
+  display: grid;
+  gap: 12px;
+}
+.signal-card {
+  display: grid;
+  gap: 6px;
+}
+.signal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.signal-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+.filter-row {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.reasons {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.reasons li {
+  font-size: 13px;
+}
+.venue-table td.num,
+.venue-table th {
+  white-space: nowrap;
+}
+.paper-entry {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+}
+.paper-entry input[inputmode='decimal'] {
+  width: 100%;
+}
+.alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.alert-list li {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+@media (max-width: 600px) {
+  .signal-head .btn {
+    width: 100%;
+  }
+  .filter-row .btn {
+    flex: 1 1 45%;
+  }
+  .paper-entry .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
