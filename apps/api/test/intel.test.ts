@@ -224,7 +224,12 @@ describe('watchlist and alerts', () => {
     expect(
       (await watcher.client.put('/alerts/preferences', { enabled: true, entryTriggered: true, exitTriggered: true, invalidated: true, expired: false, browserPermission: 'granted' })).statusCode,
     ).toBe(200);
-    // optedOut never enables alerts (default OFF).
+    // optedOut saved preferences but keeps alerts disabled; kindOff enabled alerts but not entry alerts.
+    const kindOff = await registeredClient(t.app);
+    expect((await kindOff.client.put(`/watchlist/${prop}`, { active: true })).statusCode).toBe(200);
+    const prefs = { enabled: true, entryTriggered: true, exitTriggered: true, invalidated: true, expired: false, browserPermission: 'default' };
+    expect((await optedOut.client.put('/alerts/preferences', { ...prefs, enabled: false })).statusCode).toBe(200);
+    expect((await kindOff.client.put('/alerts/preferences', { ...prefs, entryTriggered: false })).statusCode).toBe(200);
     now = new Date(T0.getTime() + 6 * 3600_000 + 60_000); // next value window → new signals
     await t.app.intel.runNow();
     const inbox = (await watcher.client.get('/alerts')).json();
@@ -232,6 +237,7 @@ describe('watchlist and alerts', () => {
     const entry = inbox.items.find((a: { kind: string }) => a.kind === 'ENTRY_TRIGGERED');
     expect(entry.body).toMatch(/SYNTHETIC data · PAPER only/);
     expect((await optedOut.client.get('/alerts')).json().items).toEqual([]);
+    expect((await kindOff.client.get('/alerts')).json().items.filter((a: { kind: string }) => a.kind === 'ENTRY_TRIGGERED')).toEqual([]);
     // Re-delivering the same outbox payload does not duplicate.
     const r = await deliverAlert(t.db, { signalId: entry.signal_id, version: entry.version, kind: 'ENTRY_TRIGGERED' }, now);
     expect(r.inserted).toBe(0);
