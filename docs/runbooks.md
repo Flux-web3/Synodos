@@ -158,6 +158,22 @@ SELECT o.id, o.report_id, o.status, o.updated_at, count(f.id) AS fills
 Resolution of manual-review orders is an engineering task with owner sign-off. No tool for it exists yet
 (next milestone).
 
+## 9a. Signal pipeline and kill switch
+
+- **Pipeline:** runs in the API process (startup + `INTEL_PIPELINE_INTERVAL_MS`, default 60 s). On
+  serverless it runs throttled on requests, with `GET|POST /internal/pipeline` (CRON_SECRET bearer)
+  for idle periods.
+- **State:** `GET /intel/status` shows job counts.
+  - Failed jobs retry with backoff.
+  - A job is dead-lettered after 5 attempts, or after a crashed final attempt (`LEASE_EXPIRED`).
+- **Kill switch:** `pnpm --filter @synodos/api admin:kill-switch on|off "<reason>"` (after build).
+  - Live signals are CANCELLED on the next pass.
+  - Signal-linked paper positions exit with RISK_CONTROL.
+  - Record the printed correlation id with your name.
+- **Replay:** `pnpm --filter @synodos/api intel:replay <fromDay> <days> [runId]`. It is synthetic,
+  refuses production and writes REPLAY rows only.
+- **Details:** `docs/signal-to-paper-mvp.md` §13.
+
 ## 10. Secret rotation
 
 | Secret | Procedure | Impact |

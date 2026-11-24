@@ -332,3 +332,58 @@ Findings from PR #4 comment 7116890776, all fixed on the PR branch:
   - transaction: 2 fail;
   - local drain: 3 fail;
   - S12 and S11 re-checked: 1 each.
+
+## Signal-to-Paper MVP (Observe + Paper), stacked on PR #4 (24 Nov 2026)
+
+Branch `feat/signal-to-paper-mvp`, based on PR #4 head `4e93100`. PR #4 itself is unchanged and not
+merged.
+
+**Delivered (local verification; not deployed):**
+- **Domain:** observations and quality, features, event semantics and matching, lifecycle, strategies,
+  venue actions, publication gates and exit rules.
+- **Fixtures:**
+  - a second synthetic venue (`mock_alt`) and a composite provider;
+  - a synthetic underlying: MCK index / spot / perpetual, a stale SYN index, and Exchange Z with
+    restricted rights.
+- **Schema:** migration 0012 with grants and lockdown.
+- **Pipeline:** PostgreSQL job outbox and catalogue sync, then rights-aware ingestion, then the signal
+  engine and registry.
+- **Paper loop:**
+  - opt-in, deduplicated, kind-aware alerts;
+  - paper entry from a signal venue action (Transaction A link);
+  - automated system-attributed exits;
+  - synthetic settlement (once, by PK);
+  - forecast persistence, scoring and a walk-forward replay harness with a look-ahead guard.
+- **Operations:** audited kill-switch CLI.
+- **API and web:**
+  - API routes;
+  - web pages for signals, signal detail, watchlist/venue comparison, alerts (browser-notification
+    consent) and performance;
+  - dashboard card;
+  - the report shows the frozen signal.
+- **Docs:** `docs/signal-to-paper-mvp.md`, ADR-015.
+
+**Defects found during the build and fixed with regression tests:**
+1. Job claims returned rows in no guaranteed order, so generation could run before ingestion and
+   abstain as STALE. Claims are now processed in enqueue order; the mutant fails 8 tests.
+2. **Real-clock quote race.** The run start preceded each venue fetch, so fresh quotes read as "from
+   the future" and were marked STALE.
+   - Freshness is now measured at each venue's fetch time.
+   - A ticking-clock test was added; the mutant fails it.
+   - This was invisible with fixed test clocks and was found by E2E on the real clock.
+3. Job `run_after` used the database clock while claims used the injected clock. Every enqueue now
+   takes the caller's clock.
+4. Snapshot ids for `mock_alt` carried a `mock:` prefix. They now use the venue id, for honest
+   provenance.
+5. **Pre-existing flake in PR #4's gate E2E.** The "tampered MAC" case replaced the last two characters
+   with `AA`, which is a no-op when the MAC already ends in `AA`. The tamper now always changes a
+   character. The fix is on this branch only.
+
+**Test changes, made deliberately (not weakened):**
+- The market count changed 7 → 15 for the new fixtures, with an assertion on both synthetic venues.
+- The venue registry list now includes `mock_alt`. The rights test still allows ALLOW only for
+  synthetic `DEVELOPMENT_MOCK` venues, and now asserts that role.
+- The route guard exemption is exact: only `signals`.
+
+**Mutation checks:** 9 mutants, all killed (`docs/signal-to-paper-mvp.md` §12).
+

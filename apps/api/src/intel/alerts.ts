@@ -61,7 +61,8 @@ export async function deliverAlert(
     rateLimited: 0,
     suppressed: null,
   };
-  if (!(kind in PREF_COLUMN)) return { ...res, suppressed: 'NOT_AN_ALERT_KIND' };
+  // Own keys only: the column name below is interpolated into SQL.
+  if (!Object.hasOwn(PREF_COLUMN, kind)) return { ...res, suppressed: 'NOT_AN_ALERT_KIND' };
   const { rows } = await db.query<{
     proposition_id: string;
     title: string;

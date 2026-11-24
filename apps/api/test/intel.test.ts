@@ -696,3 +696,13 @@ describe('real-clock behaviour', () => {
     }
   });
 });
+
+describe('alert delivery input hardening', () => {
+  it('ignores non-alert kinds, including inherited object keys', async () => {
+    for (const kind of ['toString', 'constructor', 'WATCH'])
+      expect(
+        (await deliverAlert(t.db, { signalId: randomUUID(), version: 1, kind: kind as never }, now))
+          .suppressed,
+      ).toBe('NOT_AN_ALERT_KIND');
+  });
+});

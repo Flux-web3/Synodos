@@ -45,6 +45,30 @@ The intended future authority is necessary venue-account/trading reads plus perm
   Fixed by generating keys with `randomUUID()` and fingerprint-scoped entries in `.gitleaksignore` (historic
   commits only, justified inline). A local pattern grep is **not** equivalent and is not relied on.
 
+## Signal-to-Paper MVP (stacked on PR #4)
+
+- **No live path:** no live route, signer, venue credential, wallet or key, dormant or otherwise.
+  - The identity-separation route guard still forbids `sign`. The single exact exemption is the product
+    noun `signals`; `signer`, `signature` and `signing` are asserted to still fail.
+  - Entries from signals go through the same risk and Transaction A as manual entries.
+- **Fail closed:**
+  - Unknown source rights mean no ingestion, no computation, withheld API content and no alerts.
+  - A missing kill-switch row reads as engaged.
+  - Unresolvable outcomes are never guessed.
+- **Tenancy:**
+  - Signals and forecasts are shared research.
+  - Paper links, watchlists, alert preferences, alerts and performance P&L are user-scoped.
+  - Another user's alert or report returns 404.
+  - Integration tests cover cross-tenant reads.
+- **Attribution:**
+  - Automated exits are SYSTEM (`system:exit-monitor`), never the user.
+  - Kill-switch changes are SYSTEM and operator-initiated, explicitly not individually authenticated.
+  - The change and its audit event are one transaction.
+- **Abuse limits:**
+  - paper entry from a signal: 30/min per client;
+  - alerts: 20/hour per user;
+  - `/internal/pipeline` requires the CRON_SECRET bearer, is rate-limited and returns counts only.
+
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.
