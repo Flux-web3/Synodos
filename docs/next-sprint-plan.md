@@ -1,5 +1,7 @@
 # Next milestone plan — "Close the paper loop": durable jobs, settlement, forecast scoring
 
+> **Status update — 24 November 2026:** This was the proposed pre-build plan. Its core scope has since been implemented on synthetic fixtures in open, unmerged PR #5: PostgreSQL job outbox, immutable Signal Registry and venue actions, persisted synthetic forecasts/resolutions, paper settlement, scoring/replay, signal-linked paper entries/reports and the performance view. Current PR #5 head `02f67e50178d424e5f4daa90849c8f7490c9abcd` passed hosted CI run [45456750761](https://github.com/Flux-web3/Synodos/actions/runs/45456750761). The implementation-code tests were recorded on earlier head `d888846` in run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486). PR #5 remains open/unmerged and is not deployed. Treat the original scope and estimates below as a historical plan, not uncompleted work to schedule again. The next engineering follow-up identified in PR #5 review is job-lease heartbeat, per-claim ownership tokens, graceful worker drain and bounded per-proposition fan-out. Model calibration on real data remains blocked by licensing and is not established by synthetic scoring.
+
 **Status: proposed (needs owner approval, decision A-3).** Two-week sprint; no dates are committed
 because team capacity is unknown (DEC-010). The plan was built from the Notion backlog
 (89 items, queried 22 Nov 2026) and DEC-016.
