@@ -10,6 +10,15 @@ import { PaperBadge } from './ui';
 const NAV: { section: string; items: { href: string; label: string }[] }[] = [
   { section: 'Overview', items: [{ href: '/dashboard', label: 'Dashboard' }] },
   {
+    section: 'Signals',
+    items: [
+      { href: '/signals', label: 'Signals' },
+      { href: '/watchlist', label: 'Watchlist' },
+      { href: '/alerts', label: 'Alerts' },
+      { href: '/performance', label: 'Performance' },
+    ],
+  },
+  {
     section: 'Research',
     items: [
       { href: '/markets', label: 'Market discovery' },

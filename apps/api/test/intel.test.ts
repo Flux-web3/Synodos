@@ -420,9 +420,18 @@ describe('kill switch and automated exits', () => {
     );
     expect(opened.statusCode).toBe(201);
     const rid = opened.json().reportId;
-    await t.db.query(
-      `UPDATE system_controls SET engaged = true, reason = 'test' WHERE key = 'KILL_SWITCH'`,
+    const sw = await setKillSwitch(t.db, true, 'integration test');
+    expect(sw.changed).toBe(true);
+    const { rows: swAudit } = await t.db.query(
+      `SELECT action, actor_type, metadata FROM audit_events WHERE correlation_id = $1`,
+      [sw.correlationId],
     );
+    expect(swAudit).toHaveLength(1);
+    expect(swAudit[0]).toMatchObject({
+      action: 'ops.kill_switch_engaged',
+      actor_type: 'SYSTEM',
+      metadata: { operatorInitiated: true, authenticatedOperator: false },
+    });
     try {
       const other = (await actions(s!.signal_id, s!.current_version)).find(
         (a) => a.venue_id === 'mock_alt',
@@ -454,9 +463,7 @@ describe('kill switch and automated exits', () => {
       );
       expect(aud).toEqual([{ actor_type: 'SYSTEM', actor_id: null }]);
     } finally {
-      await t.db.query(
-        `UPDATE system_controls SET engaged = false, reason = '' WHERE key = 'KILL_SWITCH'`,
-      );
+      await setKillSwitch(t.db, false, 'integration test done');
     }
   });
 });
@@ -661,5 +668,31 @@ describe('durable jobs', () => {
     expect(k).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(deterministicUuid('exit|x|STOP_LOSS|1|0.5')).toBe(k);
     expect(deterministicUuid('exit|x|STOP_LOSS|2|0.5')).not.toBe(k);
+  });
+});
+
+describe('real-clock behaviour', () => {
+  it('a clock that advances between reads does not make fresh quotes look stale', async () => {
+    // Regression: the run's start time precedes each venue fetch; with a real clock the quote's
+    // receivedAt is later than the run start, which used to read as a quote from the future.
+    let tick = 0;
+    const base = new Date('2027-01-15T10:00:30Z').getTime();
+    const ticking = await makeApp({ now: () => new Date(base + (tick += 7)) });
+    try {
+      const r = await ticking.app.intel.runNow();
+      expect(r!.failed).toBe(0);
+      const { rows } = await ticking.db.query(
+        `SELECT a.status, a.plan->'reasonCodes' AS rc FROM signals s
+           JOIN signal_venue_actions a ON a.signal_id = s.signal_id AND a.version = s.current_version
+           JOIN signal_versions v ON v.signal_id = s.signal_id AND v.version = s.current_version
+          WHERE (v.content->>'generatedAt')::timestamptz >= $1`,
+        [new Date(base).toISOString()],
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.filter((x) => (x.rc as string[]).includes('STALE_VENUE_QUOTE'))).toEqual([]);
+      expect(rows.some((x) => x.status === 'ACTIONABLE')).toBe(true);
+    } finally {
+      await ticking.close();
+    }
   });
 });

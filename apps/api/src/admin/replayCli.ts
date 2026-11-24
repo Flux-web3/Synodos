@@ -11,7 +11,13 @@ import { runReplay } from '../intel/settlement';
 
 const [fromDay, daysRaw, runIdArg] = process.argv.slice(2);
 const days = Number(daysRaw);
-if (!fromDay || !/^\d{4}-\d{2}-\d{2}$/.test(fromDay) || !Number.isInteger(days) || days < 1 || days > 365) {
+if (
+  !fromDay ||
+  !/^\d{4}-\d{2}-\d{2}$/.test(fromDay) ||
+  !Number.isInteger(days) ||
+  days < 1 ||
+  days > 365
+) {
   console.error('usage: intel:replay <fromDay YYYY-MM-DD> <days 1-365> [runId]');
   process.exit(2);
 }
@@ -30,10 +36,14 @@ const db = createPool(config);
 const runId = runIdArg ?? `replay-${fromDay}-${days}d-${randomUUID().slice(0, 8)}`;
 try {
   const r = await runReplay(db, { runId, fromDay, days, now: new Date() });
-  process.stdout.write(`REPLAY (SYNTHETIC) run ${runId}: ${r.forecasts} forecasts, ${r.resolutions} resolutions\n`);
+  process.stdout.write(
+    `REPLAY (SYNTHETIC) run ${runId}: ${r.forecasts} forecasts, ${r.resolutions} resolutions\n`,
+  );
 } catch (err) {
   const e = err as { code?: string; name?: string; message?: string };
-  console.error(`replay failed (${e.code ?? e.name ?? 'error'})${e.name === 'LookAheadError' ? `: ${e.message}` : ''}`);
+  console.error(
+    `replay failed (${e.code ?? e.name ?? 'error'})${e.name === 'LookAheadError' ? `: ${e.message}` : ''}`,
+  );
   process.exitCode = 1;
 } finally {
   await db.end();

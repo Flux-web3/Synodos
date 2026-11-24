@@ -115,6 +115,8 @@ interface VenueContext {
   feeSchedule: FeeSchedule;
   profile: OrderCapabilityProfile;
   rights: RightsDecision;
+  /** Clock reading once this venue's data was fetched (quote freshness is measured at this instant). */
+  fetchedAt: Date;
 }
 
 type Evaluation = ({ kind: 'VALUE' } & ValueEvaluation) | ({ kind: 'SCALP' } & ScalpEvaluation);
@@ -201,7 +203,15 @@ async function loadVenueContext(
       withTimeout(p.venue, t, () => p.getCapabilityProfile(listing.marketId)),
     ]);
     const rights = await tradeDataRights(d.db, market, now);
-    return { listing, market, books: { yes, no }, feeSchedule, profile, rights };
+    return {
+      listing,
+      market,
+      books: { yes, no },
+      feeSchedule,
+      profile,
+      rights,
+      fetchedAt: d.now(),
+    };
   } catch {
     // A venue whose data cannot be read produces no action (never a copied level from another venue).
     return null;
@@ -788,7 +798,9 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
         plannedQuantity: v.plannedQuantity,
         maxHoldSeconds: c.content.maxHoldSeconds,
         expiresAt: c.content.expiresAt,
-        now,
+        // Measured when THIS venue's data was fetched: the run's start time precedes the fetch, and a
+        // provider stamping receivedAt after it would otherwise look like a quote from the future.
+        now: v.ctx.fetchedAt,
         maxQuoteAgeMs: MAX_QUOTE_AGE_MS,
         depthIsObserved: true,
       }),
