@@ -4,7 +4,7 @@
 
 ## 1. Screen → API map
 
-| Screen | Exists (PR #1) | Required (new) |
+| Screen | Exists at PR #1 baseline (22 Nov) | Required at that baseline / remaining scope |
 | --- | --- | --- |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/logout`, `GET /auth/session`, reset request/confirm, change | `POST /auth/verify-email/request`, `POST /auth/verify-email/confirm` (single-use, expiring, revocable tokens), `email_verified_at` gate on paper and alert endpoints (owner identity direction (22 Nov, unnumbered)). Resend adapter behind `MAIL_TRANSPORT=resend` |
 | Onboarding | `PUT /settings/preferences` (time zone, TIF) | `user_settings.mode` (`OBSERVE`/`PAPER`), `region`, region allowlist check, onboarding-completed flag |
