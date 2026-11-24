@@ -9,6 +9,7 @@ import { deliverAlert } from '../src/intel/alerts';
 import { claimJobs, enqueueJob, runWorkerOnce } from '../src/intel/jobs';
 import { LookAheadError, runReplay, settlePropositions } from '../src/intel/settlement';
 import { deterministicUuid } from '../src/intel/signalPaper';
+import { setKillSwitch } from '../src/intel/controls';
 import {
   adminPool,
   count,

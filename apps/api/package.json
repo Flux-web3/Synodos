@@ -12,7 +12,9 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrateCli.ts",
     "db:migrate:deploy": "node dist/db/migrateCli.js",
     "admin:reset-link": "node dist/admin/resetLinkCli.js",
-    "admin:staging-gate-reset": "node dist/admin/stagingGateResetCli.js"
+    "admin:staging-gate-reset": "node dist/admin/stagingGateResetCli.js",
+    "admin:kill-switch": "node dist/admin/killSwitchCli.js",
+    "intel:replay": "tsx --env-file-if-exists=../../.env src/admin/replayCli.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
