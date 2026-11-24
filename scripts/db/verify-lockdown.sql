@@ -128,8 +128,19 @@ WITH allowed(t, col) AS (
          ('positions', 'realized_pnl'), ('positions', 'fees_paid'), ('positions', 'status'),
          ('positions', 'closed_at'), ('positions', 'updated_at'), ('portfolios', 'created_at'),
          ('rate_limit_slots', 'bucket_key'), ('rate_limit_slots', 'hits'),
-         ('rate_limit_slots', 'window_ends_at')),
-reference(t) AS (VALUES ('venues'), ('markets')),
+         ('rate_limit_slots', 'window_ends_at'),
+         -- 0012
+         ('signals', 'state'), ('signals', 'current_version'), ('signals', 'state_changed_at'),
+         ('signals', 'updated_at'), ('watchlist_items', 'active'), ('watchlist_items', 'updated_at'),
+         ('alert_preferences', 'enabled'), ('alert_preferences', 'entry_triggered'),
+         ('alert_preferences', 'exit_triggered'), ('alert_preferences', 'invalidated'),
+         ('alert_preferences', 'expired'), ('alert_preferences', 'browser_permission'),
+         ('alert_preferences', 'updated_at'), ('alerts', 'read_at'), ('jobs', 'status'),
+         ('jobs', 'attempts'), ('jobs', 'run_after'), ('jobs', 'locked_until'), ('jobs', 'locked_by'),
+         ('jobs', 'last_error_category'), ('jobs', 'last_error'), ('jobs', 'updated_at'),
+         ('jobs', 'completed_at'), ('system_controls', 'engaged'), ('system_controls', 'reason'),
+         ('system_controls', 'updated_at')),
+reference(t) AS (VALUES ('venues'), ('markets'), ('underlying_assets'), ('instruments')),
 granted AS (
   SELECT c.relname AS t, a.attname AS col
   FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped

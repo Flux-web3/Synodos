@@ -8,7 +8,7 @@ import { DataClass, DecimalString, IsoDateTime } from '../contracts/common';
  * merged into one series.
  */
 
-export const InstrumentKind = z.enum(['SPOT', 'PERPETUAL']);
+export const InstrumentKind = z.enum(['SPOT', 'PERPETUAL', 'INDEX']);
 export type InstrumentKind = z.infer<typeof InstrumentKind>;
 
 export const UnderlyingAsset = z.object({

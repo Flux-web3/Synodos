@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type SignalSnapshotRef,
   ACCOUNTING_SCALE,
   applyFill,
   assertAccountingScale,
@@ -152,7 +153,12 @@ export class PaperTradingService {
    * order are committed together BEFORE the execution port is called. If that commit fails, nothing is
    * submitted.
    */
-  async enter(userId: string, raw: unknown, correlationId: string): Promise<TradeResult> {
+  async enter(
+    userId: string,
+    raw: unknown,
+    correlationId: string,
+    signal?: SignalSnapshotRef,
+  ): Promise<TradeResult> {
     const req = PaperEntryRequest.parse(raw);
     const replay = await this.findReplay(userId, req.idempotencyKey, req);
     if (replay) return replay;
@@ -215,6 +221,7 @@ export class PaperTradingService {
       req,
       ids: { reportId, decisionId, userId },
       assumptions: this.d.assumptions,
+      signal,
     });
     const hash = snapshotHash(snapshot);
     const reserved = e.expectedCost!;
@@ -274,6 +281,13 @@ export class PaperTradingService {
             e.ctx.feeSchedule.version,
           ],
         );
+        // Signal linkage is part of Transaction A: it commits with the report, before any submission.
+        // UNIQUE (user_id, action_id) prevents a second paper position against the same venue action.
+        if (signal)
+          await tx.query(
+            `INSERT INTO signal_paper_links (report_id, user_id, signal_id, version, action_id) VALUES ($1, $2, $3, $4, $5)`,
+            [reportId, userId, signal.signalId, signal.signalVersion, signal.actionId],
+          );
         await transitionOrder(
           tx,
           orderId,
@@ -302,6 +316,11 @@ export class PaperTradingService {
         const again = await this.findReplay(userId, req.idempotencyKey, req);
         if (again) return again;
       }
+      if (
+        (err as { code?: string }).code === '23505' &&
+        String((err as { constraint?: string }).constraint).startsWith('signal_paper_links')
+      )
+        throw new AppError('CONFLICT', 409, 'You already have a paper position for this signal venue action');
       await audit(this.d.db, {
         actorType: 'SYSTEM',
         actorId: null,

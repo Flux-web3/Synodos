@@ -48,7 +48,8 @@ export const PaperEntryRequest = z
       .object({
         /** Probability the SELECTED outcome resolves true. */
         value: ProbabilityString,
-        source: z.literal('USER_ESTIMATE'),
+        /** USER_ESTIMATE (workspace) or SIGNAL_MODEL_EXPERIMENTAL (entry against a published signal). */
+        source: z.enum(['USER_ESTIMATE', 'SIGNAL_MODEL_EXPERIMENTAL']),
         uncertaintyLow: ProbabilityString.nullable(),
         uncertaintyHigh: ProbabilityString.nullable(),
       })
