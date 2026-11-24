@@ -239,14 +239,16 @@ CREATE TRIGGER signal_paper_links_append_only BEFORE UPDATE OR DELETE ON signal_
 
 -- Watchlists and alerts ------------------------------------------------------------------------------
 
+-- Users watch a PROPOSITION (signals are short-lived windows on it); alerts fire for its signals.
 CREATE TABLE watchlist_items (
-  user_id    uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
-  signal_id  uuid NOT NULL REFERENCES signals (signal_id),
-  active     boolean NOT NULL DEFAULT true,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, signal_id)
+  user_id        uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  proposition_id text NOT NULL REFERENCES propositions (proposition_id),
+  active         boolean NOT NULL DEFAULT true,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, proposition_id)
 );
+CREATE INDEX watchlist_items_prop_idx ON watchlist_items (proposition_id) WHERE active;
 
 CREATE TABLE alert_preferences (
   user_id            uuid PRIMARY KEY REFERENCES users (id) ON DELETE RESTRICT,

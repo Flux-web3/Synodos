@@ -4,3 +4,4 @@ export * from './signals';
 export * from './strategies';
 export * from './venueAction';
 export * from './publication';
+export * from './exits';

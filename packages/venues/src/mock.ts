@@ -57,7 +57,7 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
     halfSpreadTicks: 1,
     closeTime: '2027-03-31T16:00:00Z',
     rules:
-      'Resolves YES if the Fictional Index Provider (FIX) MCK index 1-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 1550.00. If unavailable, the FIX secondary feed is used.',
+      'Resolves YES if the Fictional Index Provider (FIX) MCK index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 1550.00. If unavailable, the FIX secondary feed is used.',
   },
   {
     id: 'syn-mck-below-1300-mar27',
@@ -69,7 +69,7 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
     halfSpreadTicks: 1,
     closeTime: '2027-03-31T16:00:00Z',
     rules:
-      'Resolves YES if the FIX MCK index 1-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is below 1300.00. If unavailable, the FIX secondary feed is used.',
+      'Resolves YES if the FIX MCK index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is below 1300.00. If unavailable, the FIX secondary feed is used.',
   },
   {
     id: 'syn-mck-1600-jun27',
@@ -82,7 +82,7 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
     closeTime: '2027-06-30T16:00:00Z',
     pattern: 'SAWTOOTH',
     rules:
-      'Resolves YES if the FIX MCK index 1-minute close for the bar ending 2027-06-30T16:00:00Z, rounded half-up to 2 decimals, is at or above 1600.00. If unavailable, the FIX secondary feed is used.',
+      'Resolves YES if the FIX MCK index 5-minute close for the bar ending 2027-06-30T16:00:00Z, rounded half-up to 2 decimals, is at or above 1600.00. If unavailable, the FIX secondary feed is used.',
   },
   {
     id: 'syn-syn-40-mar27',
@@ -94,7 +94,7 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
     halfSpreadTicks: 1,
     closeTime: '2027-03-31T16:00:00Z',
     rules:
-      'Resolves YES if the FIX SYN index 1-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 40.00. If unavailable, the FIX secondary feed is used.',
+      'Resolves YES if the FIX SYN index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 40.00. If unavailable, the FIX secondary feed is used.',
   },
   {
     id: 'syn-synz-25-mar27',
@@ -106,7 +106,7 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
     halfSpreadTicks: 1,
     closeTime: '2027-03-31T16:00:00Z',
     rules:
-      'Resolves YES if the fictional Exchange Z SYN 1-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 25.00. Missing data resolves NO.',
+      'Resolves YES if the fictional Exchange Z SYN 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 25.00. Missing data resolves NO.',
   },
 ];
 
@@ -122,7 +122,7 @@ export const ALT_SEEDS: MockMarketSeed[] = [
     halfSpreadTicks: 2,
     closeTime: '2027-03-31T16:00:00Z',
     rules:
-      'YES if the FIX MCK index 1-minute close at 12:00 America/New_York (UTC−04:00) on 31 March 2027, rounded half-up to 2 decimals, is at or above 1550.00; FIX secondary feed if unavailable.',
+      'YES if the FIX MCK index 5-minute close at 12:00 America/New_York (UTC−04:00) on 31 March 2027, rounded half-up to 2 decimals, is at or above 1550.00; FIX secondary feed if unavailable.',
   },
   {
     id: 'alt-mck-below-1300-mar27',

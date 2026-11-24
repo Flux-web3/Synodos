@@ -765,6 +765,8 @@ export class PaperTradingService {
     reportId: string,
     req: PaperExitRequest,
     correlationId: string,
+    /** Set when the exit is initiated by an automated monitor (attributed to it, never to the user). */
+    initiator?: { system: string },
   ): Promise<TradeResult> {
     const replay = await this.findReplay(
       userId,
@@ -940,17 +942,19 @@ export class PaperTradingService {
             quantity: exitQty.toFixed(),
             limitPrice: req.limitPrice,
             timeInForce: req.timeInForce,
+            initiatedBy: initiator ? `system:${initiator.system}` : 'user',
           },
-          `user:${userId}`,
+          initiator ? `system:${initiator.system}` : `user:${userId}`,
         );
         await audit(tx, {
-          actorType: 'USER',
-          actorId: userId,
+          actorType: initiator ? 'SYSTEM' : 'USER',
+          actorId: initiator ? null : userId,
           subjectUserId: userId,
           action: 'trade.exit_authorized',
           entityType: 'trade_report',
           entityId: reportId,
           correlationId,
+          ...(initiator ? { metadata: { initiator: initiator.system, reason: req.reason } } : {}),
         });
       });
     } catch (err) {
