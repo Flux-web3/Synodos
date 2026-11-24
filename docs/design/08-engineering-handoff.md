@@ -1,7 +1,6 @@
 # 08 — Engineering handoff: existing APIs, required capabilities, gaps
 
-Status: **design only.** Nothing in this document is implemented unless it is marked "exists".
-Implementation is WP4, after design approval and the merge of PR #1.
+**Status note (24 November 2026):** This handoff was authored as a pre-implementation design baseline on 22 November. PR #1 has since been merged. PR #5 has implemented the synthetic Observe + Paper signal loop described below: signal feed/detail, immutable versions, venue matching/actions, signal-linked paper entry/report, watchlist, in-app/browser alerts and synthetic performance/scoring. PR #5 is open/unmerged and not deployed. The remaining requirements below must be read against that implementation status; PWA install/offline, Web Push and email are not current MVP scope.
 
 ## 1. Screen → API map
 
