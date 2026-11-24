@@ -21,12 +21,12 @@
 
 ## 2. Backend capabilities the design depends on (WP4 order)
 
-1. **Durable job outbox + worker** (ADR-005 next step). This is the prerequisite for settlement, alert fan-out, the reconciler move and the mail outbox.
-2. **Immutable forecasts** (SYN-22): one record per probability preview or entry, and per published probability signal version.
-3. **Synthetic resolution + idempotent settlement** (SYN-32): settles positions, closes forecasts and writes SETTLEMENT ledger rows.
-4. **Scoring read model** (SYN-24), reusing `packages/domain/src/scoring/forecast.ts` unchanged.
-5. **Signal registry** (SYN-78) with versioning, then venue matching (SYN-81) and venue actions (SYN-89). All on synthetic fixtures.
-6. **Alerts** (SYN-84): in-app first; PWA push after a security review.
+1. **Job outbox and worker hardening.** PR #5 implements the PostgreSQL job outbox and the current in-process/serverless triggers. Follow-up: add lease heartbeat, per-claim ownership token, graceful drain and bounded per-proposition fan-out; do not re-schedule the already delivered outbox.
+2. **Forecast persistence** (SYN-22): implemented for synthetic published-signal forecasts in PR #5. Extending to broader eligible forecast sources remains a separate acceptance check.
+3. **Synthetic resolution + idempotent settlement** (SYN-32): implemented in PR #5 for synthetic propositions and paper positions; production resolution feeds remain unlicensed/unavailable.
+4. **Scoring read model** (SYN-24): implemented in PR #5 via `/performance`, Brier/log loss, baseline/reliability metrics and walk-forward replay. Real-world calibration remains blocked; keep the acceptance item In Progress.
+5. **Signal Registry, matching and venue actions** (SYN-78/81/89): implemented in PR #5 on synthetic fixtures; do not schedule again as unstarted work.
+6. **Alerts** (SYN-84): opt-in in-app and browser Notification API alerts are implemented in PR #5. Web Push and PWA installation/offline are outside the current MVP.
 7. **Email verification + Resend** (owner identity direction (22 Nov, unnumbered)). The DPA must be reviewed before any real email is sent.
 
 ## 3. Frontend implementation notes
