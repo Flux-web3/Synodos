@@ -105,14 +105,19 @@ INSERT INTO lockdown_results
 SELECT 'R3 runtime role: no CREATE on public',
        CASE WHEN has_schema_privilege(:'runtime_role', 'public', 'CREATE') THEN 'FAIL' ELSE 'PASS' END, '';
 
--- R4  Runtime role holds no DELETE or TRUNCATE on any table
+-- R4  Runtime role holds no DELETE or TRUNCATE on any table. Single documented exception (0013): DELETE on
+--     the operational `jobs` queue for the retention purge, valid ONLY while the row-level guard trigger
+--     (SUCCEEDED and past retention) and the no-truncate trigger are present and enabled. Audit tables never.
 INSERT INTO lockdown_results
-SELECT 'R4 runtime role: no DELETE/TRUNCATE anywhere',
+SELECT 'R4 runtime role: no DELETE/TRUNCATE anywhere (jobs purge guarded)',
        CASE WHEN count(*) = 0 THEN 'PASS' ELSE 'FAIL' END,
        coalesce(string_agg(relname || ':' || priv, ', '), 'none')
 FROM pg_class c CROSS JOIN unnest(ARRAY['DELETE', 'TRUNCATE']) p(priv)
 WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
-  AND has_table_privilege(:'runtime_role', c.oid, p.priv);
+  AND has_table_privilege(:'runtime_role', c.oid, p.priv)
+  AND NOT (c.relname = 'jobs' AND p.priv = 'DELETE'
+           AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal AND t.tgenabled = 'O'
+                  AND t.tgname IN ('jobs_delete_guard', 'jobs_no_truncate')) = 2);
 
 -- R5  Runtime UPDATE is limited to the documented column allowlist (migration 0008)
 WITH allowed(t, col) AS (
@@ -139,7 +144,30 @@ WITH allowed(t, col) AS (
          ('jobs', 'attempts'), ('jobs', 'run_after'), ('jobs', 'locked_until'), ('jobs', 'locked_by'),
          ('jobs', 'last_error_category'), ('jobs', 'last_error'), ('jobs', 'updated_at'),
          ('jobs', 'completed_at'), ('system_controls', 'engaged'), ('system_controls', 'reason'),
-         ('system_controls', 'updated_at')),
+         ('system_controls', 'updated_at'),
+         -- 0013: lease protocol, worker/queue state and checkpoints (operational, not audit records)
+         ('jobs', 'lease_token'), ('jobs', 'heartbeat_at'), ('jobs', 'started_at'), ('jobs', 'priority'),
+         ('jobs', 'last_duration_ms'), ('jobs', 'total_duration_ms'), ('jobs', 'defer_count'),
+         ('jobs', 'requeue_count'), ('jobs', 'error_class'),
+         ('alerts', 'browser_status'), ('alerts', 'browser_updated_at'),
+         ('alert_preferences', 'quiet_start_minute'), ('alert_preferences', 'quiet_end_minute'),
+         ('scoring_runs', 'finished_at'), ('scoring_runs', 'evaluated'), ('scoring_runs', 'skipped'),
+         ('scoring_runs', 'state'),
+         ('job_kind_stats', 'runs'), ('job_kind_stats', 'failures'), ('job_kind_stats', 'total_ms'),
+         ('job_kind_stats', 'max_ms'), ('job_kind_stats', 'updated_at'),
+         ('worker_heartbeats', 'last_seen_at'), ('worker_heartbeats', 'state'), ('worker_heartbeats', 'in_flight'),
+         ('worker_heartbeats', 'processed'), ('worker_heartbeats', 'failed'), ('worker_heartbeats', 'stopped_at'),
+         ('catalog_entity_state', 'current_version'), ('catalog_entity_state', 'status'),
+         ('catalog_entity_state', 'last_seen_at'), ('catalog_entity_state', 'seen_in_run'),
+         ('catalog_entity_state', 'last_error_category'), ('catalog_entity_state', 'last_error'),
+         ('catalog_entity_state', 'updated_at'),
+         ('pipeline_checkpoints', 'run_id'), ('pipeline_checkpoints', 'cursor'), ('pipeline_checkpoints', 'batch'),
+         ('pipeline_checkpoints', 'completed'), ('pipeline_checkpoints', 'failed'), ('pipeline_checkpoints', 'state'),
+         ('pipeline_checkpoints', 'last_success_at'), ('pipeline_checkpoints', 'last_error_category'),
+         ('pipeline_checkpoints', 'details'), ('pipeline_checkpoints', 'updated_at'),
+         ('market_processing_state', 'last_bucket'), ('market_processing_state', 'last_status'),
+         ('market_processing_state', 'consecutive_failures'), ('market_processing_state', 'last_error_category'),
+         ('market_processing_state', 'last_success_at'), ('market_processing_state', 'updated_at')),
 reference(t) AS (VALUES ('venues'), ('markets'), ('underlying_assets'), ('instruments')),
 granted AS (
   SELECT c.relname AS t, a.attname AS col
@@ -161,7 +189,9 @@ SELECT 'R6 runtime role: no UPDATE on append-only tables',
        coalesce(string_agg(t, ', '), 'none')
 FROM unnest(ARRAY['audit_events', 'trade_decisions', 'trade_report_versions', 'trade_report_events',
                   'order_events', 'fills', 'ledger_entries', 'risk_policies', 'market_snapshots',
-                  'evidence_items', 'trade_report_exports']) t
+                  'evidence_items', 'trade_report_exports',
+                  -- 0013
+                  'venue_listing_versions', 'feature_snapshots', 'alert_suppressions', 'signal_evaluations']) t
 WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));

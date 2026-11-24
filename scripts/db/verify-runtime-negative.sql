@@ -36,7 +36,28 @@ DECLARE
     'DELETE FROM signal_paper_links WHERE false',
     'UPDATE alerts SET user_id = user_id WHERE false',
     'UPDATE system_controls SET key = key WHERE false',
-    'DELETE FROM jobs WHERE false',
+    -- 0013: DELETE on jobs is granted for the retention purge only; the row guard is probed below.
+    'TRUNCATE jobs',
+    'UPDATE jobs SET kind = kind WHERE false',
+    'UPDATE jobs SET payload = payload WHERE false',
+    'UPDATE jobs SET dedupe_key = dedupe_key WHERE false',
+    'UPDATE jobs SET correlation_id = correlation_id WHERE false',
+    'UPDATE venue_listing_versions SET terms = terms WHERE false',
+    'DELETE FROM venue_listing_versions WHERE false',
+    'UPDATE feature_snapshots SET quality = quality WHERE false',
+    'DELETE FROM feature_snapshots WHERE false',
+    'UPDATE alert_suppressions SET reason = reason WHERE false',
+    'UPDATE signal_evaluations SET strategy = strategy WHERE false',
+    'DELETE FROM signal_evaluations WHERE false',
+    'UPDATE scoring_runs SET methodology_version = methodology_version WHERE false',
+    'UPDATE signals SET expires_at = expires_at WHERE false',
+    'UPDATE alerts SET link_path = link_path WHERE false',
+    'UPDATE forecasts SET data_class = data_class WHERE false',
+    'DELETE FROM catalog_entity_state WHERE false',
+    'DELETE FROM pipeline_checkpoints WHERE false',
+    'DELETE FROM worker_heartbeats WHERE false',
+    'DELETE FROM market_processing_state WHERE false',
+    'DELETE FROM job_kind_stats WHERE false',
     'SET ROLE ' || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.trade_reports'::regclass)
   ];
 BEGIN
@@ -50,6 +71,32 @@ BEGIN
       INSERT INTO neg_results VALUES (
         stmt, CASE WHEN SQLSTATE IN ('42501', '23514') THEN 'PASS' ELSE 'UNEXPECTED' END, SQLSTATE);
     END;
+  END LOOP;
+END $$;
+
+-- 0013 jobs retention guard: the runtime may DELETE only SUCCEEDED jobs past retention. Each probe inserts a
+-- real row inside a rolled-back sub-transaction and must be refused by the row trigger (restrict_violation).
+DO $$
+DECLARE
+  st text;
+  jid bigint;
+  code text;
+BEGIN
+  FOREACH st IN ARRAY ARRAY['QUEUED', 'RUNNING', 'DEAD', 'SUCCEEDED_RECENT'] LOOP
+    BEGIN
+      INSERT INTO jobs (kind, status, completed_at, dedupe_key)
+        VALUES ('PURGE_JOBS', CASE WHEN st = 'SUCCEEDED_RECENT' THEN 'SUCCEEDED' ELSE st END,
+                CASE WHEN st = 'SUCCEEDED_RECENT' THEN now() END, 'neg-probe-' || st)
+        RETURNING id INTO jid;
+      DELETE FROM jobs WHERE id = jid;
+      -- Reaching here means the delete was allowed: abort the sub-transaction with a marker code.
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'probe delete allowed';
+    EXCEPTION WHEN OTHERS THEN
+      code := SQLSTATE; -- the sub-transaction (probe row included) is rolled back here
+    END;
+    INSERT INTO neg_results VALUES ('DELETE ' || st || ' job (row guard)',
+      CASE WHEN code = '23001' THEN 'PASS' WHEN code = 'P0001' THEN 'FAIL' ELSE 'UNEXPECTED' END,
+      CASE WHEN code = 'P0001' THEN 'allowed' ELSE code END);
   END LOOP;
 END $$;
 

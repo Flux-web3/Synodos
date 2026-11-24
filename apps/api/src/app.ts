@@ -31,7 +31,8 @@ import { registerTradingRoutes } from './trading/routes';
 import { registerInternalRoutes } from './http/internalRoutes';
 import { registerStagingGateRoutes } from './http/stagingGateRoutes';
 import { createReconcileTrigger, type ReconcileTrigger } from './runtime';
-import { createPipelineTrigger, type PipelineTrigger } from './intel/pipeline';
+import { createPipelineTrigger, pipelineConfig, type PipelineTrigger } from './intel/pipeline';
+import { createIntelUniverse, type IntelUniverse } from './intel/universe';
 import { registerIntelRoutes } from './intel/routes';
 import { SignalPaperService } from './intel/signalPaper';
 
@@ -45,6 +46,8 @@ export interface AppDeps {
   reports?: TradeReportRepository;
   /** When set, readiness also requires the database migrations to match this build. */
   migrationsDir?: string;
+  /** Research universe override (tests / load harness). */
+  universe?: IntelUniverse;
   /** Clock for reconciliation sweeps (tests). */
   reconcileClock?: () => Date;
 }
@@ -62,7 +65,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config, db } = deps;
   const now = deps.now ?? (() => new Date());
   // Default: the SYNTHETIC composite (two fictional venues). Never a real venue connection.
-  const provider = deps.provider ?? createSyntheticMarketData({ now });
+  // SYNTHETIC research universe (curated fixtures + optional generated universe; INTEL_UNIVERSE).
+  const universe = deps.universe ?? createIntelUniverse(config.INTEL_UNIVERSE);
+  const provider =
+    deps.provider ?? createSyntheticMarketData({ now, universeSeeds: universe.seeds });
 
   const app = Fastify({
     logger: loggerOptions(config),
@@ -144,7 +150,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerTradingRoutes(app, trading);
   registerPortfolioRoutes(app, db, provider, config.PROVIDER_TIMEOUT_MS);
   registerReportRoutes(app, reportService);
-  registerIntelRoutes(app, db, new SignalPaperService({ db, trading, now }), now);
+  registerIntelRoutes(app, db, new SignalPaperService({ db, trading, now }), now, universe);
 
   const reconcile = createReconcileTrigger(db, config, app.log, deps.reconcileClock);
   app.decorate('reconcile', reconcile);
@@ -156,9 +162,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     trading,
     intervalMs: config.INTEL_PIPELINE_INTERVAL_MS,
     log: app.log,
+    universe,
+    mode: config.INTEL_PIPELINE_MODE,
+    cfg: pipelineConfig(config),
   });
   app.decorate('intel', intel);
-  registerInternalRoutes(app, config, reconcile, intel);
+  registerInternalRoutes(app, config, reconcile, intel, db);
   registerStagingGateRoutes(app, db);
   return app;
 }

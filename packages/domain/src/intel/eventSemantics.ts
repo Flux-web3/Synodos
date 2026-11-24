@@ -54,7 +54,7 @@ export interface MatchResult {
   grade: MatchGrade;
   /** Only EXACT, or EQUIVALENT with a recorded review, may produce actionable paper candidates. */
   actionable: boolean;
-  matcherVersion: typeof MATCHER_VERSION;
+  matcherVersion: string;
   reasons: string[];
   /** Material differences (RELATED) or normalizations (EQUIVALENT). */
   differences: {

@@ -3,6 +3,7 @@ import {
   dec,
   deriveUnderlyingFeatures,
   evaluateSourceRights,
+  FEATURE_SET_VERSION,
   PROBABILITY_MODEL_VERSION,
   resolveThreshold,
   scoreBySegment,
@@ -27,6 +28,7 @@ import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
 import { appendReportEvent } from '../trading/repository';
 import { insertProposition, loadSourcePolicy } from './catalog';
+import type { IntelUniverse } from './universe';
 
 /** Seconds after the observation instant before a synthetic resolution is treated as final. */
 export const FINALITY_DELAY_MS = 5 * 60_000;
@@ -48,11 +50,19 @@ export interface SettlementResult {
 export async function settlePropositions(
   db: Db,
   now: Date,
-  observed: ObservedValueFn = syntheticObservedValue,
+  observed?: ObservedValueFn,
+  universe?: IntelUniverse,
 ): Promise<SettlementResult> {
+  const observedFn: ObservedValueFn =
+    observed ?? universe?.observation.observedValue ?? syntheticObservedValue;
+  const instruments = universe?.observation.instruments ?? SYNTHETIC_INSTRUMENTS;
   const res: SettlementResult = { resolved: [], skipped: [], settledReports: 0 };
-  const { rows } = await db.query<{ proposition_id: string; terms: unknown }>(
-    `SELECT p.proposition_id, p.terms FROM propositions p
+  const { rows } = await db.query<{
+    proposition_id: string;
+    terms: unknown;
+    kind: 'THRESHOLD' | 'BINARY_EVENT';
+  }>(
+    `SELECT p.proposition_id, p.terms, p.kind FROM propositions p
       WHERE p.mode = 'LIVE_SYNTHETIC' AND p.observe_at <= $1
         AND (NOT EXISTS (SELECT 1 FROM proposition_resolutions r WHERE r.proposition_id = p.proposition_id)
              OR EXISTS (SELECT 1 FROM venue_listings l JOIN positions pos ON pos.market_id = l.market_id AND pos.status = 'OPEN'
@@ -61,8 +71,36 @@ export async function settlePropositions(
     [new Date(now.getTime() - FINALITY_DELAY_MS).toISOString()],
   );
   for (const row of rows) {
+    if (row.kind === 'BINARY_EVENT') {
+      // Binary events resolve from the fixture's recorded outcome; disputed ones are never settled.
+      if (universe?.disputed(row.proposition_id)) {
+        res.skipped.push({ propositionId: row.proposition_id, reason: 'DISPUTED' });
+        continue;
+      }
+      const recorded = universe?.binaryOutcome(row.proposition_id) ?? null;
+      if (!recorded) {
+        res.skipped.push({ propositionId: row.proposition_id, reason: 'UNRESOLVABLE' });
+        continue;
+      }
+      const n = await withTransaction(db, async (tx) => {
+        await tx.query(
+          `INSERT INTO proposition_resolutions (proposition_id, outcome, observed_value, compared_value, method, source, data_class)
+           VALUES ($1, $2, NULL, NULL, 'synthetic-recorded-outcome-v1', 'synthetic-universe-fixture', 'SYNTHETIC') ON CONFLICT (proposition_id) DO NOTHING`,
+          [row.proposition_id, recorded],
+        );
+        await markResolved(tx, row.proposition_id);
+        const { rows: fin } = await tx.query<{ outcome: 'YES' | 'NO' | 'VOID' }>(
+          `SELECT outcome FROM proposition_resolutions WHERE proposition_id = $1`,
+          [row.proposition_id],
+        );
+        return settleOpenPositions(tx, row.proposition_id, fin[0]!.outcome);
+      });
+      res.resolved.push({ propositionId: row.proposition_id, outcome: recorded });
+      res.settledReports += n;
+      continue;
+    }
     const terms = ThresholdTerms.parse(row.terms);
-    const inst = SYNTHETIC_INSTRUMENTS.find((i) => i.instrumentId === terms.referenceId);
+    const inst = instruments.find((i) => i.instrumentId === terms.referenceId);
     if (!inst) {
       res.skipped.push({ propositionId: row.proposition_id, reason: 'UNKNOWN_REFERENCE' });
       continue;
@@ -76,7 +114,7 @@ export async function settlePropositions(
       continue;
     }
     const at = new Date(observationInstant(terms));
-    const resolution = resolveThreshold(terms, observed(inst.instrumentId, at, now));
+    const resolution = resolveThreshold(terms, observedFn(inst.instrumentId, at, now));
     if (resolution.outcome === 'UNRESOLVABLE') {
       res.skipped.push({ propositionId: row.proposition_id, reason: 'UNRESOLVABLE' });
       continue;
@@ -94,6 +132,7 @@ export async function settlePropositions(
           inst.sourceId,
         ],
       );
+      await markResolved(tx, row.proposition_id);
       const { rows: fin } = await tx.query<{ outcome: 'YES' | 'NO' | 'VOID' }>(
         `SELECT outcome FROM proposition_resolutions WHERE proposition_id = $1`,
         [row.proposition_id],
@@ -105,6 +144,13 @@ export async function settlePropositions(
     res.settledReports += settled;
   }
   return res;
+}
+
+async function markResolved(tx: Queryable, propositionId: string): Promise<void> {
+  await tx.query(
+    `UPDATE catalog_entity_state SET status = 'RESOLVED', updated_at = now() WHERE entity_kind = 'PROPOSITION' AND entity_id = $1`,
+    [propositionId],
+  );
 }
 
 async function settleOpenPositions(
@@ -278,8 +324,9 @@ export async function runReplay(
         sampleSize: f.barCount,
       });
       const r = await db.query(
-        `INSERT INTO forecasts (mode, run_id, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of)
-         VALUES ('REPLAY', $1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`,
+        `INSERT INTO forecasts (mode, run_id, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of,
+           category, asset_id, feature_set_version, data_class)
+         VALUES ('REPLAY', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'SYNTHETIC') ON CONFLICT DO NOTHING`,
         [
           o.runId,
           p.propositionId,
@@ -289,6 +336,9 @@ export async function runReplay(
           PROBABILITY_MODEL_VERSION,
           h * 3600,
           asOf.toISOString(),
+          p.category,
+          p.terms.assetId,
+          FEATURE_SET_VERSION,
         ],
       );
       forecasts += r.rowCount ?? 0;
@@ -344,6 +394,20 @@ const scoreJson = (s: ForecastScore) => ({
   })),
 });
 
+/** Standard error of the mean Brier contribution (uncertainty of the Brier score); null under 2 items. */
+function brierSe(xs: { probabilityYes: Decimal; outcome: ResolvedOutcome }[]): string | null {
+  const ys = xs
+    .filter((x) => x.outcome !== 'VOID')
+    .map((x) => x.probabilityYes.minus(x.outcome === 'YES' ? '1' : '0').pow(2));
+  if (ys.length < 2) return null;
+  const n = dec(String(ys.length));
+  const mean = ys.reduce((a, b) => a.plus(b), dec('0')).dividedBy(n);
+  const v = ys
+    .reduce((a, b) => a.plus(b.minus(mean).pow(2)), dec('0'))
+    .dividedBy(String(ys.length - 1));
+  return v.sqrt().dividedBy(n.sqrt()).toFixed(6);
+}
+
 export async function performance(db: Db, userId: string) {
   const { rows } = await db.query<{
     mode: string;
@@ -352,11 +416,20 @@ export async function performance(db: Db, userId: string) {
     outcome: ResolvedOutcome;
     horizon_seconds: number;
     model_version: string;
+    category: string;
+    data_class: string;
   }>(
-    `SELECT f.mode, f.run_id, f.probability_yes, r.outcome, f.horizon_seconds, f.model_version
+    `SELECT f.mode, f.run_id, f.probability_yes, r.outcome, f.horizon_seconds, f.model_version,
+            COALESCE(f.category, p.category) AS category, f.data_class
        FROM forecasts f JOIN proposition_resolutions r ON r.proposition_id = f.proposition_id
+       JOIN propositions p ON p.proposition_id = f.proposition_id
       WHERE r.outcome IN ('YES', 'NO', 'VOID')`,
   );
+  // Datasets are never mixed: every score below is per (dataClass, mode). Only SYNTHETIC exists today.
+  if (rows.some((r) => r.data_class !== 'SYNTHETIC'))
+    throw new Error(
+      'non-synthetic forecasts present: extend the report to score them separately before enabling',
+    );
   const items = rows.map((r) => ({
     ...r,
     probabilityYes: dec(r.probability_yes),
@@ -375,6 +448,11 @@ export async function performance(db: Db, userId: string) {
         segment: s.segment,
         score: scoreJson(s.score),
       })),
+      byCategory: scoreBySegment(xs, (i) => i.category).map((s) => ({
+        segment: s.segment,
+        score: scoreJson(s.score),
+      })),
+      brierStandardError: brierSe(xs),
     };
   });
   const { rows: paper } = await db.query<{

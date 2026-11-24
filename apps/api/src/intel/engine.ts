@@ -21,6 +21,8 @@ import {
   signalVersionHash,
   thresholdProbability,
   ThresholdTerms,
+  BinaryEventTerms,
+  type UnderlyingFeatures,
   VALUE_STRATEGY_VERSION,
   venueActionHash,
   type CanonicalMarket,
@@ -54,6 +56,7 @@ import {
   type ObservationSource,
 } from './catalog';
 import { enqueueJob } from './jobs';
+import type { KeyedLimiter } from './limit';
 import { contentSources, RightsEvaluator } from './currentRights';
 
 /**
@@ -91,15 +94,25 @@ export interface IntelDeps {
   providerTimeoutMs: number;
   now: () => Date;
   source?: ObservationSource;
+  /** Per-venue + global bound on provider calls (fan-out safety). */
+  venueLimiter?: KeyedLimiter;
 }
 
-interface PropositionRow {
+export interface PropositionRow {
   propositionId: string;
+  kind: 'THRESHOLD' | 'BINARY_EVENT';
   title: string;
-  terms: ThresholdTerms;
+  category: string;
+  terms: ThresholdTerms | BinaryEventTerms;
   termsHash: string;
   featureInstruments: string[];
 }
+
+/** The instant a proposition is decided (threshold observation or binary-event resolution). */
+export const propositionInstant = (p: Pick<PropositionRow, 'kind' | 'terms'>) =>
+  p.kind === 'THRESHOLD'
+    ? observationInstant(p.terms as ThresholdTerms)
+    : Date.parse((p.terms as BinaryEventTerms).resolveAt);
 interface ListingRow {
   listingId: string;
   venueId: string;
@@ -145,26 +158,54 @@ export async function killSwitchEngaged(q: Queryable): Promise<boolean> {
   return rows[0]?.engaged ?? true;
 }
 
-async function loadPropositions(q: Queryable): Promise<PropositionRow[]> {
-  const { rows } = await q.query<{
-    proposition_id: string;
-    title: string;
-    terms: unknown;
-    terms_hash: string;
-    feature_instruments: string[];
-  }>(
-    `SELECT proposition_id, title, terms, terms_hash, feature_instruments FROM propositions WHERE mode = 'LIVE_SYNTHETIC' ORDER BY proposition_id`,
+const PROP_COLS = `p.proposition_id, p.kind, p.title, p.category, p.terms, p.terms_hash, p.feature_instruments`;
+type PropRow = {
+  proposition_id: string;
+  kind: 'THRESHOLD' | 'BINARY_EVENT';
+  title: string;
+  category: string;
+  terms: unknown;
+  terms_hash: string;
+  feature_instruments: string[];
+};
+const toProp = (r: PropRow): PropositionRow => ({
+  propositionId: r.proposition_id,
+  kind: r.kind,
+  title: r.title,
+  category: r.category,
+  terms: r.kind === 'THRESHOLD' ? ThresholdTerms.parse(r.terms) : BinaryEventTerms.parse(r.terms),
+  termsHash: r.terms_hash,
+  featureInstruments: r.feature_instruments,
+});
+
+/** ACTIVE live propositions (catalogue state ACTIVE, or legacy rows without a state row). */
+export async function loadActivePropositions(
+  q: Queryable,
+  opts: { after?: string; limit?: number } = {},
+): Promise<PropositionRow[]> {
+  const { rows } = await q.query<PropRow>(
+    `SELECT ${PROP_COLS} FROM propositions p
+       LEFT JOIN catalog_entity_state c ON c.entity_kind = 'PROPOSITION' AND c.entity_id = p.proposition_id
+      WHERE p.mode = 'LIVE_SYNTHETIC' AND (c.status IS NULL OR c.status = 'ACTIVE') AND ($1::text IS NULL OR p.proposition_id > $1)
+      ORDER BY p.proposition_id LIMIT $2`,
+    [opts.after ?? null, opts.limit ?? 1_000_000],
   );
-  return rows.map((r) => ({
-    propositionId: r.proposition_id,
-    title: r.title,
-    terms: ThresholdTerms.parse(r.terms),
-    termsHash: r.terms_hash,
-    featureInstruments: r.feature_instruments,
-  }));
+  return rows.map(toProp);
 }
 
-async function loadListings(q: Queryable): Promise<ListingRow[]> {
+export async function loadProposition(
+  q: Queryable,
+  propositionId: string,
+): Promise<PropositionRow | null> {
+  const { rows } = await q.query<PropRow>(
+    `SELECT ${PROP_COLS} FROM propositions p WHERE p.proposition_id = $1`,
+    [propositionId],
+  );
+  return rows[0] ? toProp(rows[0]) : null;
+}
+
+/** Current ACTIVE listing versions of one proposition with their latest contract match. */
+export async function loadListingsFor(q: Queryable, propositionId: string): Promise<ListingRow[]> {
   const { rows } = await q.query<{
     listing_id: string;
     venue_id: string;
@@ -173,9 +214,13 @@ async function loadListings(q: Queryable): Promise<ListingRow[]> {
     terms_hash: string;
     result: MatchResult;
   }>(
-    `SELECT DISTINCT ON (l.listing_id) l.listing_id, l.venue_id, l.market_id, l.proposition_id, l.terms_hash, m.result
-       FROM venue_listings l JOIN contract_matches m ON m.listing_id = l.listing_id AND m.listing_terms_hash = l.terms_hash
-      ORDER BY l.listing_id, m.id DESC`,
+    `SELECT l.listing_id, l.venue_id, l.market_id, l.proposition_id, v.terms_hash, m.result
+       FROM venue_listings l
+       JOIN LATERAL (SELECT terms_hash, status FROM venue_listing_versions lv WHERE lv.listing_id = l.listing_id ORDER BY version DESC LIMIT 1) v ON true
+       JOIN LATERAL (SELECT result FROM contract_matches cm WHERE cm.listing_id = l.listing_id AND cm.listing_terms_hash = v.terms_hash ORDER BY id DESC LIMIT 1) m ON true
+      WHERE l.proposition_id = $1 AND v.status = 'ACTIVE'
+      ORDER BY l.listing_id`,
+    [propositionId],
   );
   return rows.map((r) => ({
     listingId: r.listing_id,
@@ -194,15 +239,19 @@ async function loadVenueContext(
 ): Promise<VenueContext | null> {
   const p = d.provider;
   const t = d.providerTimeoutMs;
+  const lim = <T>(fn: () => Promise<T>) =>
+    d.venueLimiter ? d.venueLimiter.run(`venue:${listing.venueId}`, fn) : fn();
   try {
-    const market = await withTimeout(p.venue, t, () => p.getMarket(listing.marketId));
+    const market = await lim(() => withTimeout(p.venue, t, () => p.getMarket(listing.marketId)));
     if (!market || market.venue !== listing.venueId) return null;
-    const [yes, no, feeSchedule, profile] = await Promise.all([
-      withTimeout(p.venue, t, () => p.getOrderBook(listing.marketId, 'yes')),
-      withTimeout(p.venue, t, () => p.getOrderBook(listing.marketId, 'no')),
-      withTimeout(p.venue, t, () => p.getFeeSchedule(listing.marketId)),
-      withTimeout(p.venue, t, () => p.getCapabilityProfile(listing.marketId)),
-    ]);
+    const [yes, no, feeSchedule, profile] = await lim(() =>
+      Promise.all([
+        withTimeout(p.venue, t, () => p.getOrderBook(listing.marketId, 'yes')),
+        withTimeout(p.venue, t, () => p.getOrderBook(listing.marketId, 'no')),
+        withTimeout(p.venue, t, () => p.getFeeSchedule(listing.marketId)),
+        withTimeout(p.venue, t, () => p.getCapabilityProfile(listing.marketId)),
+      ]),
+    );
     const rights = await tradeDataRights(d.db, market, now);
     return {
       listing,
@@ -243,11 +292,12 @@ async function valueCandidates(
   now: Date,
   killSwitch: boolean,
 ): Promise<Candidate[]> {
+  const terms = prop.terms as ThresholdTerms;
   const source = d.source ?? syntheticObservationSource;
   const instruments = prop.featureInstruments
     .map((id) => source.instruments.find((i) => i.instrumentId === id))
     .filter((i): i is Instrument => !!i);
-  const reference = source.instruments.find((i) => i.instrumentId === prop.terms.referenceId);
+  const reference = source.instruments.find((i) => i.instrumentId === terms.referenceId);
   const policies = new Map<string, Awaited<ReturnType<typeof loadSourcePolicy>>>();
   for (const i of [...instruments, ...(reference ? [reference] : [])])
     if (!policies.has(i.sourceId))
@@ -263,7 +313,7 @@ async function valueCandidates(
 
   const windowEnd = bucketEnd(now, VALUE_WINDOW_MS);
   const windowStart = new Date(windowEnd.getTime() - VALUE_WINDOW_MS);
-  const observeAt = observationInstant(prop.terms);
+  const observeAt = observationInstant(terms);
   const secondsToResolution = Math.floor((observeAt - now.getTime()) / 1000);
   const maxHoldSeconds = Math.max(
     1,
@@ -293,24 +343,24 @@ async function valueCandidates(
       checkedAt: iso(now),
     };
   } else {
-    const bars = await loadBars(d.db, reference.instrumentId, now, 288);
-    quality = assessObservationQuality(bars, { now, maxAgeMs: OBSERVATION_MAX_AGE_MS });
-    if (bars.length)
+    const fs = await loadFeatureState(d.db, reference, now);
+    quality = fs.quality;
+    if (fs.features)
       observationRefs.push({
         instrumentId: reference.instrumentId,
-        lastObservedAt: bars[bars.length - 1]!.observedAt,
-        barCount: bars.length,
+        lastObservedAt: fs.features.lastObservedAt,
+        barCount: fs.features.barCount,
       });
-    if (quality.state !== 'UNUSABLE') {
-      const f = deriveUnderlyingFeatures(reference, bars);
+    if (quality.state !== 'UNUSABLE' && fs.features) {
+      const f = fs.features;
       if (f.barCount < VALUE_CONFIG.minSampleSize) strategyReasons.push('INSUFFICIENT_SAMPLE');
       if (secondsToResolution < VALUE_CONFIG.minSecondsToResolution)
         strategyReasons.push('TOO_CLOSE_TO_RESOLUTION');
       if (secondsToResolution > 0)
         estimate = thresholdProbability({
           spot: dec(f.lastClose),
-          threshold: dec(prop.terms.threshold),
-          comparator: prop.terms.comparator,
+          threshold: dec(terms.threshold),
+          comparator: terms.comparator,
           volPerSqrtSecond: dec(f.volPerSqrtSecond),
           secondsToObservation: secondsToResolution,
           sampleSize: f.barCount,
@@ -325,10 +375,9 @@ async function valueCandidates(
       for (const inst of instruments.filter((i) => i.instrumentId !== reference.instrumentId)) {
         const r = sourceRights(policies, [inst], ['FEATURE_CALCULATION'], now);
         if (r.outcome !== 'ALLOW') continue;
-        const ib = await loadBars(d.db, inst.instrumentId, now, 288);
-        const iq = assessObservationQuality(ib, { now, maxAgeMs: OBSERVATION_MAX_AGE_MS });
-        if (iq.state === 'UNUSABLE') continue;
-        const fi = deriveUnderlyingFeatures(inst, ib);
+        const ifs = await loadFeatureState(d.db, inst, now);
+        if (ifs.quality.state === 'UNUSABLE' || !ifs.features) continue;
+        const fi = ifs.features;
         observationRefs.push({
           instrumentId: inst.instrumentId,
           lastObservedAt: fi.lastObservedAt,
@@ -497,7 +546,7 @@ async function scalpCandidate(
 ): Promise<Candidate | null> {
   const anchor = venues.find((v) => v.listing.match.grade === 'EXACT');
   if (!anchor) return null;
-  const observeAt = observationInstant(prop.terms);
+  const observeAt = propositionInstant(prop);
   const secondsToResolution = Math.floor((observeAt - now.getTime()) / 1000);
   const windowEnd = bucketEnd(now, SCALP_WINDOW_MS);
   const histories = new Map<string, Awaited<ReturnType<MarketDataProvider['getPriceHistory']>>>();
@@ -842,9 +891,17 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
 
   if (!prev)
     await tx.query(
-      `INSERT INTO signals (signal_id, strategy, proposition_id, outcome_id, dedupe_key, mode, state, current_version)
-       VALUES ($1, $2, $3, $4, $5, 'LIVE_SYNTHETIC', $6, 1)`,
-      [signalId, c.strategy, c.proposition.propositionId, c.outcomeId, dedupe, initial],
+      `INSERT INTO signals (signal_id, strategy, proposition_id, outcome_id, dedupe_key, mode, state, current_version, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'LIVE_SYNTHETIC', $6, 1, $7)`,
+      [
+        signalId,
+        c.strategy,
+        c.proposition.propositionId,
+        c.outcomeId,
+        dedupe,
+        initial,
+        c.content.expiresAt,
+      ],
     );
   if (newVersion) {
     await tx.query(
@@ -895,8 +952,9 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
     // Forecast of P(YES) for scoring: once per version, recorded on the YES-side signal only (no double count).
     if (c.estimate && c.outcomeId === 'yes')
       await tx.query(
-        `INSERT INTO forecasts (mode, signal_id, signal_version, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of)
-         VALUES ('LIVE_SYNTHETIC', $1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+        `INSERT INTO forecasts (mode, signal_id, signal_version, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of,
+           category, asset_id, feature_set_version, data_class)
+         VALUES ('LIVE_SYNTHETIC', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT DO NOTHING`,
         [
           signalId,
           version,
@@ -907,6 +965,12 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
           PROBABILITY_MODEL_VERSION,
           c.horizonSeconds,
           iso(now),
+          c.proposition.category,
+          c.proposition.kind === 'THRESHOLD'
+            ? (c.proposition.terms as ThresholdTerms).assetId
+            : null,
+          c.content.featureSetVersion,
+          c.content.provenance.dataClass,
         ],
       );
   }
@@ -973,29 +1037,104 @@ export interface GenerationResult {
   expired: number;
 }
 
-/** One generation pass over every live synthetic proposition. Idempotent within a time bucket. */
+export interface PropositionEvaluation {
+  candidates: number;
+  created: number;
+  versions: number;
+  transitions: number;
+}
+
+/**
+ * Evaluate ONE proposition (Workstream B): independently retryable and idempotent. Registry writes run
+ * under a per-proposition advisory lock (no concurrent evaluator can race the same signal) and, when run
+ * by a job, inside the job's lease fence (a worker that lost its lease cannot commit).
+ */
+export async function evaluateProposition(
+  d: IntelDeps,
+  prop: PropositionRow,
+  now: Date,
+  opts: { fence?: (tx: Tx) => Promise<void>; killSwitch?: boolean } = {},
+): Promise<PropositionEvaluation> {
+  const res: PropositionEvaluation = { candidates: 0, created: 0, versions: 0, transitions: 0 };
+  if (propositionInstant(prop) <= now.getTime()) return res; // resolution handles it
+  const killSwitch = opts.killSwitch ?? (await killSwitchEngaged(d.db));
+  const listings = await loadListingsFor(d.db, prop.propositionId);
+  const venues = (await Promise.all(listings.map((l) => loadVenueContext(d, l, now)))).filter(
+    (v): v is VenueContext => !!v,
+  );
+  const cands =
+    prop.kind === 'THRESHOLD' ? [...(await valueCandidates(d, prop, venues, now, killSwitch))] : [];
+  const scalp = await scalpCandidate(d, prop, venues, now, killSwitch);
+  if (scalp) cands.push(scalp);
+  for (const c of cands) {
+    res.candidates += 1;
+    const r = await withTransaction(d.db, async (tx) => {
+      if (opts.fence) await opts.fence(tx);
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+        `eval:${prop.propositionId}`,
+      ]);
+      return recordCandidate(tx, c, now);
+    });
+    if (r.created) res.created += 1;
+    if (r.newVersion) res.versions += 1;
+    if (r.from !== r.to) res.transitions += 1;
+  }
+  return res;
+}
+
+/**
+ * Sequential pass over every ACTIVE proposition (kept for tests and as the load-test BASELINE; the
+ * pipeline uses per-proposition EVALUATE_PROPOSITION jobs instead). Idempotent within a time bucket.
+ */
 export async function generateSignals(d: IntelDeps): Promise<GenerationResult> {
   const now = d.now();
   const expired = await expireSignals(d.db, now);
   const killSwitch = await killSwitchEngaged(d.db);
-  const [props, listings] = await Promise.all([loadPropositions(d.db), loadListings(d.db)]);
   const res: GenerationResult = { candidates: 0, created: 0, versions: 0, transitions: 0, expired };
-  for (const prop of props) {
-    if (observationInstant(prop.terms) <= now.getTime()) continue; // resolution handles it
-    const ls = listings.filter((l) => l.propositionId === prop.propositionId);
-    const venues = (await Promise.all(ls.map((l) => loadVenueContext(d, l, now)))).filter(
-      (v): v is VenueContext => !!v,
-    );
-    const cands = [...(await valueCandidates(d, prop, venues, now, killSwitch))];
-    const scalp = await scalpCandidate(d, prop, venues, now, killSwitch);
-    if (scalp) cands.push(scalp);
-    for (const c of cands) {
-      res.candidates += 1;
-      const r = await withTransaction(d.db, (tx) => recordCandidate(tx, c, now));
-      if (r.created) res.created += 1;
-      if (r.newVersion) res.versions += 1;
-      if (r.from !== r.to) res.transitions += 1;
-    }
+  for (const prop of await loadActivePropositions(d.db)) {
+    const r = await evaluateProposition(d, prop, now, { killSwitch });
+    res.candidates += r.candidates;
+    res.created += r.created;
+    res.versions += r.versions;
+    res.transitions += r.transitions;
   }
   return res;
+}
+
+/**
+ * Features for one instrument at `now`: the latest feature snapshot (computed once per instrument per
+ * bar by COMPUTE_FEATURES) if it is recent; otherwise computed from stored bars (same deterministic code).
+ */
+export async function loadFeatureState(
+  q: Queryable,
+  inst: Instrument,
+  now: Date,
+): Promise<{
+  quality: QualityAssessment;
+  features: UnderlyingFeatures | null;
+  fromSnapshot: boolean;
+}> {
+  const { rows } = await q.query<{
+    quality: QualityAssessment;
+    features: UnderlyingFeatures | null;
+    as_of: Date;
+  }>(
+    `SELECT quality, features, as_of FROM feature_snapshots
+      WHERE instrument_id = $1 AND feature_set_version = $2 AND as_of <= $3 AND as_of > $4
+      ORDER BY as_of DESC LIMIT 1`,
+    [
+      inst.instrumentId,
+      FEATURE_SET_VERSION,
+      iso(now),
+      iso(new Date(now.getTime() - OBSERVATION_MAX_AGE_MS)),
+    ],
+  );
+  if (rows[0]) return { quality: rows[0].quality, features: rows[0].features, fromSnapshot: true };
+  const bars = await loadBars(q, inst.instrumentId, now, 288);
+  const quality = assessObservationQuality(bars, { now, maxAgeMs: OBSERVATION_MAX_AGE_MS });
+  return {
+    quality,
+    features: quality.state === 'UNUSABLE' ? null : deriveUnderlyingFeatures(inst, bars),
+    fromSnapshot: false,
+  };
 }

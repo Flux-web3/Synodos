@@ -1,12 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { Db, Queryable } from '../db/pool';
+import { createLimiter } from './limit';
 
 /**
- * Durable jobs on PostgreSQL (no external queue; ADR-005). Intent is persisted before work is done;
- * claims use FOR UPDATE SKIP LOCKED with a lease, so concurrent workers never process the same job and a
- * crashed worker's job is reclaimed after its lease expires. Handlers must be idempotent: every effect
- * they write is guarded by a database constraint (unique keys, primary keys, state guards), so a
- * duplicate delivery or a retry after a crash cannot duplicate accounting or history.
+ * Durable jobs on PostgreSQL (no external queue; ADR-005/ADR-015, lease protocol in ADR-016).
+ *
+ * Lease protocol
+ *  - A claim sets status RUNNING, a fresh per-claim `lease_token`, `locked_by` and `locked_until`.
+ *  - The worker renews the lease with `heartbeat()` (token must match). A heartbeat that matches nothing
+ *    means the lease was lost (expired and reclaimed): the worker aborts the handler.
+ *  - Effects that must not be committed by a stale owner run inside `fence(tx)`, which takes a FOR SHARE
+ *    lock on the job row requiring the token AND an unexpired lease. A reclaim must update the row, so it
+ *    waits for the fenced transaction; after the reclaim the old token no longer matches.
+ *  - `finish()`/`release()` match the token, so a stale worker can never acknowledge, retry or release a
+ *    job another worker now owns.
+ *  - Crash: the lease expires, another worker reclaims (attempts + 1). A job whose final attempt crashed is
+ *    dead-lettered (LEASE_EXPIRED); nothing stays RUNNING forever.
+ *
+ * Every handler is idempotent: its effects are guarded by database constraints, so a duplicate delivery or
+ * a retry after a crash cannot duplicate accounting, signal versions or alerts.
  */
 
 export type JobKind =
@@ -15,7 +27,33 @@ export type JobKind =
   | 'EVALUATE_SIGNALS'
   | 'DELIVER_ALERTS'
   | 'MONITOR_PAPER_EXITS'
-  | 'SETTLE_PROPOSITIONS';
+  | 'SETTLE_PROPOSITIONS'
+  | 'SYNC_CATALOG'
+  | 'INGEST_INSTRUMENT'
+  | 'COMPUTE_FEATURES'
+  | 'PLAN_EVALUATION'
+  | 'EVALUATE_PROPOSITION'
+  | 'LIFECYCLE_CHECK'
+  | 'SCORE_SIGNALS'
+  | 'PURGE_JOBS';
+
+/** Lower runs first. Upstream data work precedes evaluation; housekeeping last. */
+export const JOB_PRIORITY: Record<JobKind, number> = {
+  SYNC_CATALOG: 5,
+  INGEST_OBSERVATIONS: 8,
+  INGEST_INSTRUMENT: 10,
+  COMPUTE_FEATURES: 20,
+  LIFECYCLE_CHECK: 25,
+  GENERATE_SIGNALS: 30,
+  PLAN_EVALUATION: 30,
+  DELIVER_ALERTS: 35,
+  EVALUATE_PROPOSITION: 40,
+  EVALUATE_SIGNALS: 40,
+  MONITOR_PAPER_EXITS: 45,
+  SETTLE_PROPOSITIONS: 50,
+  SCORE_SIGNALS: 60,
+  PURGE_JOBS: 90,
+};
 
 export interface JobRow {
   id: string;
@@ -23,12 +61,43 @@ export interface JobRow {
   payload: Record<string, unknown>;
   attempts: number;
   max_attempts: number;
+  lease_token: string;
+  queue: string;
+  priority: number;
+  correlation_id: string | null;
+  defer_count: number;
 }
 
-export type JobHandler = (job: JobRow) => Promise<void>;
+export class PermanentJobError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentJobError';
+  }
+}
+export class LeaseLostError extends Error {
+  constructor(jobId: string) {
+    super(`lease lost for job ${jobId}`);
+    this.name = 'LeaseLostError';
+  }
+}
+
+export interface JobContext {
+  job: JobRow;
+  workerId: string;
+  now: () => Date;
+  /** Aborted when the lease is lost (or the worker is force-stopped). */
+  signal: AbortSignal;
+  /** Inside a write transaction: prove this worker still owns the job (else LeaseLostError → rollback). */
+  fence: (tx: Queryable) => Promise<void>;
+}
+export type JobResult = void | { defer: { delayMs: number; reason: string } };
+export type JobHandler = (job: JobRow, ctx: JobContext) => Promise<JobResult>;
 export type JobHandlers = Partial<Record<JobKind, JobHandler>>;
 
 export const JOB_LEASE_MS = 60_000;
+export const MAX_DEFERS = 50;
+
+const iso = (d: Date) => d.toISOString();
 
 /**
  * Enqueue (idempotent by dedupe key). Pass a transaction to make it atomic with a state change (outbox).
@@ -38,139 +107,448 @@ export async function enqueueJob(
   q: Queryable,
   kind: JobKind,
   payload: Record<string, unknown> = {},
-  opts: { dedupeKey?: string; runAfter?: Date; maxAttempts?: number } = {},
+  opts: {
+    dedupeKey?: string;
+    runAfter?: Date;
+    maxAttempts?: number;
+    queue?: string;
+    priority?: number;
+    correlationId?: string;
+  } = {},
 ): Promise<boolean> {
   const { rowCount } = await q.query(
-    `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts)
-     VALUES ($1, $2, $3, COALESCE($4, now()), $5) ON CONFLICT (dedupe_key) DO NOTHING`,
+    `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts, queue, priority, correlation_id)
+     VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6, $7, $8) ON CONFLICT (dedupe_key) DO NOTHING`,
     [
       kind,
       JSON.stringify(payload),
       opts.dedupeKey ?? null,
       opts.runAfter ?? null,
       opts.maxAttempts ?? 5,
+      opts.queue ?? 'default',
+      opts.priority ?? JOB_PRIORITY[kind],
+      opts.correlationId ?? null,
     ],
   );
   return (rowCount ?? 0) > 0;
 }
 
-/** Claim up to `limit` due jobs (QUEUED, or RUNNING with an expired lease = a crashed worker). */
+/** Batch enqueue in ONE statement (fan-out). Returns how many were new (duplicates are ignored). */
+export async function enqueueMany(
+  q: Queryable,
+  kind: JobKind,
+  rows: { payload: Record<string, unknown>; dedupeKey: string; queue: string }[],
+  opts: { runAfter: Date; maxAttempts?: number; priority?: number; correlationId?: string },
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const { rowCount } = await q.query(
+    `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts, queue, priority, correlation_id)
+     SELECT $1, p::jsonb, d, $4, $5, qu, $6, $7 FROM unnest($2::text[], $3::text[], $8::text[]) AS t(p, d, qu)
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [
+      kind,
+      rows.map((r) => JSON.stringify(r.payload)),
+      rows.map((r) => r.dedupeKey),
+      iso(opts.runAfter),
+      opts.maxAttempts ?? 5,
+      opts.priority ?? JOB_PRIORITY[kind],
+      opts.correlationId ?? null,
+      rows.map((r) => r.queue),
+    ],
+  );
+  return rowCount ?? 0;
+}
+
+export interface ClaimOptions {
+  leaseMs?: number;
+  /** Soft cap of concurrently RUNNING jobs per queue (fairness across sources/categories). */
+  perQueueRunning?: number;
+  /** Only these kinds (e.g. a dedicated worker pool). */
+  kinds?: JobKind[];
+}
+
+/**
+ * Claim up to `limit` due jobs: QUEUED and due, or RUNNING with an expired lease (crashed worker).
+ * Fairness: candidates are ranked per queue and interleaved round-robin within each priority level, and
+ * a queue already running `perQueueRunning` jobs receives no more (soft cap: two concurrent claimers may
+ * briefly exceed it by their batch size).
+ */
 export async function claimJobs(
   db: Db,
   workerId: string,
   limit: number,
   now: Date,
+  opts: ClaimOptions = {},
 ): Promise<JobRow[]> {
+  const leaseMs = opts.leaseMs ?? JOB_LEASE_MS;
+  const cap = opts.perQueueRunning ?? 1_000_000;
   // A job whose worker crashed on its LAST attempt is terminal: dead-letter it instead of leaving it RUNNING.
   await db.query(
     `UPDATE jobs SET status = 'DEAD', last_error_category = COALESCE(last_error_category, 'LEASE_EXPIRED'),
-            completed_at = now(), updated_at = now()
+            error_class = 'LEASE_EXPIRED', lease_token = NULL, completed_at = now(), updated_at = now()
       WHERE status = 'RUNNING' AND locked_until < $1 AND attempts >= max_attempts`,
-    [now.toISOString()],
+    [iso(now)],
   );
   const { rows } = await db.query<JobRow>(
-    `UPDATE jobs SET status = 'RUNNING', attempts = attempts + 1, locked_by = $2,
-            locked_until = $3::timestamptz + make_interval(secs => $4::double precision / 1000), updated_at = now()
-      WHERE id IN (
-        SELECT id FROM jobs
-         WHERE ((status = 'QUEUED' AND run_after <= $3) OR (status = 'RUNNING' AND locked_until < $3))
-           AND attempts < max_attempts
-         ORDER BY run_after, id
-         FOR UPDATE SKIP LOCKED
-         LIMIT $1)
-      RETURNING id::text, kind, payload, attempts, max_attempts`,
-    [limit, workerId, now.toISOString(), JOB_LEASE_MS],
+    `WITH running AS (
+       SELECT queue, count(*)::int AS n FROM jobs WHERE status = 'RUNNING' AND locked_until >= $3 GROUP BY queue
+     ), ranked AS (
+       SELECT j.id, j.queue, j.priority, j.run_after,
+              row_number() OVER (PARTITION BY j.queue ORDER BY j.priority, j.run_after, j.id) AS rn
+         FROM jobs j
+        WHERE ((j.status = 'QUEUED' AND j.run_after <= $3) OR (j.status = 'RUNNING' AND j.locked_until < $3))
+          AND j.attempts < j.max_attempts
+          AND ($6::text[] IS NULL OR j.kind = ANY ($6))
+     ), picked AS (
+       SELECT r.id FROM ranked r LEFT JOIN running c ON c.queue = r.queue
+        WHERE r.rn <= GREATEST(0, $5::int - COALESCE(c.n, 0))
+        ORDER BY r.priority, r.rn, r.run_after, r.id
+        LIMIT $1
+     ), locked AS (
+       SELECT id FROM jobs WHERE id IN (SELECT id FROM picked)
+          AND ((status = 'QUEUED' AND run_after <= $3) OR (status = 'RUNNING' AND locked_until < $3))
+          AND attempts < max_attempts
+        FOR UPDATE SKIP LOCKED
+     )
+     UPDATE jobs j SET status = 'RUNNING', attempts = j.attempts + 1, locked_by = $2, lease_token = gen_random_uuid(),
+            locked_until = $3::timestamptz + make_interval(secs => $4::double precision / 1000),
+            heartbeat_at = $3, started_at = $3, updated_at = now()
+       FROM locked WHERE j.id = locked.id
+     RETURNING j.id::text, j.kind, j.payload, j.attempts, j.max_attempts, j.lease_token::text, j.queue, j.priority,
+               j.correlation_id, j.defer_count`,
+    [limit, workerId, iso(now), leaseMs, cap, opts.kinds ?? null],
   );
-  // UPDATE … RETURNING has no guaranteed order: process in enqueue order so a tick's INGEST always runs
-  // before its GENERATE (otherwise generation could see the previous bucket's bars and abstain as STALE).
-  return rows.sort((a, b) => Number(a.id) - Number(b.id));
+  // UPDATE … RETURNING has no guaranteed order: process by priority, then enqueue order, so a tick's
+  // INGEST always runs before its GENERATE/EVALUATE work.
+  return rows.sort((a, b) => a.priority - b.priority || Number(a.id) - Number(b.id));
+}
+
+/** Renew a lease this worker still owns. false ⇒ the lease was lost: abort the handler. */
+export async function heartbeat(
+  db: Queryable,
+  job: Pick<JobRow, 'id' | 'lease_token'>,
+  now: Date,
+  leaseMs = JOB_LEASE_MS,
+): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE jobs SET locked_until = $3::timestamptz + make_interval(secs => $4::double precision / 1000), heartbeat_at = $3, updated_at = now()
+      WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING' AND locked_until >= $3`,
+    [job.id, job.lease_token, iso(now), leaseMs],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/** Inside a write transaction: this worker must still own an unexpired lease. */
+export async function fenceJob(
+  tx: Queryable,
+  job: Pick<JobRow, 'id' | 'lease_token'>,
+  now: Date,
+): Promise<void> {
+  const { rowCount } = await tx.query(
+    `SELECT 1 FROM jobs WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING' AND locked_until >= $3 FOR SHARE`,
+    [job.id, job.lease_token, iso(now)],
+  );
+  if (!rowCount) throw new LeaseLostError(job.id);
 }
 
 export function errorCategory(err: unknown): string {
   const code = (err as { code?: string }).code;
   if (code && /^[0-9A-Z]{5}$/.test(code)) return `DB_${code}`;
-  if ((err as Error).name === 'ProviderUnavailableError') return 'PROVIDER_UNAVAILABLE';
-  if ((err as Error).name === 'AppError')
-    return `APP_${(err as { code?: string }).code ?? 'ERROR'}`;
-  return (err as Error).name || 'ERROR';
+  const name = (err as Error)?.name;
+  if (name === 'ProviderUnavailableError') return 'PROVIDER_UNAVAILABLE';
+  if (name === 'AppError') return `APP_${(err as { code?: string }).code ?? 'ERROR'}`;
+  if (name === 'ZodError') return 'VALIDATION';
+  return name || 'ERROR';
 }
 
-/** Bounded exponential backoff: 5 s, 10 s, 20 s … capped at 5 minutes. */
+const isPermanent = (err: unknown) =>
+  (err as Error)?.name === 'PermanentJobError' ||
+  (err as Error)?.name === 'ZodError' ||
+  (err as Error)?.name === 'NoHandler';
+
+/** Bounded exponential backoff: 5 s, 10 s, 20 s … capped at 5 minutes (deterministic; see ADR-016). */
 export const backoffMs = (attempts: number) =>
   Math.min(300_000, 5_000 * 2 ** Math.max(0, attempts - 1));
 
-async function finish(
+/** Strip anything that could carry a secret or a connection string from a stored error message. */
+export const safeErrorMessage = (err: unknown) =>
+  String((err as Error)?.message ?? err)
+    .replace(/postgres(ql)?:\/\/\S+/gi, 'postgres://[redacted]')
+    .replace(/(password|secret|token|key)=\S+/gi, '$1=[redacted]')
+    .slice(0, 500);
+
+async function recordStats(
+  db: Queryable,
+  kind: JobKind,
+  now: Date,
+  durationMs: number,
+  failed: boolean,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO job_kind_stats (kind, day, runs, failures, total_ms, max_ms) VALUES ($1, $2::date, 1, $3, $4::int, $4::int)
+     ON CONFLICT (kind, day) DO UPDATE SET runs = job_kind_stats.runs + 1, failures = job_kind_stats.failures + EXCLUDED.failures,
+       total_ms = job_kind_stats.total_ms + EXCLUDED.total_ms, max_ms = GREATEST(job_kind_stats.max_ms, EXCLUDED.max_ms), updated_at = now()`,
+    [kind, iso(now).slice(0, 10), failed ? 1 : 0, Math.max(0, Math.round(durationMs))],
+  );
+}
+
+export type FinishOutcome = 'SUCCEEDED' | 'RETRY' | 'DEAD' | 'DEFERRED' | 'STALE';
+
+/** Acknowledge a job this worker owns. A stale owner (token no longer matches) changes nothing. */
+export async function finishJob(
   db: Db,
   job: JobRow,
-  workerId: string,
-  err: unknown | null,
+  result: { error: unknown } | { ok: true; defer?: { delayMs: number; reason: string } },
   now: Date,
-): Promise<void> {
-  if (err === null) {
-    await db.query(
-      `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now(), locked_until = NULL, updated_at = now()
-        WHERE id = $1 AND locked_by = $2`,
-      [job.id, workerId],
+  durationMs: number,
+): Promise<FinishOutcome> {
+  let outcome: FinishOutcome;
+  let res;
+  if ('ok' in result && result.defer && job.defer_count < MAX_DEFERS) {
+    outcome = 'DEFERRED';
+    res = await db.query(
+      `UPDATE jobs SET status = 'QUEUED', attempts = GREATEST(0, attempts - 1), defer_count = defer_count + 1,
+              priority = GREATEST(priority, 95), run_after = $3, lease_token = NULL, locked_until = NULL, last_error_category = $4, updated_at = now()
+        WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING'`,
+      [
+        job.id,
+        job.lease_token,
+        iso(new Date(now.getTime() + result.defer.delayMs)),
+        `DEFERRED:${result.defer.reason}`.slice(0, 100),
+      ],
     );
-    return;
+  } else if ('ok' in result) {
+    outcome = 'SUCCEEDED';
+    res = await db.query(
+      `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now(), locked_until = NULL, lease_token = NULL,
+              last_duration_ms = $3::int, total_duration_ms = total_duration_ms + $3::int, updated_at = now()
+        WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING'`,
+      [job.id, job.lease_token, Math.round(durationMs)],
+    );
+  } else {
+    const permanent = isPermanent(result.error);
+    const dead = permanent || job.attempts >= job.max_attempts;
+    outcome = dead ? 'DEAD' : 'RETRY';
+    res = await db.query(
+      `UPDATE jobs SET status = $3, run_after = $4, locked_until = NULL, lease_token = NULL, last_error_category = $5,
+              last_error = $6, error_class = $7, last_duration_ms = $8::int, total_duration_ms = total_duration_ms + $8::int,
+              updated_at = now(), completed_at = CASE WHEN $3 = 'DEAD' THEN now() ELSE NULL END
+        WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING'`,
+      [
+        job.id,
+        job.lease_token,
+        dead ? 'DEAD' : 'QUEUED',
+        iso(new Date(now.getTime() + backoffMs(job.attempts))),
+        errorCategory(result.error),
+        safeErrorMessage(result.error),
+        permanent ? 'PERMANENT' : 'RETRYABLE',
+        Math.round(durationMs),
+      ],
+    );
   }
-  const dead = job.attempts >= job.max_attempts;
-  await db.query(
-    `UPDATE jobs SET status = $3, run_after = $4, locked_until = NULL, last_error_category = $5,
-            last_error = left($6, 500), updated_at = now(), completed_at = CASE WHEN $3 = 'DEAD' THEN now() ELSE NULL END
-      WHERE id = $1 AND locked_by = $2`,
-    [
-      job.id,
-      workerId,
-      dead ? 'DEAD' : 'QUEUED',
-      new Date(now.getTime() + backoffMs(job.attempts)).toISOString(),
-      errorCategory(err),
-      (err as Error).message ?? String(err),
-    ],
+  if (!res.rowCount) return 'STALE';
+  await recordStats(db, job.kind, now, durationMs, outcome === 'DEAD' || outcome === 'RETRY');
+  return outcome;
+}
+
+/** Give a job back without consuming the attempt (graceful shutdown). Token must match. */
+export async function releaseJob(db: Db, job: JobRow, now: Date): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `UPDATE jobs SET status = 'QUEUED', attempts = GREATEST(0, attempts - 1), lease_token = NULL, locked_until = NULL,
+            run_after = $3, last_error_category = 'RELEASED_ON_SHUTDOWN', updated_at = now()
+      WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING'`,
+    [job.id, job.lease_token, iso(now)],
   );
+  return (rowCount ?? 0) > 0;
 }
 
 export interface WorkerResult {
   claimed: number;
   succeeded: number;
   failed: number;
+  deferred?: number;
+  stale?: number;
 }
 
-/** Process one batch. A failing handler never affects other jobs; its effects were rolled back by its own transaction. */
+export interface RunOptions {
+  workerId?: string;
+  limit?: number;
+  concurrency?: number;
+  leaseMs?: number;
+  perQueueRunning?: number;
+  kinds?: JobKind[];
+  /** Clock for heartbeats/fences while the batch runs (defaults to the claim instant). */
+  clock?: () => Date;
+  /** Heartbeat period (default leaseMs / 3). */
+  heartbeatMs?: number;
+}
+
+/** Run one claimed job with heartbeat renewal and lease fencing. */
+export async function runClaimedJob(
+  db: Db,
+  handlers: JobHandlers,
+  job: JobRow,
+  workerId: string,
+  clock: () => Date,
+  leaseMs: number,
+  heartbeatMs: number,
+): Promise<FinishOutcome> {
+  const ac = new AbortController();
+  const started = Date.now();
+  const timer = setInterval(() => {
+    heartbeat(db, job, clock(), leaseMs)
+      .then((ok) => {
+        if (!ok) ac.abort(new LeaseLostError(job.id));
+      })
+      .catch(() => undefined); // a transient heartbeat failure is retried next tick; expiry is the backstop
+  }, heartbeatMs);
+  timer.unref?.();
+  const ctx: JobContext = {
+    job,
+    workerId,
+    now: clock,
+    signal: ac.signal,
+    fence: async (tx) => {
+      if (ac.signal.aborted) throw new LeaseLostError(job.id);
+      await fenceJob(tx, job, clock());
+    },
+  };
+  let result: { ok: true; defer?: { delayMs: number; reason: string } } | { error: unknown };
+  try {
+    const handler = handlers[job.kind];
+    if (!handler)
+      throw Object.assign(new Error(`no handler for ${job.kind}`), { name: 'NoHandler' });
+    const r = await handler(job, ctx);
+    result = { ok: true, ...(r && 'defer' in r ? { defer: r.defer } : {}) };
+  } catch (err) {
+    clearInterval(timer);
+    if ((err as Error)?.name === 'LeaseLostError') return 'STALE';
+    result = { error: err };
+  } finally {
+    clearInterval(timer);
+  }
+  try {
+    return await finishJob(db, job, result, clock(), Date.now() - started);
+  } catch {
+    // Acknowledgement failed (e.g. database unavailable): the lease expires and the job is reclaimed;
+    // the handler's effects are idempotent, so the re-run is harmless. Never abort the whole batch.
+    return 'STALE';
+  }
+}
+
+/** Process one batch with bounded concurrency. A failing handler never affects other jobs. */
 export async function runWorkerOnce(
   db: Db,
   handlers: JobHandlers,
   now: Date,
-  opts: { workerId?: string; limit?: number } = {},
+  opts: RunOptions = {},
 ): Promise<WorkerResult> {
   const workerId = opts.workerId ?? `worker-${randomUUID()}`;
-  const jobs = await claimJobs(db, workerId, opts.limit ?? 20, now);
-  let succeeded = 0;
-  let failed = 0;
-  for (const job of jobs) {
-    const handler = handlers[job.kind];
-    try {
-      if (!handler)
-        throw Object.assign(new Error(`no handler for ${job.kind}`), { name: 'NoHandler' });
-      await handler(job);
-      await finish(db, job, workerId, null, now);
-      succeeded += 1;
-    } catch (err) {
-      await finish(db, job, workerId, err, now);
-      failed += 1;
+  const leaseMs = opts.leaseMs ?? JOB_LEASE_MS;
+  const jobs = await claimJobs(db, workerId, opts.limit ?? 20, now, {
+    leaseMs,
+    perQueueRunning: opts.perQueueRunning,
+    kinds: opts.kinds,
+  });
+  const clock = opts.clock ?? (() => now);
+  const limit = createLimiter(Math.max(1, opts.concurrency ?? 1));
+  const res: WorkerResult = {
+    claimed: jobs.length,
+    succeeded: 0,
+    failed: 0,
+    deferred: 0,
+    stale: 0,
+  };
+  // Priority groups run in order (upstream data before evaluation); jobs within a group run concurrently.
+  const groups = new Map<number, JobRow[]>();
+  for (const j of jobs) groups.set(j.priority, [...(groups.get(j.priority) ?? []), j]);
+  for (const p of [...groups.keys()].sort((a, b) => a - b)) {
+    const outcomes = await Promise.all(
+      groups
+        .get(p)!
+        .map((j) =>
+          limit(() =>
+            runClaimedJob(
+              db,
+              handlers,
+              j,
+              workerId,
+              clock,
+              leaseMs,
+              opts.heartbeatMs ?? Math.max(1000, leaseMs / 3),
+            ),
+          ),
+        ),
+    );
+    for (const o of outcomes) {
+      if (o === 'SUCCEEDED') res.succeeded += 1;
+      else if (o === 'DEFERRED') res.deferred! += 1;
+      else if (o === 'STALE') res.stale! += 1;
+      else res.failed += 1;
     }
   }
-  return { claimed: jobs.length, succeeded, failed };
+  return res;
+}
+
+export interface ScheduleOptions {
+  catalogIntervalMs?: number;
+  evalIntervalMs?: number;
 }
 
 /** Periodic pipeline jobs, deduplicated per time bucket so several schedulers cannot double-enqueue. */
-export async function schedulePipeline(q: Queryable, now: Date): Promise<void> {
-  const b1 = Math.floor(now.getTime() / 60_000);
-  const b5 = Math.floor(now.getTime() / 300_000);
-  await enqueueJob(q, 'INGEST_OBSERVATIONS', {}, { dedupeKey: `ingest:${b5}`, runAfter: now });
-  await enqueueJob(q, 'GENERATE_SIGNALS', {}, { dedupeKey: `generate:${b1}`, runAfter: now });
-  await enqueueJob(q, 'MONITOR_PAPER_EXITS', {}, { dedupeKey: `exits:${b1}`, runAfter: now });
-  await enqueueJob(q, 'SETTLE_PROPOSITIONS', {}, { dedupeKey: `settle:${b5}`, runAfter: now });
+export async function schedulePipeline(
+  q: Queryable,
+  now: Date,
+  o: ScheduleOptions = {},
+): Promise<void> {
+  const b = (ms: number) => Math.floor(now.getTime() / ms);
+  const catalogMs = o.catalogIntervalMs ?? 15 * 60_000;
+  const evalMs = o.evalIntervalMs ?? 60_000;
+  const at = { runAfter: now };
+  await enqueueJob(
+    q,
+    'SYNC_CATALOG',
+    { runId: `catalog-${b(catalogMs)}` },
+    { ...at, dedupeKey: `catalog:${b(catalogMs)}` },
+  );
+  await enqueueJob(
+    q,
+    'INGEST_OBSERVATIONS',
+    { bucket: b(300_000) },
+    { ...at, dedupeKey: `ingest:${b(300_000)}` },
+  );
+  await enqueueJob(q, 'LIFECYCLE_CHECK', {}, { ...at, dedupeKey: `lifecycle:${b(60_000)}` });
+  await enqueueJob(
+    q,
+    'PLAN_EVALUATION',
+    { bucket: b(evalMs), bucketMs: evalMs },
+    { ...at, dedupeKey: `plan:${evalMs}:${b(evalMs)}` },
+  );
+  await enqueueJob(q, 'MONITOR_PAPER_EXITS', {}, { ...at, dedupeKey: `exits:${b(60_000)}` });
+  await enqueueJob(q, 'SETTLE_PROPOSITIONS', {}, { ...at, dedupeKey: `settle:${b(300_000)}` });
+  await enqueueJob(
+    q,
+    'SCORE_SIGNALS',
+    { bucket: b(15 * 60_000) },
+    { ...at, dedupeKey: `score:${b(15 * 60_000)}` },
+  );
+  await enqueueJob(q, 'PURGE_JOBS', {}, { ...at, dedupeKey: `purge:${b(3_600_000)}` });
+}
+
+/** Retention for operational rows: only SUCCEEDED jobs past `retentionHours` (DB trigger enforces ≥ 1 h). */
+export async function purgeJobs(
+  db: Queryable,
+  now: Date,
+  retentionHours = 48,
+  batch = 5000,
+): Promise<number> {
+  const { rowCount } = await db.query(
+    `DELETE FROM jobs WHERE id IN (
+       SELECT id FROM jobs WHERE status = 'SUCCEEDED' AND completed_at < $1 AND completed_at < now() - interval '1 hour'
+        ORDER BY completed_at LIMIT $2)`,
+    [iso(new Date(now.getTime() - retentionHours * 3_600_000)), batch],
+  );
+  return rowCount ?? 0;
 }
 
 export async function jobStats(q: Queryable) {

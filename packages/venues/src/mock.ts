@@ -24,7 +24,7 @@ import {
  * mistaken for a real venue's data. Books are a deterministic function of (market, outcome, time bucket):
  * the same instant always yields the same book, which makes paper results reproducible.
  */
-interface MockMarketSeed {
+export interface MockMarketSeed {
   id: string;
   question: string;
   category: string;
@@ -43,6 +43,10 @@ interface MockMarketSeed {
    * momentum exists for scalp demonstrations. Both are synthetic, not market behaviour.
    */
   pattern?: 'NOISE' | 'SAWTOOTH';
+  /** Liquidity fixture: multiplies every level's quantity (0.05 = thin book). Default 1. */
+  depthScale?: number;
+  /** Stale-quote fixture: the venue's quotes are this many ms old when served. Default 0. */
+  quoteLagMs?: number;
 }
 
 /** Synthetic threshold contracts on fictional crypto-like assets (see synthetic.ts for their terms). */
@@ -358,6 +362,8 @@ export interface MockProviderOptions {
   bucketMs?: number;
   /** Synthetic venue identity; default `mock`. `mock_alt` serves ALT_SEEDS with its own fees/profile. */
   venue?: 'mock' | 'mock_alt';
+  /** Additional generated markets served by this venue (the synthetic research universe). */
+  extraSeeds?: readonly MockMarketSeed[];
 }
 
 export class MockMarketDataProvider implements MarketDataProvider {
@@ -366,23 +372,25 @@ export class MockMarketDataProvider implements MarketDataProvider {
   private readonly now: () => Date;
   private readonly bucketMs: number;
   private readonly seeds: MockMarketSeed[];
+  private readonly byId: Map<string, MockMarketSeed>;
   private readonly source: string;
 
   constructor(opts: MockProviderOptions = {}) {
     this.now = opts.now ?? (() => new Date());
     this.bucketMs = opts.bucketMs ?? 60_000;
     this.venue = opts.venue ?? 'mock';
-    this.seeds = this.venue === 'mock' ? SEEDS : ALT_SEEDS;
+    this.seeds = [...(this.venue === 'mock' ? SEEDS : ALT_SEEDS), ...(opts.extraSeeds ?? [])];
+    this.byId = new Map(this.seeds.map((m) => [m.id, m]));
     this.source = this.venue === 'mock' ? 'mock-fixtures-v1' : 'mock-alt-fixtures-v1';
   }
 
   /** Whether this synthetic venue serves `marketId` (used by the composite router). */
   owns(marketId: string): boolean {
-    return this.seeds.some((m) => m.id === marketId);
+    return this.byId.has(marketId);
   }
 
   private seed(marketId: string): MockMarketSeed {
-    const s = this.seeds.find((m) => m.id === marketId);
+    const s = this.byId.get(marketId);
     if (!s) throw new MarketNotFoundError(marketId);
     return s;
   }
@@ -433,7 +441,7 @@ export class MockMarketDataProvider implements MarketDataProvider {
   }
 
   async getMarket(marketId: string): Promise<CanonicalMarket | null> {
-    const s = this.seeds.find((m) => m.id === marketId);
+    const s = this.byId.get(marketId);
     return s ? this.toCanonical(s) : null;
   }
 
@@ -470,12 +478,22 @@ export class MockMarketDataProvider implements MarketDataProvider {
       if (bidTicks >= 1)
         bids.push({
           price: toDecimalString(ticks(bidTicks)),
-          quantity: String(100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)),
+          quantity: String(
+            Math.max(
+              1,
+              Math.round((100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)) * (s.depthScale ?? 1)),
+            ),
+          ),
         });
       if (askTicks <= 99)
         asks.push({
           price: toDecimalString(ticks(askTicks)),
-          quantity: String(100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)),
+          quantity: String(
+            Math.max(
+              1,
+              Math.round((100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)) * (s.depthScale ?? 1)),
+            ),
+          ),
         });
     }
     return { bids, asks, bucket };
@@ -483,7 +501,7 @@ export class MockMarketDataProvider implements MarketDataProvider {
 
   async getOrderBook(marketId: string, outcomeId: string): Promise<OrderBookSnapshot> {
     const s = this.seed(marketId);
-    const at = this.now();
+    const at = new Date(this.now().getTime() - (s.quoteLagMs ?? 0));
     const { bids, asks, bucket } = this.bookAt(s, outcomeId, at);
     const ts = at.toISOString();
     return {
@@ -594,10 +612,14 @@ export class CompositeMarketDataProvider implements MarketDataProvider {
 
 /** Default synthetic market data: both synthetic venues behind one router. */
 export function createSyntheticMarketData(
-  opts: Omit<MockProviderOptions, 'venue'> = {},
+  opts: Omit<MockProviderOptions, 'venue' | 'extraSeeds'> & {
+    /** Generated research-universe markets per synthetic venue. */
+    universeSeeds?: { mock: readonly MockMarketSeed[]; mock_alt: readonly MockMarketSeed[] };
+  } = {},
 ): CompositeMarketDataProvider {
+  const { universeSeeds, ...rest } = opts;
   return new CompositeMarketDataProvider([
-    new MockMarketDataProvider({ ...opts, venue: 'mock' }),
-    new MockMarketDataProvider({ ...opts, venue: 'mock_alt' }),
+    new MockMarketDataProvider({ ...rest, venue: 'mock', extraSeeds: universeSeeds?.mock }),
+    new MockMarketDataProvider({ ...rest, venue: 'mock_alt', extraSeeds: universeSeeds?.mock_alt }),
   ]);
 }

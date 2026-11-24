@@ -26,7 +26,7 @@ export const SYNTHETIC_ASSETS: readonly UnderlyingAsset[] = [
   { assetId: 'syn', symbol: 'SYN', name: 'Synthcoin (fictional)', dataClass: 'SYNTHETIC' },
 ];
 
-interface GeneratorSpec {
+export interface GeneratorSpec {
   instrument: Instrument;
   s0: string;
   /** Per-bar volatility in micro-log units (1e-6). */
@@ -39,6 +39,8 @@ interface GeneratorSpec {
   lagSeconds: number;
   /** Shares the random path of another instrument (index ↔ spot ↔ perp of one asset). */
   pathOf: string;
+  /** Missing-observation fixture: every bar whose index is a multiple of this is never published. */
+  gapEvery?: number;
 }
 
 const inst = (
@@ -279,27 +281,47 @@ function barAt(spec: GeneratorSpec, k: number): MarketObservation {
  * The `count` most recent COMPLETED bars of an instrument as of `asOf` (respecting the feed's lag).
  * Bars that end after `asOf` are never produced (no look-ahead).
  */
+/**
+ * The `count` most recent COMPLETED bars of a generator spec as of `asOf` (respecting the feed's lag and
+ * any gap fixture). Bars that end after `asOf` are never produced (no look-ahead).
+ */
+export function barsForSpec(spec: GeneratorSpec, asOf: Date, count: number): MarketObservation[] {
+  const tfMs = SYNTHETIC_TIMEFRAME_SEC * 1000;
+  const lastK = Math.floor((asOf.getTime() - spec.lagSeconds * 1000) / tfMs);
+  const out: MarketObservation[] = [];
+  for (let k = lastK - count + 1; k <= lastK; k += 1) {
+    if (spec.gapEvery && k % spec.gapEvery === 0) continue;
+    out.push(barAt(spec, k));
+  }
+  return out;
+}
+
+/** The value a synthetic oracle reports for the bar ending exactly at `at` (null if not available). */
+export function observedValueForSpec(spec: GeneratorSpec, at: Date, asOf: Date): Decimal | null {
+  const tfMs = SYNTHETIC_TIMEFRAME_SEC * 1000;
+  if (at.getTime() % tfMs !== 0) return null;
+  if (at.getTime() + spec.lagSeconds * 1000 > asOf.getTime()) return null;
+  const k = at.getTime() / tfMs;
+  if (spec.gapEvery && k % spec.gapEvery === 0) return null;
+  return new Decimal(barAt(spec, k).close);
+}
+
+/** Curated-catalogue bars (see barsForSpec). */
 export function syntheticBars(
   instrumentId: string,
   asOf: Date,
   count: number,
 ): MarketObservation[] {
-  const spec = specOf(instrumentId);
-  const tfMs = SYNTHETIC_TIMEFRAME_SEC * 1000;
-  const lastK = Math.floor((asOf.getTime() - spec.lagSeconds * 1000) / tfMs);
-  const out: MarketObservation[] = [];
-  for (let k = lastK - count + 1; k <= lastK; k += 1) out.push(barAt(spec, k));
-  return out;
+  return barsForSpec(specOf(instrumentId), asOf, count);
 }
 
-/** The value a synthetic oracle reports for the bar ending exactly at `at` (null if that bar is not available). */
+/** Curated-catalogue oracle value (see observedValueForSpec). */
 export function syntheticObservedValue(instrumentId: string, at: Date, asOf: Date): Decimal | null {
-  const spec = specOf(instrumentId);
-  const tfMs = SYNTHETIC_TIMEFRAME_SEC * 1000;
-  if (at.getTime() % tfMs !== 0) return null;
-  if (at.getTime() + spec.lagSeconds * 1000 > asOf.getTime()) return null;
-  return new Decimal(barAt(spec, at.getTime() / tfMs).close);
+  return observedValueForSpec(specOf(instrumentId), at, asOf);
 }
+
+/** Generator specs of the curated catalogue (used by the universe builder). */
+export const CURATED_GENERATOR_SPECS: readonly GeneratorSpec[] = SPECS;
 
 // ---------------------------------------------------------------------------------------------------
 // Propositions (research view) and venue listings (each venue's own wording)

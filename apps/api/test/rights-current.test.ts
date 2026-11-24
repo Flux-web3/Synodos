@@ -5,6 +5,7 @@ import type { SourceRightsPolicy, VenueDataRightsPolicy } from '@synodos/domain'
 import { withTransaction } from '../src/db/pool';
 import { deliverAlert } from '../src/intel/alerts';
 import { RightsEvaluator, recordSourcePolicy, recordVenuePolicy } from '../src/intel/currentRights';
+import { TEST_DATABASE_URL, isolatedUrl } from './env';
 import { count, makeApp, registeredClient, type TestContext } from './helpers';
 
 /**
@@ -48,7 +49,11 @@ let altActionId: string;
 let version: number;
 
 beforeAll(async () => {
-  t = await makeApp({ now: () => now });
+  // Own database clone: other files move the clock to 2030+ and resolve this proposition (env.ts).
+  t = await makeApp({
+    now: () => now,
+    env: { DATABASE_URL: isolatedUrl(TEST_DATABASE_URL, 'rights') },
+  });
   await t.app.intel.runNow();
   const { rows } = await t.db.query(
     `SELECT s.signal_id, s.current_version FROM signals s JOIN signal_versions v ON v.signal_id = s.signal_id AND v.version = s.current_version
@@ -73,7 +78,7 @@ afterAll(async () => {
 });
 
 const item = async (client: Awaited<ReturnType<typeof registeredClient>>['client']) =>
-  (await client.get('/signals?live=true&limit=200'))
+  (await client.get('/signals?live=true&limit=100'))
     .json()
     .items.find((i: { signalId: string }) => i.signalId === signalId);
 const enter = (client: Awaited<ReturnType<typeof registeredClient>>['client'], actionId: string) =>
