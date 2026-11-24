@@ -523,6 +523,7 @@ async function appendStateEvent(
   to: SignalState,
   reasons: string[],
   actor: string,
+  now: Date,
 ): Promise<void> {
   assertSignalTransition(from, to);
   await tx.query(
@@ -530,7 +531,7 @@ async function appendStateEvent(
     [signalId, version, from, to, reasons, actor],
   );
   if (ALERT_KINDS.has(to))
-    await enqueueJob(tx, 'DELIVER_ALERTS', { signalId, version, kind: to }, { dedupeKey: `alert:${signalId}:${version}:${to}` });
+    await enqueueJob(tx, 'DELIVER_ALERTS', { signalId, version, kind: to }, { dedupeKey: `alert:${signalId}:${version}:${to}`, runAfter: now });
 }
 
 /** Move a live signal to a new state (state event + outbox alert in the same transaction). */
@@ -542,8 +543,9 @@ export async function transitionSignal(
   to: SignalState,
   reasons: string[],
   actor: string,
+  now: Date,
 ): Promise<void> {
-  await appendStateEvent(tx, signalId, version, from, to, reasons, actor);
+  await appendStateEvent(tx, signalId, version, from, to, reasons, actor, now);
   await tx.query(`UPDATE signals SET state = $2, current_version = $3, state_changed_at = now() WHERE signal_id = $1`, [signalId, to, version]);
 }
 
@@ -658,10 +660,10 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
   }
   const actor = 'system:signal-engine';
   if (!prev) {
-    await appendStateEvent(tx, signalId, 1, null, initial, c.content.reasonCodes, actor);
-    if (to !== initial) await transitionSignal(tx, signalId, 1, initial, to, [], actor);
+    await appendStateEvent(tx, signalId, 1, null, initial, c.content.reasonCodes, actor, now);
+    if (to !== initial) await transitionSignal(tx, signalId, 1, initial, to, [], actor, now);
   } else if (to !== prev.state) {
-    await transitionSignal(tx, signalId, version, prev.state, to, c.content.reasonCodes, actor);
+    await transitionSignal(tx, signalId, version, prev.state, to, c.content.reasonCodes, actor, now);
   } else if (newVersion) {
     await tx.query(`UPDATE signals SET current_version = $2 WHERE signal_id = $1`, [signalId, version]);
   }
@@ -684,7 +686,7 @@ export async function expireSignals(db: Db, now: Date): Promise<number> {
       );
       const s = lock[0];
       if (!s || !['WATCH', 'ENTRY_TRIGGERED', 'EXIT_TRIGGERED'].includes(s.state)) return;
-      await transitionSignal(tx, r.signal_id, s.current_version, s.state, 'EXPIRED', ['WINDOW_ELAPSED'], 'system:signal-engine');
+      await transitionSignal(tx, r.signal_id, s.current_version, s.state, 'EXPIRED', ['WINDOW_ELAPSED'], 'system:signal-engine', now);
       n += 1;
     });
   return n;

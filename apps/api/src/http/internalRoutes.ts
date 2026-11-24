@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config';
 import { AppError } from '../errors';
+import type { PipelineTrigger } from '../intel/pipeline';
 import type { ReconcileTrigger } from '../runtime';
 
 function digest(s: string): Buffer {
@@ -18,6 +19,7 @@ export function registerInternalRoutes(
   app: FastifyInstance,
   config: AppConfig,
   reconcile: ReconcileTrigger,
+  intel?: PipelineTrigger,
 ): void {
   if (!config.CRON_SECRET) return;
   const expected = digest(`Bearer ${config.CRON_SECRET}`);
@@ -38,4 +40,15 @@ export function registerInternalRoutes(
   // Vercel Cron Jobs call with GET; Schedules and pg_net use POST. Both are authenticated identically.
   app.get('/internal/reconcile', opts, handler);
   app.post('/internal/reconcile', opts, handler);
+
+  if (!intel) return;
+  // Signal pipeline backstop for idle periods (same authentication); returns job counts only.
+  const pipeline = async (req: FastifyRequest) => {
+    if (!authorized(req)) throw new AppError('UNAUTHENTICATED', 401, 'Not authorized');
+    const r = await intel.runNow();
+    if (!r) throw new AppError('INTERNAL', 500, 'Pipeline run failed');
+    return r;
+  };
+  app.get('/internal/pipeline', opts, pipeline);
+  app.post('/internal/pipeline', opts, pipeline);
 }

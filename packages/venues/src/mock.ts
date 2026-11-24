@@ -480,7 +480,7 @@ export class MockMarketDataProvider implements MarketDataProvider {
     const { bids, asks, bucket } = this.bookAt(s, outcomeId, at);
     const ts = at.toISOString();
     return {
-      snapshotId: `mock:${marketId}:${outcomeId}:${bucket}`,
+      snapshotId: `${this.venue}:${marketId}:${outcomeId}:${bucket}`,
       marketId,
       outcomeId,
       bids: s.status === 'RESOLVED' ? [] : bids,

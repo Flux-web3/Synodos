@@ -1,5 +1,7 @@
 import {
   MANUAL_STRATEGIES,
+  SCALP_STRATEGY_VERSION,
+  VALUE_STRATEGY_VERSION,
   VenueDataRightsPolicy,
   type FeeSchedule,
   type OrderCapabilityProfile,
@@ -7,6 +9,8 @@ import {
 } from '@synodos/domain';
 import {
   DEFAULT_DATA_RIGHTS_POLICIES,
+  MOCK_ALT_BINARY_PROFILE,
+  MOCK_ALT_FEE_SCHEDULE,
   MOCK_BINARY_PROFILE,
   MOCK_COMBO_PROFILE,
   MOCK_FEE_SCHEDULE,
@@ -38,10 +42,11 @@ export async function syncReferenceData(db: Db): Promise<void> {
         [p.policyId, p.version, p.venue, p.status, JSON.stringify(p)],
       );
     }
-    for (const p of [MOCK_BINARY_PROFILE, MOCK_COMBO_PROFILE, ROBINHOOD_CONFORMANCE_FIXTURE]) {
+    for (const p of [MOCK_BINARY_PROFILE, MOCK_COMBO_PROFILE, MOCK_ALT_BINARY_PROFILE, ROBINHOOD_CONFORMANCE_FIXTURE]) {
       await insertProfile(tx, p);
     }
     await insertFeeSchedule(tx, MOCK_FEE_SCHEDULE);
+    await insertFeeSchedule(tx, MOCK_ALT_FEE_SCHEDULE);
     const strategies = [
       {
         id: MANUAL_STRATEGIES.PROBABILITY.strategyId,
@@ -58,6 +63,22 @@ export async function syncReferenceData(db: Db): Promise<void> {
         name: 'Manual scalp (user exit plan)',
         description:
           'User-entered scalp thesis and exit plan evaluated by the round-trip calculator.',
+      },
+      {
+        id: 'synodos-probability-value',
+        version: VALUE_STRATEGY_VERSION,
+        engine: 'PROBABILITY',
+        name: 'SYNODOS probability/value (EXPERIMENTAL)',
+        description:
+          'Experimental zero-drift lognormal threshold model; conservative-bound edge after each venue\'s own fees. Not calibrated.',
+      },
+      {
+        id: 'synodos-price-scalp',
+        version: SCALP_STRATEGY_VERSION,
+        engine: 'SCALP',
+        name: 'SYNODOS price scalp (EXPERIMENTAL)',
+        description:
+          'Short-horizon momentum on a contract\'s own price path with a fee-checked round trip and fixed max hold.',
       },
     ];
     for (const s of strategies) {

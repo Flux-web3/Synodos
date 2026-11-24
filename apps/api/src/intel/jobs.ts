@@ -30,7 +30,10 @@ export type JobHandlers = Partial<Record<JobKind, JobHandler>>;
 
 export const JOB_LEASE_MS = 60_000;
 
-/** Enqueue (idempotent by dedupe key). Pass a transaction to make it atomic with a state change (outbox). */
+/**
+ * Enqueue (idempotent by dedupe key). Pass a transaction to make it atomic with a state change (outbox).
+ * Pass `runAfter` from the same clock the worker claims with (tests inject a clock).
+ */
 export async function enqueueJob(
   q: Queryable,
   kind: JobKind,
@@ -67,7 +70,9 @@ export async function claimJobs(db: Db, workerId: string, limit: number, now: Da
       RETURNING id::text, kind, payload, attempts, max_attempts`,
     [limit, workerId, now.toISOString(), JOB_LEASE_MS],
   );
-  return rows;
+  // UPDATE … RETURNING has no guaranteed order: process in enqueue order so a tick's INGEST always runs
+  // before its GENERATE (otherwise generation could see the previous bucket's bars and abstain as STALE).
+  return rows.sort((a, b) => Number(a.id) - Number(b.id));
 }
 
 export function errorCategory(err: unknown): string {
@@ -142,10 +147,10 @@ export async function runWorkerOnce(
 export async function schedulePipeline(q: Queryable, now: Date): Promise<void> {
   const b1 = Math.floor(now.getTime() / 60_000);
   const b5 = Math.floor(now.getTime() / 300_000);
-  await enqueueJob(q, 'INGEST_OBSERVATIONS', {}, { dedupeKey: `ingest:${b5}` });
-  await enqueueJob(q, 'GENERATE_SIGNALS', {}, { dedupeKey: `generate:${b1}` });
-  await enqueueJob(q, 'MONITOR_PAPER_EXITS', {}, { dedupeKey: `exits:${b1}` });
-  await enqueueJob(q, 'SETTLE_PROPOSITIONS', {}, { dedupeKey: `settle:${b5}` });
+  await enqueueJob(q, 'INGEST_OBSERVATIONS', {}, { dedupeKey: `ingest:${b5}`, runAfter: now });
+  await enqueueJob(q, 'GENERATE_SIGNALS', {}, { dedupeKey: `generate:${b1}`, runAfter: now });
+  await enqueueJob(q, 'MONITOR_PAPER_EXITS', {}, { dedupeKey: `exits:${b1}`, runAfter: now });
+  await enqueueJob(q, 'SETTLE_PROPOSITIONS', {}, { dedupeKey: `settle:${b5}`, runAfter: now });
 }
 
 export async function jobStats(q: Queryable) {

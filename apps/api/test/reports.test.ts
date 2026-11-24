@@ -234,7 +234,9 @@ describe('markets, venues and portfolio', () => {
   it('labels synthetic data and exposes the venue registry with fail-closed rights', async () => {
     const { client } = await registeredClient(t.app);
     const markets = (await client.get('/markets')).json().items;
-    expect(markets.length).toBe(7);
+    // 7 base fixtures + 5 threshold fixtures on `mock` + 3 on the second synthetic venue `mock_alt`.
+    expect(markets.length).toBe(15);
+    expect(new Set(markets.map((m: { venue: string }) => m.venue))).toEqual(new Set(['mock', 'mock_alt']));
     expect(markets.every((m: { dataNotice: string }) => /SIMULATED DATA/.test(m.dataNotice))).toBe(
       true,
     );
