@@ -24,6 +24,19 @@ DECLARE
     'SELECT apply_app_grants()',
     'UPDATE schema_migrations SET checksum = checksum WHERE false',
     'INSERT INTO portfolios (user_id, mode, starting_cash) VALUES (gen_random_uuid(), ''LIVE'', 0)',
+    -- 0012: signal registry, observations, outcomes and controls (history is never rewritten).
+    'UPDATE signal_versions SET content = content WHERE false',
+    'DELETE FROM signal_venue_actions WHERE false',
+    'UPDATE signals SET proposition_id = proposition_id WHERE false',
+    'DELETE FROM signals WHERE false',
+    'UPDATE market_observations SET close = close WHERE false',
+    'UPDATE forecasts SET probability_yes = probability_yes WHERE false',
+    'UPDATE proposition_resolutions SET outcome = outcome WHERE false',
+    'TRUNCATE paper_settlements',
+    'DELETE FROM signal_paper_links WHERE false',
+    'UPDATE alerts SET user_id = user_id WHERE false',
+    'UPDATE system_controls SET key = key WHERE false',
+    'DELETE FROM jobs WHERE false',
     'SET ROLE ' || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.trade_reports'::regclass)
   ];
 BEGIN
