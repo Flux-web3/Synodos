@@ -5,7 +5,7 @@
 1. **Truth before persuasion.** Never imply executability, eligibility, live data or skill that hasn't been established. Synthetic, paper, stale and unavailable states are always visible and never dismissible.
 2. **Conditions over opinions.** Lead every signal with its *conditions*: entry, target, stop, max hold and validity. A rating or a colour never stands in for them.
 3. **Per-venue precision.** Show each listing's own numbers and grade. Never aggregate prices across venues or copy them from one venue to another.
-4. **Show the uncertainty.** Probabilities carry bands, calibration cohorts carry n, and small samples are flagged.
+4. **Show the uncertainty.** Probabilities carry uncertainty bands and an explicit calibration status (UNCALIBRATED / INSUFFICIENT_SAMPLE / CALIBRATED). Show a calibration cohort and sample size only when a valid out-of-sample cohort exists; small samples are flagged. Synthetic replay is not calibration evidence.
 5. **One path to action, many paths to understanding.** There is a single primary action per screen (usually "Paper trade" or "Review"); evidence, versions and audit are always one tab away.
 6. **Dense but calm.** Tabular numbers, a restrained palette and recessive grids. Colour is reserved for state and direction.
 7. **Recoverable everywhere.** Every error says what happened, that nothing changed (when true), and what to do next.
