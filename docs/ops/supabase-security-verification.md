@@ -3,6 +3,16 @@
 **Status:** Supabase is the **target** staging database ([ADR-014](../adr/014-zero-cost-staging-topology.md)).
 This package is:
 
+## Current implementation addendum — 24 November 2026
+
+The procedure and evidence below were first written for the 23 November baseline (migrations 0001–0011, 15 negative privilege attempts, API integration suite 122/122). Those counts remain historical and must not be represented as the current schema state.
+
+PR #5 adds migration **0012**, containing the Signal Registry/version/state/action tables, signal-to-report linkage, watchlists, opt-in alerts, PostgreSQL job outbox, forecasts, resolutions, settlements, kill switch, and related grants/lockdown. The current code-review test snapshot on implementation head `d888846` reports database lockdown PASS, **27/27** runtime-negative privilege attempts refused, API integration **173**, Supabase- and Neon-shaped emulation PASS, and the transaction-pooler suite **173** through PgBouncer. That is emulation and test evidence—not a real Supabase project test.
+
+Current PR #5 head `02f67e50178d424e5f4daa90849c8f7490c9abcd` passed hosted CI run [45456750761](https://github.com/Flux-web3/Synodos/actions/runs/45456750761) on the exact head (all three required jobs green). The earlier detailed implementation-code test snapshot on `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486). PR #5 remains open/unmerged; no deployment, provider provisioning or real Supabase project verification occurred.
+
+For a fresh test project, apply **all repository migrations through 0012** via the owner-only direct/session-mode migration connection; use the application runtime role via the transaction pooler only after role-level timeout and TLS checks pass. Re-run the current lockdown and runtime-negative suites for the real project. The pre-tester checklist below remains blocked until real-project checks are completed and the founder approves use of a Supabase slot.
+
 - **verified locally only**, in a **Supabase-shaped emulation** (non-superuser `postgres` owner, Data API
   roles, legacy default privileges) that runs on every CI build;
 - **not run against a real Supabase project.** No project was created or modified. Real-project
