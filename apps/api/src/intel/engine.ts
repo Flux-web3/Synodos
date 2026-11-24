@@ -54,6 +54,7 @@ import {
   type ObservationSource,
 } from './catalog';
 import { enqueueJob } from './jobs';
+import { contentSources, RightsEvaluator } from './currentRights';
 
 /**
  * Signal generation and the Signal Registry (SYN-78). Deterministic: the same stored observations, books
@@ -854,7 +855,19 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
         JSON.stringify(c.content),
         signalVersionHash(c.content),
         signalOk,
-        JSON.stringify(c.publication),
+        // Historical provenance only (R1): the decision and the exact policy versions/hashes in force at
+        // generation. Customer-facing uses re-evaluate CURRENT rights (currentRights.ts).
+        JSON.stringify({
+          ...c.publication,
+          decidedAt: now.toISOString(),
+          policyRefs: await new RightsEvaluator(tx, now).provenance([
+            ...contentSources(c.content),
+            ...[...new Set(c.venues.map((v) => v.ctx.listing.venueId))].map((id) => ({
+              kind: 'VENUE' as const,
+              id,
+            })),
+          ]),
+        }),
       ],
     );
     for (const v of c.venues) {

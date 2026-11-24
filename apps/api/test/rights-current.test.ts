@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_DATA_RIGHTS_POLICIES, SYNTHETIC_SOURCE_POLICIES } from '@synodos/venues';
+import type { SourceRightsPolicy, VenueDataRightsPolicy } from '@synodos/domain';
+import { withTransaction } from '../src/db/pool';
+import { deliverAlert } from '../src/intel/alerts';
+import { RightsEvaluator, recordSourcePolicy, recordVenuePolicy } from '../src/intel/currentRights';
+import { count, makeApp, registeredClient, type TestContext } from './helpers';
+
+/**
+ * Review finding R1: a generation-time publication decision must never act as the CURRENT authorization.
+ * Display, alert delivery and paper entry re-evaluate the policies in force now, fail closed, and
+ * serialise against concurrent policy changes. Historical versions are never rewritten.
+ */
+
+const T0 = new Date('2026-12-03T09:00:30Z');
+let now = new Date(T0);
+let t: TestContext;
+let seq = 0;
+const FIX = SYNTHETIC_SOURCE_POLICIES.find((p) => p.sourceId === 'synthetic-fix')!;
+const ALT = DEFAULT_DATA_RIGHTS_POLICIES.find((p) => p.venue === 'mock_alt')!;
+
+async function sourcePolicy(patch: Partial<SourceRightsPolicy>) {
+  seq += 1;
+  await withTransaction(t.db, (tx) =>
+    recordSourcePolicy(tx, {
+      ...FIX,
+      version: `r1-test-${seq}-${randomUUID().slice(0, 6)}`,
+      ...patch,
+    }),
+  );
+}
+const restoreFix = () => sourcePolicy({});
+async function venuePolicy(patch: Partial<VenueDataRightsPolicy>) {
+  seq += 1;
+  await withTransaction(t.db, (tx) =>
+    recordVenuePolicy(tx, {
+      ...ALT,
+      version: `r1-test-${seq}-${randomUUID().slice(0, 6)}`,
+      ...patch,
+    }),
+  );
+}
+
+let signalId: string;
+let mockActionId: string;
+let altActionId: string;
+let version: number;
+
+beforeAll(async () => {
+  t = await makeApp({ now: () => now });
+  await t.app.intel.runNow();
+  const { rows } = await t.db.query(
+    `SELECT s.signal_id, s.current_version FROM signals s JOIN signal_versions v ON v.signal_id = s.signal_id AND v.version = s.current_version
+      WHERE s.proposition_id = 'prop-mck-gte-1550-2027-03-31' AND s.strategy = 'PROBABILITY_VALUE' AND s.outcome_id = 'yes'
+        AND s.state = 'ENTRY_TRIGGERED' AND (v.content->>'expiresAt')::timestamptz > $1`,
+    [now.toISOString()],
+  );
+  expect(rows).toHaveLength(1);
+  signalId = rows[0].signal_id;
+  version = rows[0].current_version;
+  const acts = await t.db.query(
+    `SELECT action_id, venue_id FROM signal_venue_actions WHERE signal_id = $1 AND version = $2 AND status = 'ACTIONABLE'`,
+    [signalId, version],
+  );
+  mockActionId = acts.rows.find((a) => a.venue_id === 'mock')!.action_id;
+  altActionId = acts.rows.find((a) => a.venue_id === 'mock_alt')!.action_id;
+});
+afterAll(async () => {
+  await restoreFix();
+  await venuePolicy({});
+  await t.close();
+});
+
+const item = async (client: Awaited<ReturnType<typeof registeredClient>>['client']) =>
+  (await client.get('/signals?live=true&limit=200'))
+    .json()
+    .items.find((i: { signalId: string }) => i.signalId === signalId);
+const enter = (client: Awaited<ReturnType<typeof registeredClient>>['client'], actionId: string) =>
+  client.post(`/signals/${signalId}/actions/${actionId}/paper-entry`, {
+    idempotencyKey: randomUUID(),
+  });
+
+describe('R1 — current rights, not the stored decision', () => {
+  it('baseline: content visible and generation-time policy versions/hashes are recorded as provenance', async () => {
+    const { client } = await registeredClient(t.app);
+    const it_ = await item(client);
+    expect(it_.withheld).toBe(false);
+    expect(it_.currentRights.display).toBe(true);
+    const { rows } = await t.db.query(
+      `SELECT publication FROM signal_versions WHERE signal_id = $1 AND version = $2`,
+      [signalId, version],
+    );
+    const refs = rows[0].publication.policyRefs as {
+      kind: string;
+      id: string;
+      policyVersion: string;
+      policyHash: string;
+    }[];
+    expect(refs.find((r) => r.kind === 'UNDERLYING' && r.id === 'synthetic-fix')).toMatchObject({
+      policyVersion: FIX.version,
+    });
+    expect(refs.every((r) => /^[a-f0-9]{64}$/.test(r.policyHash))).toBe(true);
+    expect(refs.map((r) => `${r.kind}:${r.id}`)).toEqual(
+      expect.arrayContaining(['VENUE:mock', 'VENUE:mock_alt']),
+    );
+  });
+
+  it('a policy that expires after generation (no new pipeline tick) blocks display, alerts and entry', async () => {
+    const { rows: before } = await t.db.query(
+      `SELECT publication, content_hash FROM signal_versions WHERE signal_id = $1`,
+      [signalId],
+    );
+    await sourcePolicy({ expiresAt: new Date(now.getTime() + 60_000).toISOString() });
+    const { client } = await registeredClient(t.app);
+    expect((await item(client)).withheld).toBe(false); // still valid for one more minute
+    now = new Date(now.getTime() + 120_000); // expiry passes; no pipeline run
+    try {
+      const after = await item(client);
+      expect(after.withheld).toBe(true);
+      expect(after.content.modelProbability).toBeUndefined();
+      expect(after.currentRights.reasonCodes.join(' ')).toMatch(/SOURCE_POLICY_EXPIRED/);
+      for (const a of after.actions) expect(a.plan.withheld).toBe(true);
+      const detail = (await client.get(`/signals/${signalId}`)).json();
+      expect(detail.versions.every((v: { withheld: boolean }) => v.withheld)).toBe(true);
+      expect(detail.actions.every((a: { plan: { withheld?: boolean } }) => a.plan.withheld)).toBe(
+        true,
+      );
+      const r = await enter(client, mockActionId);
+      expect(r.statusCode).toBe(403);
+      expect(r.json().error.details.reasonCodes).toContain('RIGHTS_NOT_CURRENT');
+      expect(
+        await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE signal_id = $1`, [
+          signalId,
+        ]),
+      ).toBe(0);
+      const d = await deliverAlert(t.db, { signalId, version, kind: 'ENTRY_TRIGGERED' }, now);
+      expect(d.suppressed).toBe('RIGHTS_NOT_CURRENT');
+      // Historical provenance is untouched.
+      const { rows: after2 } = await t.db.query(
+        `SELECT publication, content_hash FROM signal_versions WHERE signal_id = $1`,
+        [signalId],
+      );
+      expect(after2).toEqual(before);
+    } finally {
+      await restoreFix();
+    }
+    expect((await item(client)).withheld).toBe(false);
+  });
+
+  it('a newer restrictive policy version blocks everything until a granting version is recorded', async () => {
+    const { client } = await registeredClient(t.app);
+    await sourcePolicy({ status: 'BLOCKED_BY_TERMS' });
+    try {
+      expect((await item(client)).withheld).toBe(true);
+      expect((await enter(client, mockActionId)).statusCode).toBe(403);
+      expect(
+        (await deliverAlert(t.db, { signalId, version, kind: 'ENTRY_TRIGGERED' }, now)).suppressed,
+      ).toBe('RIGHTS_NOT_CURRENT');
+    } finally {
+      await restoreFix();
+    }
+    expect((await item(client)).withheld).toBe(false);
+  });
+
+  it('a purpose removed from the current policy (alert delivery) suppresses alerts only', async () => {
+    const { client } = await registeredClient(t.app);
+    await sourcePolicy({ purposes: FIX.purposes.filter((p) => p !== 'ALERT_DELIVERY') });
+    try {
+      expect((await item(client)).withheld).toBe(false);
+      const d = await deliverAlert(t.db, { signalId, version, kind: 'ENTRY_TRIGGERED' }, now);
+      expect(d.suppressed).toBe('RIGHTS_NOT_CURRENT');
+      expect(d.rightsReasonCodes!.join(' ')).toMatch(/ALERT_DELIVERY_NOT_GRANTED/);
+    } finally {
+      await restoreFix();
+    }
+  });
+
+  it('malformed and ambiguous current policies fail closed; an unknown source fails closed', async () => {
+    const { client } = await registeredClient(t.app);
+    await t.db.query(
+      `INSERT INTO data_source_policies (source_id, version, status, policy) VALUES ('synthetic-fix', $1, 'GRANTED', '{"sourceId":"synthetic-fix","garbage":true}')`,
+      [`malformed-${randomUUID()}`],
+    );
+    try {
+      expect((await item(client)).withheld).toBe(true);
+      expect((await item(client)).currentRights.reasonCodes.join(' ')).toMatch(/POLICY_MALFORMED/);
+    } finally {
+      await restoreFix();
+    }
+    // Two different policies recorded at the same instant (same transaction) are ambiguous.
+    await withTransaction(t.db, async (tx) => {
+      await recordSourcePolicy(tx, { ...FIX, version: `amb-a-${randomUUID()}` });
+      await recordSourcePolicy(tx, { ...FIX, version: `amb-b-${randomUUID()}`, status: 'UNKNOWN' });
+    });
+    try {
+      expect((await item(client)).currentRights.reasonCodes.join(' ')).toMatch(/POLICY_AMBIGUOUS/);
+      expect((await enter(client, mockActionId)).statusCode).toBe(403);
+    } finally {
+      await restoreFix();
+    }
+    const ev = new RightsEvaluator(t.db, now);
+    expect(
+      (await ev.evaluate([{ kind: 'UNDERLYING', id: 'no-such-source' }], 'DISPLAY')).allowed,
+    ).toBe(false);
+    expect((await ev.evaluate([{ kind: 'VENUE', id: 'no-such-venue' }], 'DISPLAY')).allowed).toBe(
+      false,
+    );
+    expect((await ev.evaluate([], 'DISPLAY')).allowed).toBe(false);
+  });
+
+  it('venue revocation withholds only that venue’s plan and blocks entry on it', async () => {
+    const { client } = await registeredClient(t.app);
+    await venuePolicy({ status: 'UNKNOWN' });
+    try {
+      const it_ = await item(client);
+      expect(it_.withheld).toBe(false); // the underlying-derived content is still displayable
+      expect(
+        it_.actions.find((a: { venueId: string }) => a.venueId === 'mock_alt').plan.withheld,
+      ).toBe(true);
+      expect(
+        it_.actions.find((a: { venueId: string }) => a.venueId === 'mock').plan.withheld,
+      ).toBeUndefined();
+      const r = await enter(client, altActionId);
+      expect(r.statusCode).toBe(403);
+      expect(r.json().error.details.reasonCodes.join(' ')).toMatch(/CURRENT:VENUE:mock_alt/);
+    } finally {
+      await venuePolicy({});
+    }
+  });
+
+  it('race: an in-flight restrictive policy change serialises with paper entry (entry sees it)', async () => {
+    const { client } = await registeredClient(t.app);
+    const writer = await t.db.connect();
+    let settled = false;
+    try {
+      await writer.query('BEGIN');
+      await recordSourcePolicy(writer, {
+        ...FIX,
+        version: `race-${randomUUID()}`,
+        status: 'BLOCKED_BY_TERMS',
+      });
+      const pending = enter(client, mockActionId).then((r) => {
+        settled = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false); // blocked on the shared rights lock inside Transaction A
+      await writer.query('COMMIT');
+      const res = await pending;
+      expect(res.statusCode).toBe(403);
+      expect(
+        await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE signal_id = $1`, [
+          signalId,
+        ]),
+      ).toBe(0);
+    } finally {
+      writer.release();
+      await restoreFix();
+    }
+  });
+
+  it('with current rights granted, entry and alert delivery work again', async () => {
+    const { client } = await registeredClient(t.app);
+    expect((await enter(client, mockActionId)).statusCode).toBe(201);
+    expect(
+      (await deliverAlert(t.db, { signalId, version, kind: 'ENTRY_TRIGGERED' }, now)).suppressed,
+    ).toBeNull();
+  });
+});

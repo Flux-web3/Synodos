@@ -1,5 +1,7 @@
 import type { PublicationDecision, SignalState, SignalVersionContent } from '@synodos/domain';
 import type { Db, Queryable } from '../db/pool';
+import { withTransaction } from '../db/pool';
+import { contentSources, lockSources, RightsEvaluator } from './currentRights';
 
 /**
  * Opt-in, deduplicated, version-aware in-app alerts (Notion 17 §10). The channel is the in-app inbox;
@@ -22,6 +24,7 @@ export interface DeliveryResult {
   duplicates: number;
   rateLimited: number;
   suppressed: string | null;
+  rightsReasonCodes?: string[];
 }
 
 const STRATEGY_LABEL = {
@@ -63,56 +66,65 @@ export async function deliverAlert(
   };
   // Own keys only: the column name below is interpolated into SQL.
   if (!Object.hasOwn(PREF_COLUMN, kind)) return { ...res, suppressed: 'NOT_AN_ALERT_KIND' };
-  const { rows } = await db.query<{
-    proposition_id: string;
-    title: string;
-    content: SignalVersionContent;
-    publication: PublicationDecision;
-  }>(
-    `SELECT s.proposition_id, p.title, v.content, v.publication FROM signal_versions v
+  return withTransaction(db, async (tx) => {
+    const { rows } = await tx.query<{
+      proposition_id: string;
+      title: string;
+      content: SignalVersionContent;
+      publication: PublicationDecision;
+    }>(
+      `SELECT s.proposition_id, p.title, v.content, v.publication FROM signal_versions v
        JOIN signals s ON s.signal_id = v.signal_id JOIN propositions p ON p.proposition_id = s.proposition_id
       WHERE v.signal_id = $1 AND v.version = $2`,
-    [payload.signalId, payload.version],
-  );
-  const sig = rows[0];
-  if (!sig) return { ...res, suppressed: 'UNKNOWN_SIGNAL_VERSION' };
-  // Rights gate: a signal that may not be displayed is never pushed to anyone.
-  if (!sig.publication.publishable) return { ...res, suppressed: 'NOT_PUBLISHABLE' };
-  const { rows: users } = await db.query<{ user_id: string }>(
-    `SELECT w.user_id FROM watchlist_items w JOIN alert_preferences a ON a.user_id = w.user_id
-      WHERE w.proposition_id = $1 AND w.active AND a.enabled AND a.${PREF_COLUMN[kind]}`,
-    [sig.proposition_id],
-  );
-  res.recipients = users.length;
-  const text = alertText(kind, sig.title, sig.content);
-  const expiresAt =
-    kind === 'ENTRY_TRIGGERED'
-      ? sig.content.expiresAt
-      : new Date(now.getTime() + 24 * 3600_000).toISOString();
-  for (const u of users) {
-    if ((await alertsInLastHour(db, u.user_id, now)) >= ALERT_RATE_LIMIT_PER_HOUR) {
-      res.rateLimited += 1;
-      continue;
-    }
-    const { rowCount } = await db.query(
-      `INSERT INTO alerts (user_id, signal_id, version, kind, dedupe_key, title, body, expires_at, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
-      [
-        u.user_id,
-        payload.signalId,
-        payload.version,
-        kind,
-        `${payload.signalId}:${payload.version}:${kind}`,
-        text.title,
-        text.body,
-        expiresAt,
-        now.toISOString(),
-      ],
+      [payload.signalId, payload.version],
     );
-    if (rowCount) res.inserted += 1;
-    else res.duplicates += 1;
-  }
-  return res;
+    const sig = rows[0];
+    if (!sig) return { ...res, suppressed: 'UNKNOWN_SIGNAL_VERSION' };
+    // Rights gate: a signal that may not be displayed is never pushed to anyone. The generation-time
+    // decision is necessary but not sufficient (R1): the CURRENT policies must allow alert delivery,
+    // evaluated under shared locks so a concurrent policy change cannot interleave with the inserts.
+    if (!sig.publication.publishable) return { ...res, suppressed: 'NOT_PUBLISHABLE' };
+    const sources = contentSources(sig.content);
+    await lockSources(tx, sources, 'shared');
+    const current = await new RightsEvaluator(tx, now).evaluate(sources, 'ALERT');
+    if (!current.allowed)
+      return { ...res, suppressed: 'RIGHTS_NOT_CURRENT', rightsReasonCodes: current.reasonCodes };
+    const { rows: users } = await tx.query<{ user_id: string }>(
+      `SELECT w.user_id FROM watchlist_items w JOIN alert_preferences a ON a.user_id = w.user_id
+      WHERE w.proposition_id = $1 AND w.active AND a.enabled AND a.${PREF_COLUMN[kind]}`,
+      [sig.proposition_id],
+    );
+    res.recipients = users.length;
+    const text = alertText(kind, sig.title, sig.content);
+    const expiresAt =
+      kind === 'ENTRY_TRIGGERED'
+        ? sig.content.expiresAt
+        : new Date(now.getTime() + 24 * 3600_000).toISOString();
+    for (const u of users) {
+      if ((await alertsInLastHour(tx, u.user_id, now)) >= ALERT_RATE_LIMIT_PER_HOUR) {
+        res.rateLimited += 1;
+        continue;
+      }
+      const { rowCount } = await tx.query(
+        `INSERT INTO alerts (user_id, signal_id, version, kind, dedupe_key, title, body, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (user_id, dedupe_key) DO NOTHING`,
+        [
+          u.user_id,
+          payload.signalId,
+          payload.version,
+          kind,
+          `${payload.signalId}:${payload.version}:${kind}`,
+          text.title,
+          text.body,
+          expiresAt,
+          now.toISOString(),
+        ],
+      );
+      if (rowCount) res.inserted += 1;
+      else res.duplicates += 1;
+    }
+    return res;
+  });
 }
 
 async function alertsInLastHour(q: Queryable, userId: string, now: Date): Promise<number> {

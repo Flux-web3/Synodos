@@ -53,6 +53,9 @@ The intended future authority is necessary venue-account/trading reads plus perm
   - Entries from signals go through the same risk and Transaction A as manual entries.
 - **Fail closed:**
   - Unknown source rights mean no ingestion, no computation, withheld API content and no alerts.
+  - **Current** rights are re-evaluated at every use (R1). Display, alert delivery and paper entry
+    never trust the generation-time decision. Policy writes and actions serialise through advisory
+    locks. See `docs/signal-to-paper-mvp.md` §5.1.
   - A missing kill-switch row reads as engaged.
   - Unresolvable outcomes are never guessed.
 - **Tenancy:**

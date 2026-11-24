@@ -19,6 +19,7 @@ import {
 } from '@synodos/venues';
 import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
+import { recordVenuePolicy } from '../intel/currentRights';
 
 /**
  * Idempotently sync code-defined reference data. Versioned records are insert-only (a changed record
@@ -35,13 +36,7 @@ export async function syncReferenceData(db: Db): Promise<void> {
         [v.venue, v.displayName, v.role, v.adapterStatus, JSON.stringify(v)],
       );
     }
-    for (const p of DEFAULT_DATA_RIGHTS_POLICIES) {
-      await tx.query(
-        `INSERT INTO venue_data_rights_policies (policy_id, version, venue_id, status, policy)
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-        [p.policyId, p.version, p.venue, p.status, JSON.stringify(p)],
-      );
-    }
+    for (const p of DEFAULT_DATA_RIGHTS_POLICIES) await recordVenuePolicy(tx, p);
     for (const p of [
       MOCK_BINARY_PROFILE,
       MOCK_COMBO_PROFILE,

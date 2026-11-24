@@ -158,6 +158,11 @@ export class PaperTradingService {
     raw: unknown,
     correlationId: string,
     signal?: SignalSnapshotRef,
+    /**
+     * Extra authorization evaluated INSIDE Transaction A, after the portfolio lock and before any order
+     * row exists (signal entries re-check current data rights here; R1). Throwing aborts the entry.
+     */
+    authorize?: (tx: Tx) => Promise<void>,
   ): Promise<TradeResult> {
     const req = PaperEntryRequest.parse(raw);
     const replay = await this.findReplay(userId, req.idempotencyKey, req);
@@ -231,6 +236,7 @@ export class PaperTradingService {
       await withTransaction(this.d.db, async (tx) => {
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
+        if (authorize) await authorize(tx);
         await this.recheckReservation(
           tx,
           e.portfolio.id,

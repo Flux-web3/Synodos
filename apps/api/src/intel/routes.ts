@@ -8,6 +8,7 @@ import {
   type SignalVersionContent,
 } from '@synodos/domain';
 import type { Db } from '../db/pool';
+import { withSnapshot } from '../db/pool';
 import { AppError } from '../errors';
 import { authOf, requireAuth } from '../http/security';
 import { loadBars, loadSourcePolicy, syntheticObservationSource } from './catalog';
@@ -15,12 +16,22 @@ import { killSwitchEngaged, OBSERVATION_MAX_AGE_MS } from './engine';
 import { jobStats } from './jobs';
 import { performance } from './settlement';
 import type { SignalPaperService } from './signalPaper';
+import { contentSources, RightsEvaluator } from './currentRights';
+
+/** Run query thunks one after another on ONE client (a pg client cannot multiplex concurrent queries). */
+async function sequential<T extends readonly (() => Promise<unknown>)[]>(
+  fns: T,
+): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const out: unknown[] = [];
+  for (const f of fns) out.push(await f());
+  return out as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
 
 const LABEL = 'SYNTHETIC / PAPER' as const;
 
 /** Customer-facing view of a version: nothing derived is shown when display rights are not granted. */
-function publicContent(content: SignalVersionContent, pub: PublicationDecision) {
-  if (pub.publishable) return { withheld: false, content };
+function publicContent(content: SignalVersionContent, displayAllowed: boolean) {
+  if (displayAllowed) return { withheld: false, content };
   return {
     withheld: true,
     content: {
@@ -35,8 +46,8 @@ function publicContent(content: SignalVersionContent, pub: PublicationDecision) 
   };
 }
 
-function publicPlan(plan: SignalVenueActionPlan, pub: PublicationDecision) {
-  if (pub.publishable) return plan;
+function publicPlan(plan: SignalVenueActionPlan, displayAllowed: boolean) {
+  if (displayAllowed) return plan;
   return {
     listing: plan.listing,
     status: plan.status,
@@ -44,6 +55,23 @@ function publicPlan(plan: SignalVenueActionPlan, pub: PublicationDecision) {
     match: plan.match,
     withheld: true,
   };
+}
+
+/**
+ * CURRENT display authorization for one version (R1). The stored generation-time decision is necessary
+ * but not sufficient: the policies in force now must also allow display of every source the content
+ * derives from, and a venue plan additionally needs its venue's current display rights.
+ */
+async function displayRights(
+  ev: RightsEvaluator,
+  content: SignalVersionContent,
+  pub: PublicationDecision,
+) {
+  const current = await ev.evaluate(contentSources(content), 'DISPLAY');
+  const content_ = pub.publishable && current.allowed;
+  const plan = async (venueId: string) =>
+    content_ && (await ev.evaluate([{ kind: 'VENUE', id: venueId }], 'DISPLAY')).allowed;
+  return { content: content_, plan, current };
 }
 
 export function registerIntelRoutes(
@@ -151,29 +179,31 @@ export function registerIntelRoutes(
   app.get('/signals', guard, async (req) => {
     const userId = authOf(req).user.id;
     const q = ListQuery.parse(req.query);
-    const { rows } = await db.query<{
-      signal_id: string;
-      strategy: string;
-      proposition_id: string;
-      title: string;
-      outcome_id: string;
-      state: string;
-      current_version: number;
-      state_changed_at: Date;
-      content: SignalVersionContent;
-      publication: PublicationDecision;
-      watched: boolean;
-      actions: {
-        actionId: string;
-        venueId: string;
-        listingId: string;
-        status: string;
-        grade: string;
-        plan: SignalVenueActionPlan;
-      }[];
-      my_reports: string[] | null;
-    }>(
-      `SELECT s.signal_id, s.strategy, s.proposition_id, p.title, s.outcome_id, s.state, s.current_version, s.state_changed_at,
+    return withSnapshot(db, async (tx) => {
+      const ev = new RightsEvaluator(tx, now());
+      const { rows } = await tx.query<{
+        signal_id: string;
+        strategy: string;
+        proposition_id: string;
+        title: string;
+        outcome_id: string;
+        state: string;
+        current_version: number;
+        state_changed_at: Date;
+        content: SignalVersionContent;
+        publication: PublicationDecision;
+        watched: boolean;
+        actions: {
+          actionId: string;
+          venueId: string;
+          listingId: string;
+          status: string;
+          grade: string;
+          plan: SignalVenueActionPlan;
+        }[];
+        my_reports: string[] | null;
+      }>(
+        `SELECT s.signal_id, s.strategy, s.proposition_id, p.title, s.outcome_id, s.state, s.current_version, s.state_changed_at,
               v.content, v.publication, COALESCE(w.active, false) AS watched,
               COALESCE((SELECT json_agg(json_build_object('actionId', a.action_id, 'venueId', a.venue_id, 'listingId', a.listing_id,
                         'status', a.status, 'grade', a.match_grade, 'plan', a.plan) ORDER BY a.venue_id)
@@ -188,118 +218,143 @@ export function registerIntelRoutes(
         ORDER BY CASE s.state WHEN 'ENTRY_TRIGGERED' THEN 0 WHEN 'EXIT_TRIGGERED' THEN 1 WHEN 'WATCH' THEN 2 ELSE 3 END,
                  s.state_changed_at DESC
         LIMIT $6`,
-      [
-        userId,
-        q.state ?? null,
-        q.strategy ?? null,
-        q.live === 'true',
-        now().toISOString(),
-        q.limit,
-      ],
-    );
-    return {
-      label: LABEL,
-      killSwitchEngaged: await killSwitchEngaged(db),
-      items: rows.map((r) => ({
-        signalId: r.signal_id,
-        strategy: r.strategy,
-        propositionId: r.proposition_id,
-        title: r.title,
-        outcomeId: r.outcome_id,
-        state: r.state,
-        version: r.current_version,
-        stateChangedAt: r.state_changed_at,
-        watched: r.watched,
-        myReportIds: r.my_reports ?? [],
-        publication: r.publication,
-        ...publicContent(r.content, r.publication),
-        actions: r.actions.map((a) => ({
-          actionId: a.actionId,
-          venueId: a.venueId,
-          listingId: a.listingId,
-          status: a.status,
-          grade: a.grade,
-          plan: publicPlan(a.plan, r.publication),
-        })),
-      })),
-    };
+        [
+          userId,
+          q.state ?? null,
+          q.strategy ?? null,
+          q.live === 'true',
+          now().toISOString(),
+          q.limit,
+        ],
+      );
+      const items = [];
+      for (const r of rows) {
+        const rights = await displayRights(ev, r.content, r.publication);
+        const actions = [];
+        for (const a of r.actions)
+          actions.push({
+            actionId: a.actionId,
+            venueId: a.venueId,
+            listingId: a.listingId,
+            status: a.status,
+            grade: a.grade,
+            plan: publicPlan(a.plan, await rights.plan(a.venueId)),
+          });
+        items.push({
+          signalId: r.signal_id,
+          strategy: r.strategy,
+          propositionId: r.proposition_id,
+          title: r.title,
+          outcomeId: r.outcome_id,
+          state: r.state,
+          version: r.current_version,
+          stateChangedAt: r.state_changed_at,
+          watched: r.watched,
+          myReportIds: r.my_reports ?? [],
+          /** Generation-time decision (historical provenance, not the current authorization). */
+          publication: r.publication,
+          currentRights: { display: rights.content, reasonCodes: rights.current.reasonCodes },
+          ...publicContent(r.content, rights.content),
+          actions,
+        });
+      }
+      return { label: LABEL, killSwitchEngaged: await killSwitchEngaged(tx), items };
+    });
   });
 
   app.get('/signals/:id', guard, async (req) => {
     const userId = authOf(req).user.id;
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
-    const { rows } = await db.query(
-      `SELECT s.signal_id, s.strategy, s.proposition_id, p.title, p.terms, s.outcome_id, s.state, s.current_version, s.created_at, s.state_changed_at,
+    return withSnapshot(db, async (tx) => {
+      const ev = new RightsEvaluator(tx, now());
+      const { rows } = await tx.query(
+        `SELECT s.signal_id, s.strategy, s.proposition_id, p.title, p.terms, s.outcome_id, s.state, s.current_version, s.created_at, s.state_changed_at,
               COALESCE(w.active, false) AS watched
          FROM signals s JOIN propositions p ON p.proposition_id = s.proposition_id
          LEFT JOIN watchlist_items w ON w.proposition_id = s.proposition_id AND w.user_id = $2
         WHERE s.signal_id = $1`,
-      [id, userId],
-    );
-    const s = rows[0];
-    if (!s) throw new AppError('NOT_FOUND', 404, 'Signal not found');
-    const [versions, actions, events, links] = await Promise.all([
-      db.query<{
-        version: number;
-        content: SignalVersionContent;
-        content_hash: string;
-        actionable: boolean;
-        publication: PublicationDecision;
-        created_at: Date;
-      }>(
-        `SELECT version, content, content_hash, actionable, publication, created_at FROM signal_versions WHERE signal_id = $1 ORDER BY version DESC`,
-        [id],
-      ),
-      db.query<{
-        action_id: string;
-        version: number;
-        venue_id: string;
-        listing_id: string;
-        status: string;
-        match_grade: string;
-        plan: SignalVenueActionPlan;
-        plan_hash: string;
-      }>(
-        `SELECT action_id, version, venue_id, listing_id, status, match_grade, plan, plan_hash FROM signal_venue_actions WHERE signal_id = $1 ORDER BY version DESC, venue_id`,
-        [id],
-      ),
-      db.query(
-        `SELECT version, from_state, to_state, reason_codes, actor, occurred_at FROM signal_state_events WHERE signal_id = $1 ORDER BY id`,
-        [id],
-      ),
-      // User-scoped: only the caller's own paper positions on this signal.
-      db.query(
-        `SELECT l.report_id, l.version, l.action_id, r.status, l.created_at FROM signal_paper_links l JOIN trade_reports r ON r.id = l.report_id
-          WHERE l.signal_id = $1 AND l.user_id = $2 ORDER BY l.created_at`,
         [id, userId],
-      ),
-    ]);
-    const pubOf = new Map(versions.rows.map((v) => [v.version, v.publication]));
-    return {
-      label: LABEL,
-      killSwitchEngaged: await killSwitchEngaged(db),
-      signal: s,
-      versions: versions.rows.map((v) => ({
-        version: v.version,
-        contentHash: v.content_hash,
-        actionable: v.actionable,
-        publication: v.publication,
-        createdAt: v.created_at,
-        ...publicContent(v.content, v.publication),
-      })),
-      actions: actions.rows.map((a) => ({
-        actionId: a.action_id,
-        version: a.version,
-        venueId: a.venue_id,
-        listingId: a.listing_id,
-        status: a.status,
-        grade: a.match_grade,
-        planHash: a.plan_hash,
-        plan: publicPlan(a.plan, pubOf.get(a.version)!),
-      })),
-      events: events.rows,
-      myPaper: links.rows,
-    };
+      );
+      const s = rows[0];
+      if (!s) throw new AppError('NOT_FOUND', 404, 'Signal not found');
+      const [versions, actions, events, links] = await sequential([
+        () =>
+          tx.query<{
+            version: number;
+            content: SignalVersionContent;
+            content_hash: string;
+            actionable: boolean;
+            publication: PublicationDecision;
+            created_at: Date;
+          }>(
+            `SELECT version, content, content_hash, actionable, publication, created_at FROM signal_versions WHERE signal_id = $1 ORDER BY version DESC`,
+            [id],
+          ),
+        () =>
+          tx.query<{
+            action_id: string;
+            version: number;
+            venue_id: string;
+            listing_id: string;
+            status: string;
+            match_grade: string;
+            plan: SignalVenueActionPlan;
+            plan_hash: string;
+          }>(
+            `SELECT action_id, version, venue_id, listing_id, status, match_grade, plan, plan_hash FROM signal_venue_actions WHERE signal_id = $1 ORDER BY version DESC, venue_id`,
+            [id],
+          ),
+        () =>
+          tx.query(
+            `SELECT version, from_state, to_state, reason_codes, actor, occurred_at FROM signal_state_events WHERE signal_id = $1 ORDER BY id`,
+            [id],
+          ),
+        // User-scoped: only the caller's own paper positions on this signal.
+        () =>
+          tx.query(
+            `SELECT l.report_id, l.version, l.action_id, r.status, l.created_at FROM signal_paper_links l JOIN trade_reports r ON r.id = l.report_id
+          WHERE l.signal_id = $1 AND l.user_id = $2 ORDER BY l.created_at`,
+            [id, userId],
+          ),
+      ] as const);
+      const rightsOf = new Map<number, Awaited<ReturnType<typeof displayRights>>>();
+      const versionsOut = [];
+      for (const v of versions.rows) {
+        const rights = await displayRights(ev, v.content, v.publication);
+        rightsOf.set(v.version, rights);
+        versionsOut.push({
+          version: v.version,
+          contentHash: v.content_hash,
+          actionable: v.actionable,
+          /** Generation-time decision (historical provenance, not the current authorization). */
+          publication: v.publication,
+          currentRights: { display: rights.content, reasonCodes: rights.current.reasonCodes },
+          createdAt: v.created_at,
+          ...publicContent(v.content, rights.content),
+        });
+      }
+      const actionsOut = [];
+      for (const a of actions.rows)
+        actionsOut.push({
+          actionId: a.action_id,
+          version: a.version,
+          venueId: a.venue_id,
+          listingId: a.listing_id,
+          status: a.status,
+          grade: a.match_grade,
+          planHash: a.plan_hash,
+          plan: publicPlan(a.plan, (await rightsOf.get(a.version)?.plan(a.venue_id)) ?? false),
+        });
+      return {
+        label: LABEL,
+        killSwitchEngaged: await killSwitchEngaged(tx),
+        signal: s,
+        versions: versionsOut,
+        actions: actionsOut,
+        events: events.rows,
+        myPaper: links.rows,
+      };
+    });
   });
 
   app.post(

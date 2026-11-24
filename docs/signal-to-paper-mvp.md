@@ -200,6 +200,90 @@ Unknown rights are never permission:
 Venue (prediction-market) data still goes through the existing `venue_data_rights_policies`. Only
 the synthetic venues `mock` and `mock_alt` are GRANTED, and only for synthetic data.
 
+### 5.1 Current-rights enforcement (review finding R1, remediated)
+
+**The problem.** The generation-time publication decision is stored on `signal_versions.publication`.
+Before this fix, it was reused as if it were the current authorization by `GET /signals`,
+`GET /signals/:id` and `deliverAlert`. Signal paper entry did not re-check the underlying source's
+rights at all. A policy that expired or was restricted after generation therefore stayed usable.
+
+**Fix** (`apps/api/src/intel/currentRights.ts`):
+
+1. **Provenance, immutable.** Every new version records `publication.decidedAt` and `policyRefs`: the
+   exact policy id, version and SHA-256 hash in force at generation for every underlying source and every
+   listed venue. Old versions are never rewritten.
+2. **Re-evaluation at use time.** Sources are resolved from the version's own provenance:
+   - underlying sources for probability/value content;
+   - venues for scalp content;
+   - the plan's venue for each venue plan.
+
+   | Use | Underlying purposes | Venue checks |
+   |---|---|---|
+   | DISPLAY (API) | CUSTOMER_DISPLAY | ORDER_BOOKS CUSTOMER_DISPLAY/NORMALIZED and DERIVED_ANALYTICS/DERIVED |
+   | ALERT (immediately before insert) | CUSTOMER_DISPLAY + ALERT_DELIVERY | same as DISPLAY |
+   | PAPER_ENTRY (inside Transaction A) | SIGNAL_GENERATION + CUSTOMER_DISPLAY | same as DISPLAY |
+
+   Content is shown only if the stored decision was publishable **and** current rights allow it. A venue
+   plan additionally needs that venue's current rights.
+3. **Fail closed** on:
+   - missing policy (`NO_POLICY`);
+   - malformed policy (`POLICY_MALFORMED`);
+   - ambiguous policy: two different policies recorded at the same instant (`POLICY_AMBIGUOUS`);
+   - expired, not-yet-effective, revoked, blocked or unknown policy;
+   - a missing purpose;
+   - an unknown source;
+   - an empty source list;
+   - a database error (the request fails).
+
+   When withheld, the API returns only minimal status: strategy, proposition, outcome, expiry, reason
+   codes, data quality, provenance and `currentRights.reasonCodes`. No derived values, plans or evidence
+   are returned.
+4. **Race guarantees:**
+   - Policy writers (`recordSourcePolicy` / `recordVenuePolicy`) take a transaction-scoped
+     **exclusive** advisory lock per source.
+   - Paper entry (inside Transaction A) and alert delivery take **shared** locks on all their sources,
+     then read the current policy in the same transaction. A policy change therefore commits either
+     before the action reads it (the action sees it) or after the action commits (the action was
+     authorized under the policy then in force).
+   - API reads run in one `REPEATABLE READ READ ONLY` snapshot, so the data returned and the policies it
+     was authorized against come from the same snapshot.
+   - Expiry is time-based and evaluated at the action's clock, so no pipeline tick is needed.
+
+**Tests.** `apps/api/test/rights-current.test.ts`, 8 tests:
+- expiry without a pipeline tick;
+- a newer restrictive version;
+- a single purpose removed;
+- malformed, ambiguous and unknown sources;
+- venue-only revocation;
+- a real concurrent-writer race (the entry blocks, then is refused);
+- restoration;
+- historical provenance unchanged.
+
+**Mutation checks.** 8 mutants, all killed:
+- display ignores current rights;
+- alerts ignore current rights;
+- no in-transaction recheck;
+- no pre-check;
+- expired policy allowed;
+- missing/malformed policy allowed;
+- ambiguity ignored;
+- no shared lock.
+
+**Out of scope here; tracked for the next milestone:**
+- Trade Decision Reports remain the user's own immutable record, including the frozen signal content.
+- Report export or redaction under revoked rights is assessed in the next milestone's security review.
+
+### 5.2 Targeted review: worker lease / concurrency model (as requested with R1)
+
+| Property | Current state (PR #5) | Risk | Next milestone |
+|---|---|---|---|
+| Claiming | `FOR UPDATE SKIP LOCKED`; disjoint claims are tested | low | keep |
+| Lease length | fixed 60 s, **no heartbeat** | A job running longer than 60 s can be reclaimed while still running, so the handler runs twice. Effects stay idempotent (DB uniqueness), but work is duplicated. | lease heartbeat plus an ownership token |
+| Stale acknowledgement | `finish()` matches `locked_by` | A reclaimed job's old worker cannot overwrite it if the new worker has a different id. It **can** if both claims used the same worker id, which happens only on reuse. | ownership must include a per-claim lease token |
+| Crash on final attempt | dead-lettered as `LEASE_EXPIRED` | low | keep |
+| Shutdown | no graceful drain | in-flight work is abandoned until its lease expires | stop claiming, drain, release |
+| Fan-out | one GENERATE job covers all propositions | one slow proposition delays every other | per-proposition jobs with bounded concurrency |
+
 ## 6. Paper lifecycle against a signal
 
 `POST /signals/:id/actions/:actionId/paper-entry` with body `{ idempotencyKey, quantity?, note? }`.

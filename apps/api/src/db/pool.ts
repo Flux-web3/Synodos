@@ -78,3 +78,22 @@ export async function withTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Pr
     client.release();
   }
 }
+
+/**
+ * Read-only REPEATABLE READ transaction: every query in fn sees ONE consistent snapshot, so data and the
+ * authorization inputs read alongside it (e.g. current rights policies) cannot interleave with writes.
+ */
+export async function withSnapshot<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}

@@ -13,7 +13,8 @@ import {
   type SignalVersionContent,
 } from '@synodos/domain';
 import { withTimeout, type MarketDataProvider } from '@synodos/venues';
-import type { Db } from '../db/pool';
+import type { Db, Tx } from '../db/pool';
+import { contentSources, lockSources, RightsEvaluator, type SourceRef } from './currentRights';
 import { AppError } from '../errors';
 import type { PaperTradingService, TradeResult } from '../trading/paperService';
 import { killSwitchEngaged } from './engine';
@@ -201,7 +202,37 @@ export class SignalPaperService {
       plan: plan as unknown as Record<string, unknown>,
       signalContent: c as unknown as Record<string, unknown>,
     };
-    return this.d.trading.enter(userId, req, correlationId, ref);
+    // R1: current rights for every source the signal content and this venue plan derive from, checked
+    // inside Transaction A under shared locks (a concurrent policy change serialises with the entry).
+    const sources: SourceRef[] = [
+      ...contentSources(a.content),
+      { kind: 'VENUE', id: plan.listing.venueId },
+    ];
+    // Fast pre-check (clear 403 before risk evaluation); the in-transaction check below is authoritative.
+    const pre = await new RightsEvaluator(this.d.db, this.d.now()).evaluate(sources, 'PAPER_ENTRY');
+    if (!pre.allowed)
+      throw new AppError(
+        'DATA_RIGHTS_DENIED',
+        403,
+        'Current data rights do not permit a paper entry on this signal',
+        {
+          reasonCodes: ['RIGHTS_NOT_CURRENT', ...pre.reasonCodes],
+        },
+      );
+    const authorize = async (tx: Tx) => {
+      await lockSources(tx, sources, 'shared');
+      const current = await new RightsEvaluator(tx, this.d.now()).evaluate(sources, 'PAPER_ENTRY');
+      if (!current.allowed)
+        throw new AppError(
+          'DATA_RIGHTS_DENIED',
+          403,
+          'Current data rights do not permit a paper entry on this signal',
+          {
+            reasonCodes: ['RIGHTS_NOT_CURRENT', ...current.reasonCodes],
+          },
+        );
+    };
+    return this.d.trading.enter(userId, req, correlationId, ref, authorize);
   }
 }
 

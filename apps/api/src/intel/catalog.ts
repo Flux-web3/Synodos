@@ -1,7 +1,7 @@
 import {
   evaluateSourceRights,
   matchThresholdContract,
-  SourceRightsPolicy,
+  type SourceRightsPolicy,
   termsHash,
   ThresholdTerms,
   type Instrument,
@@ -22,6 +22,7 @@ import {
 import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
 import { upsertMarket } from '../trading/repository';
+import { loadCurrentSourcePolicy, recordSourcePolicy } from './currentRights';
 
 /**
  * Provider-independent source of underlying observations. The synthetic adapter is the only one in the
@@ -51,17 +52,12 @@ export const SYNTHETIC_CATALOG: Catalog = {
   listings: SYNTHETIC_LISTINGS,
 };
 
-/** Latest recorded rights policy for an underlying source, or null (fail closed). */
+/** Latest recorded rights policy for an underlying source, or null (fail closed: missing/malformed/ambiguous). */
 export async function loadSourcePolicy(
   q: Queryable,
   sourceId: string,
 ): Promise<SourceRightsPolicy | null> {
-  const { rows } = await q.query<{ policy: unknown }>(
-    `SELECT policy FROM data_source_policies WHERE source_id = $1 ORDER BY recorded_at DESC, version DESC LIMIT 1`,
-    [sourceId],
-  );
-  const parsed = rows[0] ? SourceRightsPolicy.safeParse(rows[0].policy) : null;
-  return parsed?.success ? parsed.data : null;
+  return (await loadCurrentSourcePolicy(q, sourceId)).policy;
 }
 
 export async function insertProposition(
@@ -121,11 +117,7 @@ export async function syncIntelCatalog(
           i.dataClass,
         ],
       );
-    for (const p of source.policies)
-      await tx.query(
-        `INSERT INTO data_source_policies (source_id, version, status, policy) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-        [p.sourceId, p.version, p.status, JSON.stringify(p)],
-      );
+    for (const p of source.policies) await recordSourcePolicy(tx, p);
     for (const p of catalog.propositions) await insertProposition(tx, p, 'LIVE_SYNTHETIC');
     for (const [i, l] of catalog.listings.entries()) {
       const market = markets[i];
