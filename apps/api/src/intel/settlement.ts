@@ -69,7 +69,10 @@ export async function settlePropositions(
     }
     const rights = evaluateSourceRights(await loadSourcePolicy(db, inst.sourceId), 'STORAGE', now);
     if (rights.outcome !== 'ALLOW') {
-      res.skipped.push({ propositionId: row.proposition_id, reason: `RESOLUTION_SOURCE_${rights.reasonCodes.join('_')}` });
+      res.skipped.push({
+        propositionId: row.proposition_id,
+        reason: `RESOLUTION_SOURCE_${rights.reasonCodes.join('_')}`,
+      });
       continue;
     }
     const at = new Date(observationInstant(terms));
@@ -82,7 +85,14 @@ export async function settlePropositions(
       await tx.query(
         `INSERT INTO proposition_resolutions (proposition_id, outcome, observed_value, compared_value, method, source, data_class)
          VALUES ($1, $2, $3, $4, $5, $6, 'SYNTHETIC') ON CONFLICT (proposition_id) DO NOTHING`,
-        [row.proposition_id, resolution.outcome, resolution.observedValue, resolution.comparedValue, resolution.method, inst.sourceId],
+        [
+          row.proposition_id,
+          resolution.outcome,
+          resolution.observedValue,
+          resolution.comparedValue,
+          resolution.method,
+          inst.sourceId,
+        ],
       );
       const { rows: fin } = await tx.query<{ outcome: 'YES' | 'NO' | 'VOID' }>(
         `SELECT outcome FROM proposition_resolutions WHERE proposition_id = $1`,
@@ -97,7 +107,11 @@ export async function settlePropositions(
   return res;
 }
 
-async function settleOpenPositions(tx: Queryable, propositionId: string, outcome: 'YES' | 'NO' | 'VOID'): Promise<number> {
+async function settleOpenPositions(
+  tx: Queryable,
+  propositionId: string,
+  outcome: 'YES' | 'NO' | 'VOID',
+): Promise<number> {
   const { rows } = await tx.query<{
     report_id: string;
     user_id: string;
@@ -125,8 +139,15 @@ async function settleOpenPositions(tx: Queryable, propositionId: string, outcome
   );
   let n = 0;
   for (const r of rows) {
-    const pos = { quantity: dec(r.quantity), costBasis: dec(r.cost_basis), realizedPnl: dec(r.realized_pnl), feesPaid: dec(r.fees_paid) };
-    const payoutIfTrue = dec(r.canonical.outcomes.find((o) => o.outcomeId === r.outcome_id)?.payoutIfTrue ?? '1');
+    const pos = {
+      quantity: dec(r.quantity),
+      costBasis: dec(r.cost_basis),
+      realizedPnl: dec(r.realized_pnl),
+      feesPaid: dec(r.fees_paid),
+    };
+    const payoutIfTrue = dec(
+      r.canonical.outcomes.find((o) => o.outcomeId === r.outcome_id)?.payoutIfTrue ?? '1',
+    );
     let cash: Decimal;
     let realized: Decimal;
     if (outcome === 'VOID') {
@@ -134,7 +155,8 @@ async function settleOpenPositions(tx: Queryable, propositionId: string, outcome
       cash = pos.costBasis;
       realized = dec('0');
     } else {
-      const won = outcome === 'YES' ? r.outcome_id === r.yes_outcome_id : r.outcome_id !== r.yes_outcome_id;
+      const won =
+        outcome === 'YES' ? r.outcome_id === r.yes_outcome_id : r.outcome_id !== r.yes_outcome_id;
       const acc = settle(pos, won, payoutIfTrue);
       cash = acc.cashDelta;
       realized = acc.realizedPnlDelta;
@@ -142,19 +164,37 @@ async function settleOpenPositions(tx: Queryable, propositionId: string, outcome
     const ins = await tx.query(
       `INSERT INTO paper_settlements (report_id, user_id, proposition_id, outcome, quantity, payout, realized_pnl)
        VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (report_id) DO NOTHING`,
-      [r.report_id, r.user_id, propositionId, outcome, assertAccountingScale(pos.quantity), assertAccountingScale(cash), assertAccountingScale(realized)],
+      [
+        r.report_id,
+        r.user_id,
+        propositionId,
+        outcome,
+        assertAccountingScale(pos.quantity),
+        assertAccountingScale(cash),
+        assertAccountingScale(realized),
+      ],
     );
     if (!ins.rowCount) continue; // already settled by another worker
     await tx.query(
       `INSERT INTO ledger_entries (portfolio_id, user_id, entry_type, amount, realized_pnl, currency, report_id, memo)
        VALUES ($1, $2, 'SETTLEMENT', $3, $4, $5, $6, $7)`,
-      [r.portfolio_id, r.user_id, assertAccountingScale(cash), assertAccountingScale(realized), r.base_currency, r.report_id, `Simulated ${outcome} settlement of a SYNTHETIC proposition`],
+      [
+        r.portfolio_id,
+        r.user_id,
+        assertAccountingScale(cash),
+        assertAccountingScale(realized),
+        r.base_currency,
+        r.report_id,
+        `Simulated ${outcome} settlement of a SYNTHETIC proposition`,
+      ],
     );
     await tx.query(
       `UPDATE positions SET quantity = 0, cost_basis = 0, realized_pnl = $2, status = 'CLOSED', closed_at = now(), updated_at = now() WHERE report_id = $1`,
       [r.report_id, assertAccountingScale(pos.realizedPnl.plus(realized))],
     );
-    await tx.query(`UPDATE trade_reports SET status = 'SETTLED', closed_at = now() WHERE id = $1`, [r.report_id]);
+    await tx.query(`UPDATE trade_reports SET status = 'SETTLED', closed_at = now() WHERE id = $1`, [
+      r.report_id,
+    ]);
     await appendReportEvent(
       tx as Parameters<typeof appendReportEvent>[0],
       r.report_id,
@@ -208,7 +248,10 @@ export interface ReplayOptions {
   barsAsOf?: typeof syntheticBars;
 }
 
-export async function runReplay(db: Db, o: ReplayOptions): Promise<{ forecasts: number; resolutions: number }> {
+export async function runReplay(
+  db: Db,
+  o: ReplayOptions,
+): Promise<{ forecasts: number; resolutions: number }> {
   const horizons = o.horizonsHours ?? [72, 24, 6];
   const bars = o.barsAsOf ?? syntheticBars;
   const ref = SYNTHETIC_INSTRUMENTS.find((i) => i.instrumentId === 'mck-index')!;
@@ -237,17 +280,37 @@ export async function runReplay(db: Db, o: ReplayOptions): Promise<{ forecasts: 
       const r = await db.query(
         `INSERT INTO forecasts (mode, run_id, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of)
          VALUES ('REPLAY', $1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`,
-        [o.runId, p.propositionId, est.pYes.toFixed(8), est.low.toFixed(8), est.high.toFixed(8), PROBABILITY_MODEL_VERSION, h * 3600, asOf.toISOString()],
+        [
+          o.runId,
+          p.propositionId,
+          est.pYes.toFixed(8),
+          est.low.toFixed(8),
+          est.high.toFixed(8),
+          PROBABILITY_MODEL_VERSION,
+          h * 3600,
+          asOf.toISOString(),
+        ],
       );
       forecasts += r.rowCount ?? 0;
     }
-    const value = syntheticObservedValue(ref.instrumentId, new Date(observeAt), new Date(observeAt + SYNTHETIC_TIMEFRAME_SEC * 1000));
+    const value = syntheticObservedValue(
+      ref.instrumentId,
+      new Date(observeAt),
+      new Date(observeAt + SYNTHETIC_TIMEFRAME_SEC * 1000),
+    );
     const resn = resolveThreshold(p.terms, value);
     if (resn.outcome !== 'UNRESOLVABLE') {
       const r = await db.query(
         `INSERT INTO proposition_resolutions (proposition_id, outcome, observed_value, compared_value, method, source, data_class)
          VALUES ($1, $2, $3, $4, $5, $6, 'SYNTHETIC') ON CONFLICT (proposition_id) DO NOTHING`,
-        [p.propositionId, resn.outcome, resn.observedValue, resn.comparedValue, resn.method, ref.sourceId],
+        [
+          p.propositionId,
+          resn.outcome,
+          resn.observedValue,
+          resn.comparedValue,
+          resn.method,
+          ref.sourceId,
+        ],
       );
       resolutions += r.rowCount ?? 0;
     }
@@ -259,7 +322,8 @@ export async function runReplay(db: Db, o: ReplayOptions): Promise<{ forecasts: 
 // Performance: forecast scoring (global, model-level) + the user's own paper results (user-scoped)
 // ---------------------------------------------------------------------------------------------------
 
-export const horizonBand = (s: number) => (s < 86_400 ? '<1d' : s < 7 * 86_400 ? '1-7d' : s < 30 * 86_400 ? '7-30d' : '>30d');
+export const horizonBand = (s: number) =>
+  s < 86_400 ? '<1d' : s < 7 * 86_400 ? '1-7d' : s < 30 * 86_400 ? '7-30d' : '>30d';
 
 const scoreJson = (s: ForecastScore) => ({
   scored: s.scored,
@@ -281,22 +345,44 @@ const scoreJson = (s: ForecastScore) => ({
 });
 
 export async function performance(db: Db, userId: string) {
-  const { rows } = await db.query<{ mode: string; run_id: string | null; probability_yes: string; outcome: ResolvedOutcome; horizon_seconds: number; model_version: string }>(
+  const { rows } = await db.query<{
+    mode: string;
+    run_id: string | null;
+    probability_yes: string;
+    outcome: ResolvedOutcome;
+    horizon_seconds: number;
+    model_version: string;
+  }>(
     `SELECT f.mode, f.run_id, f.probability_yes, r.outcome, f.horizon_seconds, f.model_version
        FROM forecasts f JOIN proposition_resolutions r ON r.proposition_id = f.proposition_id
       WHERE r.outcome IN ('YES', 'NO', 'VOID')`,
   );
-  const items = rows.map((r) => ({ ...r, probabilityYes: dec(r.probability_yes), outcome: r.outcome }));
+  const items = rows.map((r) => ({
+    ...r,
+    probabilityYes: dec(r.probability_yes),
+    outcome: r.outcome,
+  }));
   const modes = ['LIVE_SYNTHETIC', 'REPLAY'].map((mode) => {
     const xs = items.filter((i) => i.mode === mode);
     return {
       mode,
       overall: scoreJson(scoreForecasts(xs)),
-      byHorizon: scoreBySegment(xs, (i) => horizonBand(i.horizon_seconds)).map((s) => ({ segment: s.segment, score: scoreJson(s.score) })),
-      byModel: scoreBySegment(xs, (i) => i.model_version).map((s) => ({ segment: s.segment, score: scoreJson(s.score) })),
+      byHorizon: scoreBySegment(xs, (i) => horizonBand(i.horizon_seconds)).map((s) => ({
+        segment: s.segment,
+        score: scoreJson(s.score),
+      })),
+      byModel: scoreBySegment(xs, (i) => i.model_version).map((s) => ({
+        segment: s.segment,
+        score: scoreJson(s.score),
+      })),
     };
   });
-  const { rows: paper } = await db.query<{ strategy: string; status: string; n: string; realized: string | null }>(
+  const { rows: paper } = await db.query<{
+    strategy: string;
+    status: string;
+    n: string;
+    realized: string | null;
+  }>(
     `SELECT s.strategy, r.status, count(*)::text AS n, sum(COALESCE(ps.realized_pnl, p.realized_pnl))::text AS realized
        FROM signal_paper_links l JOIN signals s ON s.signal_id = l.signal_id
        JOIN trade_reports r ON r.id = l.report_id
@@ -314,6 +400,11 @@ export async function performance(db: Db, userId: string) {
       'REPLAY results are historical walk-forward simulations on synthetic data and are reported separately from LIVE_SYNTHETIC.',
     ],
     forecasting: modes,
-    paper: paper.map((p) => ({ strategy: p.strategy, status: p.status, count: Number(p.n), realizedPnl: p.realized ?? '0' })),
+    paper: paper.map((p) => ({
+      strategy: p.strategy,
+      status: p.status,
+      count: Number(p.n),
+      realizedPnl: p.realized ?? '0',
+    })),
   };
 }

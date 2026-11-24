@@ -147,7 +147,10 @@ export function assessObservationQuality(
   const unitKeys = new Set(series.map((o) => `${o.units.price}|${o.units.base}|${o.units.quote}`));
   const tfs = new Set(series.map((o) => o.timeframeSec));
   if (unitKeys.size > 1 || tfs.size > 1)
-    issues.push({ code: 'INCOMPATIBLE_UNITS', detail: 'units or timeframe differ within the series' });
+    issues.push({
+      code: 'INCOMPATIBLE_UNITS',
+      detail: 'units or timeframe differ within the series',
+    });
   const tf = first.timeframeSec * 1000;
 
   const seen = new Set<string>();
@@ -156,30 +159,51 @@ export function assessObservationQuality(
   let missing = 0;
   for (const o of series) {
     if (!o.observedAt.endsWith('Z') || !o.receivedAt.endsWith('Z'))
-      issues.push({ code: 'NON_UTC_TIMESTAMP', detail: 'timestamps must be UTC (Z)', at: o.observedAt });
+      issues.push({
+        code: 'NON_UTC_TIMESTAMP',
+        detail: 'timestamps must be UTC (Z)',
+        at: o.observedAt,
+      });
     const ts = Date.parse(o.observedAt);
     if (Number.isNaN(ts)) {
       issues.push({ code: 'INVALID_VALUE', detail: 'unparseable observedAt', at: o.observedAt });
       continue;
     }
     if (ts % tf !== 0)
-      issues.push({ code: 'MISALIGNED_TIMESTAMP', detail: 'bar end not on the timeframe grid', at: o.observedAt });
+      issues.push({
+        code: 'MISALIGNED_TIMESTAMP',
+        detail: 'bar end not on the timeframe grid',
+        at: o.observedAt,
+      });
     if (seen.has(o.observedAt)) {
       issues.push({ code: 'DUPLICATE', detail: 'duplicate bar', at: o.observedAt });
       continue;
     }
     seen.add(o.observedAt);
     if (prevTs !== null) {
-      if (ts < prevTs) issues.push({ code: 'OUT_OF_ORDER', detail: 'bar earlier than predecessor', at: o.observedAt });
+      if (ts < prevTs)
+        issues.push({
+          code: 'OUT_OF_ORDER',
+          detail: 'bar earlier than predecessor',
+          at: o.observedAt,
+        });
       else if (ts - prevTs > tf) {
         const gap = Math.round((ts - prevTs) / tf) - 1;
         missing += gap;
-        issues.push({ code: 'MISSING_INTERVAL', detail: `${gap} bar(s) missing`, at: o.observedAt });
+        issues.push({
+          code: 'MISSING_INTERVAL',
+          detail: `${gap} bar(s) missing`,
+          at: o.observedAt,
+        });
       }
     }
     const fields = [o.open, o.high, o.low, o.close, o.baseVolume, o.quoteTurnover];
     if (!fields.every((f) => isDecimalString(f))) {
-      issues.push({ code: 'INCOMPLETE', detail: 'required numeric field missing', at: o.observedAt });
+      issues.push({
+        code: 'INCOMPLETE',
+        detail: 'required numeric field missing',
+        at: o.observedAt,
+      });
       continue;
     }
     const [op, hi, lo, cl, vol, turn] = fields.map((f) => dec(f));
@@ -195,16 +219,23 @@ export function assessObservationQuality(
       turn!.isNegative() ||
       o.tradeCount < 0 ||
       Date.parse(o.receivedAt) < ts;
-    if (invalid) issues.push({ code: 'INVALID_VALUE', detail: 'inconsistent OHLCV values', at: o.observedAt });
+    if (invalid)
+      issues.push({ code: 'INVALID_VALUE', detail: 'inconsistent OHLCV values', at: o.observedAt });
     if (prevClose && !invalid) {
       const move = cl!.dividedBy(prevClose).ln().abs();
       if (move.greaterThan(maxAbs))
-        issues.push({ code: 'DISCONTINUITY', detail: `|log return| ${move.toFixed(4)}`, at: o.observedAt });
+        issues.push({
+          code: 'DISCONTINUITY',
+          detail: `|log return| ${move.toFixed(4)}`,
+          at: o.observedAt,
+        });
     }
     if (!invalid) prevClose = cl!;
     prevTs = Math.max(prevTs ?? ts, ts);
   }
-  const latest = Math.max(...series.map((o) => Date.parse(o.observedAt)).filter((t) => !Number.isNaN(t)));
+  const latest = Math.max(
+    ...series.map((o) => Date.parse(o.observedAt)).filter((t) => !Number.isNaN(t)),
+  );
   const latestAgeMs = opts.now.getTime() - latest;
   if (latestAgeMs > opts.maxAgeMs)
     issues.push({ code: 'STALE', detail: `latest bar is ${Math.round(latestAgeMs / 1000)}s old` });

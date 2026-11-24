@@ -42,7 +42,12 @@ export async function syncReferenceData(db: Db): Promise<void> {
         [p.policyId, p.version, p.venue, p.status, JSON.stringify(p)],
       );
     }
-    for (const p of [MOCK_BINARY_PROFILE, MOCK_COMBO_PROFILE, MOCK_ALT_BINARY_PROFILE, ROBINHOOD_CONFORMANCE_FIXTURE]) {
+    for (const p of [
+      MOCK_BINARY_PROFILE,
+      MOCK_COMBO_PROFILE,
+      MOCK_ALT_BINARY_PROFILE,
+      ROBINHOOD_CONFORMANCE_FIXTURE,
+    ]) {
       await insertProfile(tx, p);
     }
     await insertFeeSchedule(tx, MOCK_FEE_SCHEDULE);
@@ -70,7 +75,7 @@ export async function syncReferenceData(db: Db): Promise<void> {
         engine: 'PROBABILITY',
         name: 'SYNODOS probability/value (EXPERIMENTAL)',
         description:
-          'Experimental zero-drift lognormal threshold model; conservative-bound edge after each venue\'s own fees. Not calibrated.',
+          "Experimental zero-drift lognormal threshold model; conservative-bound edge after each venue's own fees. Not calibrated.",
       },
       {
         id: 'synodos-price-scalp',
@@ -78,7 +83,7 @@ export async function syncReferenceData(db: Db): Promise<void> {
         engine: 'SCALP',
         name: 'SYNODOS price scalp (EXPERIMENTAL)',
         description:
-          'Short-horizon momentum on a contract\'s own price path with a fee-checked round trip and fixed max hold.',
+          "Short-horizon momentum on a contract's own price path with a fee-checked round trip and fixed max hold.",
       },
     ];
     for (const s of strategies) {

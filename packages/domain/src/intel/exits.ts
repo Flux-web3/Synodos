@@ -10,7 +10,11 @@ import type { SignalState, SignalStrategy } from './signals';
 export interface ExitInputs {
   strategy: SignalStrategy;
   signalState: SignalState;
-  plan: { exit: { targetPrice: string | null }; stop: { price: string | null }; maxHoldSeconds: number };
+  plan: {
+    exit: { targetPrice: string | null };
+    stop: { price: string | null };
+    maxHoldSeconds: number;
+  };
   /** Entry average price, for the value strategy's relative stop. */
   entryPrice: string | null;
   bestBid: string | null;
@@ -27,13 +31,23 @@ export interface ExitDecision {
 const none = (detail: string): ExitDecision => ({ exit: false, reason: null, detail });
 
 export function decidePaperExit(i: ExitInputs): ExitDecision {
-  if (i.signalState === 'CANCELLED') return { exit: true, reason: 'RISK_CONTROL', detail: 'signal cancelled (kill switch or operator)' };
-  if (i.signalState === 'INVALIDATED') return { exit: true, reason: 'THESIS_INVALIDATION', detail: 'signal invalidated' };
+  if (i.signalState === 'CANCELLED')
+    return {
+      exit: true,
+      reason: 'RISK_CONTROL',
+      detail: 'signal cancelled (kill switch or operator)',
+    };
+  if (i.signalState === 'INVALIDATED')
+    return { exit: true, reason: 'THESIS_INVALIDATION', detail: 'signal invalidated' };
   const heldSeconds = (i.now.getTime() - i.openedAt.getTime()) / 1000;
   if (i.bestBid !== null) {
     const bid = dec(i.bestBid);
     if (i.plan.stop.price !== null && bid.lessThanOrEqualTo(i.plan.stop.price))
-      return { exit: true, reason: 'STOP_LOSS', detail: `bid ${i.bestBid} ≤ stop ${i.plan.stop.price}` };
+      return {
+        exit: true,
+        reason: 'STOP_LOSS',
+        detail: `bid ${i.bestBid} ≤ stop ${i.plan.stop.price}`,
+      };
     if (i.plan.exit.targetPrice !== null && bid.greaterThanOrEqualTo(i.plan.exit.targetPrice))
       return {
         exit: true,
@@ -41,8 +55,17 @@ export function decidePaperExit(i: ExitInputs): ExitDecision {
         detail: `bid ${i.bestBid} ≥ target ${i.plan.exit.targetPrice}`,
       };
   }
-  if (heldSeconds >= i.plan.maxHoldSeconds) return { exit: true, reason: 'TIME_EXIT', detail: `held ${Math.floor(heldSeconds)} s ≥ ${i.plan.maxHoldSeconds} s` };
+  if (heldSeconds >= i.plan.maxHoldSeconds)
+    return {
+      exit: true,
+      reason: 'TIME_EXIT',
+      detail: `held ${Math.floor(heldSeconds)} s ≥ ${i.plan.maxHoldSeconds} s`,
+    };
   if (i.strategy === 'PRICE_SCALP' && i.signalState === 'EXIT_TRIGGERED')
-    return { exit: true, reason: 'SIGNAL_REVERSAL', detail: 'scalp momentum no longer supports the position' };
+    return {
+      exit: true,
+      reason: 'SIGNAL_REVERSAL',
+      detail: 'scalp momentum no longer supports the position',
+    };
   return none(i.bestBid === null ? 'no bid on the venue book' : 'no exit condition met');
 }

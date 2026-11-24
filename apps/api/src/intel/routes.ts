@@ -37,10 +37,21 @@ function publicContent(content: SignalVersionContent, pub: PublicationDecision) 
 
 function publicPlan(plan: SignalVenueActionPlan, pub: PublicationDecision) {
   if (pub.publishable) return plan;
-  return { listing: plan.listing, status: plan.status, reasonCodes: plan.reasonCodes, match: plan.match, withheld: true };
+  return {
+    listing: plan.listing,
+    status: plan.status,
+    reasonCodes: plan.reasonCodes,
+    match: plan.match,
+    withheld: true,
+  };
 }
 
-export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: SignalPaperService, now: () => Date): void {
+export function registerIntelRoutes(
+  app: FastifyInstance,
+  db: Db,
+  signalPaper: SignalPaperService,
+  now: () => Date,
+): void {
   const guard = { preHandler: requireAuth };
 
   app.get('/intel/status', guard, async () => ({
@@ -56,13 +67,23 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
     for (const inst of syntheticObservationSource.instruments) {
       const policy = await loadSourcePolicy(db, inst.sourceId);
       const display = evaluateSourceRights(policy, 'CUSTOMER_DISPLAY', at);
-      const bars = display.outcome === 'ALLOW' ? await loadBars(db, inst.instrumentId, at, 288) : [];
+      const bars =
+        display.outcome === 'ALLOW' ? await loadBars(db, inst.instrumentId, at, 288) : [];
       const quality = assessObservationQuality(bars, { now: at, maxAgeMs: OBSERVATION_MAX_AGE_MS });
       const last = bars[bars.length - 1];
       items.push({
         instrument: inst,
-        rights: { status: policy?.status ?? 'UNKNOWN', display: display.outcome, reasonCodes: display.reasonCodes },
-        quality: { state: quality.state, issues: quality.issues.map((i) => i.code), latestAgeMs: quality.latestAgeMs, barCount: quality.barCount },
+        rights: {
+          status: policy?.status ?? 'UNKNOWN',
+          display: display.outcome,
+          reasonCodes: display.reasonCodes,
+        },
+        quality: {
+          state: quality.state,
+          issues: quality.issues.map((i) => i.code),
+          latestAgeMs: quality.latestAgeMs,
+          barCount: quality.barCount,
+        },
         latest: last ? { observedAt: last.observedAt, close: last.close, units: last.units } : null,
       });
     }
@@ -71,13 +92,21 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
 
   app.get('/intel/instruments/:id/observations', guard, async (req) => {
     const { id } = z.object({ id: z.string().min(1).max(100) }).parse(req.params);
-    const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(500).default(96) }).parse(req.query);
+    const { limit } = z
+      .object({ limit: z.coerce.number().int().min(1).max(500).default(96) })
+      .parse(req.query);
     const inst = syntheticObservationSource.instruments.find((i) => i.instrumentId === id);
     if (!inst) throw new AppError('NOT_FOUND', 404, 'Instrument not found');
     const at = now();
-    const display = evaluateSourceRights(await loadSourcePolicy(db, inst.sourceId), 'CUSTOMER_DISPLAY', at);
+    const display = evaluateSourceRights(
+      await loadSourcePolicy(db, inst.sourceId),
+      'CUSTOMER_DISPLAY',
+      at,
+    );
     if (display.outcome !== 'ALLOW')
-      throw new AppError('FORBIDDEN', 403, 'Display of this source is not permitted', { reasonCodes: display.reasonCodes });
+      throw new AppError('FORBIDDEN', 403, 'Display of this source is not permitted', {
+        reasonCodes: display.reasonCodes,
+      });
     return { label: LABEL, instrument: inst, observations: await loadBars(db, id, at, limit) };
   });
 
@@ -103,7 +132,17 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
   });
 
   const ListQuery = z.object({
-    state: z.enum(['WATCH', 'ENTRY_TRIGGERED', 'EXIT_TRIGGERED', 'INVALIDATED', 'EXPIRED', 'CANCELLED', 'NO_TRADE']).optional(),
+    state: z
+      .enum([
+        'WATCH',
+        'ENTRY_TRIGGERED',
+        'EXIT_TRIGGERED',
+        'INVALIDATED',
+        'EXPIRED',
+        'CANCELLED',
+        'NO_TRADE',
+      ])
+      .optional(),
     strategy: z.enum(['PROBABILITY_VALUE', 'PRICE_SCALP']).optional(),
     live: z.enum(['true', 'false']).default('true'),
     limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -124,7 +163,14 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
       content: SignalVersionContent;
       publication: PublicationDecision;
       watched: boolean;
-      actions: { actionId: string; venueId: string; listingId: string; status: string; grade: string; plan: SignalVenueActionPlan }[];
+      actions: {
+        actionId: string;
+        venueId: string;
+        listingId: string;
+        status: string;
+        grade: string;
+        plan: SignalVenueActionPlan;
+      }[];
       my_reports: string[] | null;
     }>(
       `SELECT s.signal_id, s.strategy, s.proposition_id, p.title, s.outcome_id, s.state, s.current_version, s.state_changed_at,
@@ -142,7 +188,14 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
         ORDER BY CASE s.state WHEN 'ENTRY_TRIGGERED' THEN 0 WHEN 'EXIT_TRIGGERED' THEN 1 WHEN 'WATCH' THEN 2 ELSE 3 END,
                  s.state_changed_at DESC
         LIMIT $6`,
-      [userId, q.state ?? null, q.strategy ?? null, q.live === 'true', now().toISOString(), q.limit],
+      [
+        userId,
+        q.state ?? null,
+        q.strategy ?? null,
+        q.live === 'true',
+        now().toISOString(),
+        q.limit,
+      ],
     );
     return {
       label: LABEL,
@@ -160,7 +213,14 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
         myReportIds: r.my_reports ?? [],
         publication: r.publication,
         ...publicContent(r.content, r.publication),
-        actions: r.actions.map((a) => ({ actionId: a.actionId, venueId: a.venueId, listingId: a.listingId, status: a.status, grade: a.grade, plan: publicPlan(a.plan, r.publication) })),
+        actions: r.actions.map((a) => ({
+          actionId: a.actionId,
+          venueId: a.venueId,
+          listingId: a.listingId,
+          status: a.status,
+          grade: a.grade,
+          plan: publicPlan(a.plan, r.publication),
+        })),
       })),
     };
   });
@@ -179,11 +239,27 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
     const s = rows[0];
     if (!s) throw new AppError('NOT_FOUND', 404, 'Signal not found');
     const [versions, actions, events, links] = await Promise.all([
-      db.query<{ version: number; content: SignalVersionContent; content_hash: string; actionable: boolean; publication: PublicationDecision; created_at: Date }>(
+      db.query<{
+        version: number;
+        content: SignalVersionContent;
+        content_hash: string;
+        actionable: boolean;
+        publication: PublicationDecision;
+        created_at: Date;
+      }>(
         `SELECT version, content, content_hash, actionable, publication, created_at FROM signal_versions WHERE signal_id = $1 ORDER BY version DESC`,
         [id],
       ),
-      db.query<{ action_id: string; version: number; venue_id: string; listing_id: string; status: string; match_grade: string; plan: SignalVenueActionPlan; plan_hash: string }>(
+      db.query<{
+        action_id: string;
+        version: number;
+        venue_id: string;
+        listing_id: string;
+        status: string;
+        match_grade: string;
+        plan: SignalVenueActionPlan;
+        plan_hash: string;
+      }>(
         `SELECT action_id, version, venue_id, listing_id, status, match_grade, plan, plan_hash FROM signal_venue_actions WHERE signal_id = $1 ORDER BY version DESC, venue_id`,
         [id],
       ),
@@ -231,7 +307,13 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
     { preHandler: requireAuth, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
     async (req, reply) => {
       const { id, actionId } = z.object({ id: z.uuid(), actionId: z.uuid() }).parse(req.params);
-      const result = await signalPaper.enter(authOf(req).user.id, id, actionId, req.body ?? {}, req.id);
+      const result = await signalPaper.enter(
+        authOf(req).user.id,
+        id,
+        actionId,
+        req.body ?? {},
+        req.id,
+      );
       return reply.status(result.replayed ? 200 : 201).send(result);
     },
   );
@@ -246,9 +328,14 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
   });
 
   app.put('/watchlist/:propositionId', guard, async (req) => {
-    const { propositionId } = z.object({ propositionId: z.string().min(1).max(200) }).parse(req.params);
+    const { propositionId } = z
+      .object({ propositionId: z.string().min(1).max(200) })
+      .parse(req.params);
     const { active } = z.object({ active: z.boolean() }).parse(req.body);
-    const exists = await db.query(`SELECT 1 FROM propositions WHERE proposition_id = $1 AND mode = 'LIVE_SYNTHETIC'`, [propositionId]);
+    const exists = await db.query(
+      `SELECT 1 FROM propositions WHERE proposition_id = $1 AND mode = 'LIVE_SYNTHETIC'`,
+      [propositionId],
+    );
     if (!exists.rowCount) throw new AppError('NOT_FOUND', 404, 'Proposition not found');
     await db.query(
       `INSERT INTO watchlist_items (user_id, proposition_id, active) VALUES ($1, $2, $3)
@@ -274,8 +361,24 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
     const r = rows[0];
     // Default: alerts are OFF until the user opts in.
     return r
-      ? { enabled: r.enabled, entryTriggered: r.entry_triggered, exitTriggered: r.exit_triggered, invalidated: r.invalidated, expired: r.expired, browserPermission: r.browser_permission, updatedAt: r.updated_at }
-      : { enabled: false, entryTriggered: true, exitTriggered: true, invalidated: true, expired: false, browserPermission: 'default', updatedAt: null };
+      ? {
+          enabled: r.enabled,
+          entryTriggered: r.entry_triggered,
+          exitTriggered: r.exit_triggered,
+          invalidated: r.invalidated,
+          expired: r.expired,
+          browserPermission: r.browser_permission,
+          updatedAt: r.updated_at,
+        }
+      : {
+          enabled: false,
+          entryTriggered: true,
+          exitTriggered: true,
+          invalidated: true,
+          expired: false,
+          browserPermission: 'default',
+          updatedAt: null,
+        };
   };
   app.get('/alerts/preferences', guard, async (req) => prefsOf(authOf(req).user.id));
   app.put('/alerts/preferences', guard, async (req) => {
@@ -287,19 +390,32 @@ export function registerIntelRoutes(app: FastifyInstance, db: Db, signalPaper: S
        ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, entry_triggered = EXCLUDED.entry_triggered,
          exit_triggered = EXCLUDED.exit_triggered, invalidated = EXCLUDED.invalidated, expired = EXCLUDED.expired,
          browser_permission = EXCLUDED.browser_permission, updated_at = now()`,
-      [userId, p.enabled, p.entryTriggered, p.exitTriggered, p.invalidated, p.expired, p.browserPermission],
+      [
+        userId,
+        p.enabled,
+        p.entryTriggered,
+        p.exitTriggered,
+        p.invalidated,
+        p.expired,
+        p.browserPermission,
+      ],
     );
     return prefsOf(userId);
   });
 
   app.get('/alerts', guard, async (req) => {
-    const { unread } = z.object({ unread: z.enum(['true', 'false']).default('false') }).parse(req.query);
+    const { unread } = z
+      .object({ unread: z.enum(['true', 'false']).default('false') })
+      .parse(req.query);
     const { rows } = await db.query(
       `SELECT id, signal_id, version, kind, title, body, expires_at, created_at, read_at FROM alerts
         WHERE user_id = $1 AND ($2 = false OR read_at IS NULL) ORDER BY created_at DESC LIMIT 100`,
       [authOf(req).user.id, unread === 'true'],
     );
-    const { rows: c } = await db.query<{ n: string }>(`SELECT count(*)::text AS n FROM alerts WHERE user_id = $1 AND read_at IS NULL`, [authOf(req).user.id]);
+    const { rows: c } = await db.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM alerts WHERE user_id = $1 AND read_at IS NULL`,
+      [authOf(req).user.id],
+    );
     return { unreadCount: Number(c[0]?.n ?? 0), items: rows };
   });
 

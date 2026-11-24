@@ -236,7 +236,9 @@ describe('markets, venues and portfolio', () => {
     const markets = (await client.get('/markets')).json().items;
     // 7 base fixtures + 5 threshold fixtures on `mock` + 3 on the second synthetic venue `mock_alt`.
     expect(markets.length).toBe(15);
-    expect(new Set(markets.map((m: { venue: string }) => m.venue))).toEqual(new Set(['mock', 'mock_alt']));
+    expect(new Set(markets.map((m: { venue: string }) => m.venue))).toEqual(
+      new Set(['mock', 'mock_alt']),
+    );
     expect(markets.every((m: { dataNotice: string }) => /SIMULATED DATA/.test(m.dataNotice))).toBe(
       true,
     );

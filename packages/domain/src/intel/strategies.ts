@@ -23,13 +23,20 @@ function erf(x: Decimal): Decimal {
   const sign = x.isNegative() ? -1 : 1;
   const ax = x.abs();
   const t = ONE.dividedBy(ONE.plus(dec('0.3275911').times(ax)));
-  const poly = [dec('0.254829592'), dec('-0.284496736'), dec('1.421413741'), dec('-1.453152027'), dec('1.061405429')];
+  const poly = [
+    dec('0.254829592'),
+    dec('-0.284496736'),
+    dec('1.421413741'),
+    dec('-1.453152027'),
+    dec('1.061405429'),
+  ];
   let acc = ZERO;
   for (let i = poly.length - 1; i >= 0; i -= 1) acc = acc.plus(poly[i]!).times(t);
   const y = ONE.minus(acc.times(ax.pow(2).negated().exp()));
   return sign < 0 ? y.negated() : y;
 }
-export const normalCdf = (x: Decimal) => dec('0.5').times(ONE.plus(erf(x.dividedBy(new Decimal(2).sqrt()))));
+export const normalCdf = (x: Decimal) =>
+  dec('0.5').times(ONE.plus(erf(x.dividedBy(new Decimal(2).sqrt()))));
 
 export interface ThresholdModelInput {
   spot: Decimal;
@@ -57,7 +64,8 @@ export interface ProbabilityEstimate {
  */
 export function thresholdProbability(i: ThresholdModelInput): ProbabilityEstimate {
   if (i.secondsToObservation <= 0) throw new RangeError('observation instant has passed');
-  if (i.spot.lessThanOrEqualTo(0) || i.threshold.lessThanOrEqualTo(0)) throw new RangeError('prices must be positive');
+  if (i.spot.lessThanOrEqualTo(0) || i.threshold.lessThanOrEqualTo(0))
+    throw new RangeError('prices must be positive');
   const tau = new Decimal(i.secondsToObservation);
   const at = (sigma: Decimal) => {
     const s = sigma.times(tau.sqrt());
@@ -147,7 +155,8 @@ export function evaluateValueOnBook(args: {
   };
   if (args.sampleSize < P.minSampleSize) reasons.push('INSUFFICIENT_SAMPLE');
   if (args.secondsToResolution < P.minSecondsToResolution) reasons.push('TOO_CLOSE_TO_RESOLUTION');
-  if (pConservative.lessThan('0.02') || pCentral.greaterThan('0.98')) reasons.push('PROBABILITY_OUT_OF_RANGE');
+  if (pConservative.lessThan('0.02') || pCentral.greaterThan('0.98'))
+    reasons.push('PROBABILITY_OUT_OF_RANGE');
   if (!bestAsk) reasons.push('NO_ASK_DEPTH');
   if (spread === null || spread.greaterThan(P.maxSpread)) reasons.push('SPREAD_TOO_WIDE');
   if (!bestAsk) {
@@ -199,11 +208,18 @@ export function evaluateValueOnBook(args: {
     );
   }
   const maxEntry =
-    feesPerUnit !== null ? floorTick(pConservative.minus(P.minEdgePerUnit).minus(feesPerUnit), P.tickSize) : null;
+    feesPerUnit !== null
+      ? floorTick(pConservative.minus(P.minEdgePerUnit).minus(feesPerUnit), P.tickSize)
+      : null;
   const target = floorTick(pCentral, P.tickSize);
   const entryRef = cons.expectedAveragePrice ?? bestAsk;
   const stop = Decimal.max(P.tickSize, floorTick(entryRef.minus(dec('0.10')), P.tickSize));
-  if (maxEntry !== null && maxEntry.lessThan(bestAsk) && !reasons.includes('EDGE_BELOW_MINIMUM') && !reasons.includes('EDGE_WITHIN_UNCERTAINTY'))
+  if (
+    maxEntry !== null &&
+    maxEntry.lessThan(bestAsk) &&
+    !reasons.includes('EDGE_BELOW_MINIMUM') &&
+    !reasons.includes('EDGE_WITHIN_UNCERTAINTY')
+  )
     reasons.push('ASK_ABOVE_MAX_ENTRY');
   if (!target.greaterThan(entryRef)) reasons.push('NO_EXIT_TARGET_ABOVE_ENTRY');
   return {
@@ -275,7 +291,9 @@ export interface ScalpEvaluation {
 }
 
 const mid = (p: PricePoint): Decimal | null =>
-  p.bestBid !== null && p.bestAsk !== null ? dec(p.bestBid).plus(dec(p.bestAsk)).dividedBy(2) : null;
+  p.bestBid !== null && p.bestAsk !== null
+    ? dec(p.bestBid).plus(dec(p.bestAsk)).dividedBy(2)
+    : null;
 
 /**
  * Momentum scalp on the contract's OWN price path. Buying YES on upward momentum or NO on downward YES
@@ -283,7 +301,10 @@ const mid = (p: PricePoint): Decimal | null =>
  */
 export function evaluateScalpOnBook(args: {
   yesHistory: readonly PricePoint[];
-  outcomeBooks: { yes: { asks: readonly BookLevel[]; bids: readonly BookLevel[] }; no: { asks: readonly BookLevel[]; bids: readonly BookLevel[] } };
+  outcomeBooks: {
+    yes: { asks: readonly BookLevel[]; bids: readonly BookLevel[] };
+    no: { asks: readonly BookLevel[]; bids: readonly BookLevel[] };
+  };
   feeSchedule: FeeSchedule;
   secondsToResolution: number;
   params: ScalpParams;
@@ -316,13 +337,16 @@ export function evaluateScalpOnBook(args: {
   if (momentumTicks.abs().lessThan(P.triggerTicks)) reasons.push('NO_MOMENTUM');
   // Reversal check: the most recent step must not oppose the window's direction.
   const step = last.minus(mids[mids.length - 2]!);
-  if (!step.isZero() && step.isNegative() !== momentumTicks.isNegative()) reasons.push('SIGNAL_REVERSAL');
-  if (args.secondsToResolution < P.resolutionBufferSeconds + P.maxHoldSeconds) reasons.push('TOO_CLOSE_TO_RESOLUTION');
+  if (!step.isZero() && step.isNegative() !== momentumTicks.isNegative())
+    reasons.push('SIGNAL_REVERSAL');
+  if (args.secondsToResolution < P.resolutionBufferSeconds + P.maxHoldSeconds)
+    reasons.push('TOO_CLOSE_TO_RESOLUTION');
   const book = args.outcomeBooks[outcomeId];
   const bestAsk = book.asks[0] ? dec(book.asks[0].price) : null;
   const bestBid = book.bids[0] ? dec(book.bids[0].price) : null;
   const spread = bestAsk && bestBid ? bestAsk.minus(bestBid) : null;
-  if (spread === null || spread.greaterThan(P.tickSize.times(P.maxSpreadTicks))) reasons.push('SPREAD_TOO_WIDE');
+  if (spread === null || spread.greaterThan(P.tickSize.times(P.maxSpreadTicks)))
+    reasons.push('SPREAD_TOO_WIDE');
   if (!bestAsk) {
     reasons.push('NO_ASK_DEPTH');
     return { ...empty(outcomeId), momentumTicks, spread };
@@ -343,7 +367,8 @@ export function evaluateScalpOnBook(args: {
   });
   if (rt.fillRatio.lessThan(P.minFillRatio)) reasons.push('INSUFFICIENT_DEPTH');
   if (!rt.netAtTarget.greaterThan(0)) reasons.push('TARGET_NOT_PROFITABLE_AFTER_COSTS');
-  if (rt.breakEvenExitPrice === null || !rt.breakEvenExitPrice.lessThan(target)) reasons.push('NO_DEFENSIBLE_EXIT_PLAN');
+  if (rt.breakEvenExitPrice === null || !rt.breakEvenExitPrice.lessThan(target))
+    reasons.push('NO_DEFENSIBLE_EXIT_PLAN');
   if (target.greaterThanOrEqualTo(1)) reasons.push('TARGET_AT_PAYOUT_CAP');
   return {
     outcomeId,

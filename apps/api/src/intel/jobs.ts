@@ -43,13 +43,24 @@ export async function enqueueJob(
   const { rowCount } = await q.query(
     `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts)
      VALUES ($1, $2, $3, COALESCE($4, now()), $5) ON CONFLICT (dedupe_key) DO NOTHING`,
-    [kind, JSON.stringify(payload), opts.dedupeKey ?? null, opts.runAfter ?? null, opts.maxAttempts ?? 5],
+    [
+      kind,
+      JSON.stringify(payload),
+      opts.dedupeKey ?? null,
+      opts.runAfter ?? null,
+      opts.maxAttempts ?? 5,
+    ],
   );
   return (rowCount ?? 0) > 0;
 }
 
 /** Claim up to `limit` due jobs (QUEUED, or RUNNING with an expired lease = a crashed worker). */
-export async function claimJobs(db: Db, workerId: string, limit: number, now: Date): Promise<JobRow[]> {
+export async function claimJobs(
+  db: Db,
+  workerId: string,
+  limit: number,
+  now: Date,
+): Promise<JobRow[]> {
   // A job whose worker crashed on its LAST attempt is terminal: dead-letter it instead of leaving it RUNNING.
   await db.query(
     `UPDATE jobs SET status = 'DEAD', last_error_category = COALESCE(last_error_category, 'LEASE_EXPIRED'),
@@ -79,14 +90,22 @@ export function errorCategory(err: unknown): string {
   const code = (err as { code?: string }).code;
   if (code && /^[0-9A-Z]{5}$/.test(code)) return `DB_${code}`;
   if ((err as Error).name === 'ProviderUnavailableError') return 'PROVIDER_UNAVAILABLE';
-  if ((err as Error).name === 'AppError') return `APP_${(err as { code?: string }).code ?? 'ERROR'}`;
+  if ((err as Error).name === 'AppError')
+    return `APP_${(err as { code?: string }).code ?? 'ERROR'}`;
   return (err as Error).name || 'ERROR';
 }
 
 /** Bounded exponential backoff: 5 s, 10 s, 20 s … capped at 5 minutes. */
-export const backoffMs = (attempts: number) => Math.min(300_000, 5_000 * 2 ** Math.max(0, attempts - 1));
+export const backoffMs = (attempts: number) =>
+  Math.min(300_000, 5_000 * 2 ** Math.max(0, attempts - 1));
 
-async function finish(db: Db, job: JobRow, workerId: string, err: unknown | null, now: Date): Promise<void> {
+async function finish(
+  db: Db,
+  job: JobRow,
+  workerId: string,
+  err: unknown | null,
+  now: Date,
+): Promise<void> {
   if (err === null) {
     await db.query(
       `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now(), locked_until = NULL, updated_at = now()
@@ -131,7 +150,8 @@ export async function runWorkerOnce(
   for (const job of jobs) {
     const handler = handlers[job.kind];
     try {
-      if (!handler) throw Object.assign(new Error(`no handler for ${job.kind}`), { name: 'NoHandler' });
+      if (!handler)
+        throw Object.assign(new Error(`no handler for ${job.kind}`), { name: 'NoHandler' });
       await handler(job);
       await finish(db, job, workerId, null, now);
       succeeded += 1;

@@ -36,7 +36,12 @@ export const SIGNAL_SCOPE_STATES: readonly SignalState[] = [
   'NO_TRADE',
 ];
 export const INITIAL_SIGNAL_STATES: readonly SignalState[] = ['WATCH', 'NO_TRADE'];
-export const TERMINAL_SIGNAL_STATES: readonly SignalState[] = ['INVALIDATED', 'EXPIRED', 'CANCELLED', 'NO_TRADE'];
+export const TERMINAL_SIGNAL_STATES: readonly SignalState[] = [
+  'INVALIDATED',
+  'EXPIRED',
+  'CANCELLED',
+  'NO_TRADE',
+];
 
 const SIGNAL_TRANSITIONS: Record<SignalState, readonly SignalState[]> = {
   WATCH: ['ENTRY_TRIGGERED', 'INVALIDATED', 'EXPIRED', 'CANCELLED'],
@@ -107,13 +112,24 @@ export interface SignalVersionContent {
   direction: 'BUY';
   horizon: 'TO_RESOLUTION_WINDOW' | 'SHORT_HORIZON';
   /** Experimental, uncalibrated model output; null for scalp signals. */
-  modelProbability: { pYes: string; low: string; high: string; experimental: true; method: string } | null;
+  modelProbability: {
+    pYes: string;
+    low: string;
+    high: string;
+    experimental: true;
+    method: string;
+  } | null;
   entry: SignalCondition[];
   exit: SignalCondition[];
   invalidation: SignalCondition[];
   maxHoldSeconds: number;
   expiresAt: string;
-  evidence: { kind: 'UNDERLYING_FEATURES' | 'MARKET_PRICE' | 'NOTE'; stance: 'SUPPORTS' | 'CONTRADICTS' | 'CONTEXT'; text: string; ref: string }[];
+  evidence: {
+    kind: 'UNDERLYING_FEATURES' | 'MARKET_PRICE' | 'NOTE';
+    stance: 'SUPPORTS' | 'CONTRADICTS' | 'CONTEXT';
+    text: string;
+    ref: string;
+  }[];
   marketSnapshotRefs: string[];
   observationRefs: { instrumentId: string; lastObservedAt: string; barCount: number }[];
   provenance: { dataClass: 'SYNTHETIC' | 'VENUE_API'; sources: string[] };
@@ -145,12 +161,15 @@ const MATERIAL_KEYS: readonly (keyof SignalVersionContent)[] = [
 export function isMaterialChange(prev: SignalVersionContent, next: SignalVersionContent): boolean {
   if (MATERIAL_KEYS.some((k) => canonicalJson(prev[k]) !== canonicalJson(next[k]))) return true;
   // A probability move is material only if it crosses a whole percentage point.
-  const pp = (c: SignalVersionContent) => (c.modelProbability ? c.modelProbability.pYes.slice(0, 4) : '');
+  const pp = (c: SignalVersionContent) =>
+    c.modelProbability ? c.modelProbability.pYes.slice(0, 4) : '';
   return pp(prev) !== pp(next);
 }
 
 /** Deterministic de-duplication key: one live signal per (strategy, proposition, outcome, window). */
-export function signalDedupeKey(c: Pick<SignalVersionContent, 'strategy' | 'propositionId' | 'outcomeId' | 'expiresAt'>): string {
+export function signalDedupeKey(
+  c: Pick<SignalVersionContent, 'strategy' | 'propositionId' | 'outcomeId' | 'expiresAt'>,
+): string {
   return sha256Hex(`${c.strategy}|${c.propositionId}|${c.outcomeId}|${c.expiresAt}`);
 }
 
@@ -172,7 +191,10 @@ export function signalActionability(c: SignalVersionContent, now: Date): Actiona
   if (Number.isNaN(Date.parse(c.expiresAt))) reasons.push('NO_EXPIRY');
   else if (Date.parse(c.expiresAt) <= now.getTime()) reasons.push('EXPIRED');
   if (c.dataQuality.state === 'UNUSABLE') reasons.push('DATA_UNUSABLE');
-  return { actionable: reasons.length === 0 && c.reasonCodes.length === 0, reasonCodes: [...reasons, ...c.reasonCodes] };
+  return {
+    actionable: reasons.length === 0 && c.reasonCodes.length === 0,
+    reasonCodes: [...reasons, ...c.reasonCodes],
+  };
 }
 
 /** Grades that may carry an actionable SignalVenueAction (EQUIVALENT only with a review, see the matcher). */

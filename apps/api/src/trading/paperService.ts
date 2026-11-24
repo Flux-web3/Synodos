@@ -320,7 +320,11 @@ export class PaperTradingService {
         (err as { code?: string }).code === '23505' &&
         String((err as { constraint?: string }).constraint).startsWith('signal_paper_links')
       )
-        throw new AppError('CONFLICT', 409, 'You already have a paper position for this signal venue action');
+        throw new AppError(
+          'CONFLICT',
+          409,
+          'You already have a paper position for this signal venue action',
+        );
       await audit(this.d.db, {
         actorType: 'SYSTEM',
         actorId: null,

@@ -41,9 +41,16 @@ describe('MockMarketDataProvider', () => {
     expect(no.snapshotId).not.toBe(yes.snapshotId);
   });
   it('filters discovery and returns history', async () => {
-    expect((await provider.discoverMarkets({ category: 'Crypto' })).map((m) => m.marketId)).toEqual(
-      ['mock-mockcoin-100k-2027'],
-    );
+    expect(
+      (await provider.discoverMarkets({ category: 'Crypto' })).map((m) => m.marketId).sort(),
+    ).toEqual([
+      'mock-mockcoin-100k-2027',
+      'syn-mck-1550-mar27',
+      'syn-mck-1600-jun27',
+      'syn-mck-below-1300-mar27',
+      'syn-syn-40-mar27',
+      'syn-synz-25-mar27',
+    ]);
     expect(await provider.discoverMarkets({ search: 'zzz' })).toEqual([]);
     const h = await provider.getPriceHistory(
       'mock-arvenia-election-2027',
@@ -65,10 +72,11 @@ describe('venue registry and data-rights defaults', () => {
     form: 'NORMALIZED' as const,
     at: fixed,
   };
-  it('contains the five target venues, Robinhood and the mock; none is execution-eligible', () => {
+  it('contains the five target venues, Robinhood and the two synthetic venues; none is execution-eligible', () => {
     expect(VENUE_REGISTRY.map((v) => v.venue).sort()).toEqual([
       'kalshi',
       'mock',
+      'mock_alt',
       'opinion',
       'polymarket',
       'predict_fun',
@@ -83,7 +91,10 @@ describe('venue registry and data-rights defaults', () => {
   it('fails closed for every real venue and allows only synthetic mock data', () => {
     for (const p of DEFAULT_DATA_RIGHTS_POLICIES) {
       const d = evaluateDataRights(p, { ...req, venue: p.venue });
-      expect(d.outcome === 'ALLOW', p.venue).toBe(p.venue === 'mock');
+      // Only the SYNTHETIC development venues may be allowed (and only for synthetic data).
+      expect(d.outcome === 'ALLOW', p.venue).toBe(p.venue === 'mock' || p.venue === 'mock_alt');
+      if (d.outcome === 'ALLOW')
+        expect(VENUE_REGISTRY.find((v) => v.venue === p.venue)!.role).toBe('DEVELOPMENT_MOCK');
     }
     expect(
       evaluateDataRights(

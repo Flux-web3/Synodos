@@ -56,9 +56,7 @@ interface ActionRow {
  * AUTHORIZED order in Transaction A → paper simulator). Nothing here can reach a live venue.
  */
 export class SignalPaperService {
-  constructor(
-    private readonly d: { db: Db; trading: PaperTradingService; now: () => Date },
-  ) {}
+  constructor(private readonly d: { db: Db; trading: PaperTradingService; now: () => Date }) {}
 
   async loadAction(signalId: string, actionId: string): Promise<ActionRow> {
     const { rows } = await this.d.db.query<ActionRow>(
@@ -75,7 +73,13 @@ export class SignalPaperService {
     return r;
   }
 
-  async enter(userId: string, signalId: string, actionId: string, raw: unknown, correlationId: string): Promise<TradeResult> {
+  async enter(
+    userId: string,
+    signalId: string,
+    actionId: string,
+    raw: unknown,
+    correlationId: string,
+  ): Promise<TradeResult> {
     const body = SignalEntryBody.parse(raw);
     const a = await this.loadAction(signalId, actionId);
     const now = this.d.now();
@@ -87,23 +91,39 @@ export class SignalPaperService {
     if (await killSwitchEngaged(this.d.db)) reasons.push('KILL_SWITCH_ENGAGED');
     if (signalVersionHash(a.content) !== a.content_hash) reasons.push('SIGNAL_CONTENT_INTEGRITY');
     if (reasons.length)
-      throw new AppError('CONFLICT', 409, 'This signal action is not open for a paper entry', { reasonCodes: [...new Set(reasons)] });
+      throw new AppError('CONFLICT', 409, 'This signal action is not open for a paper entry', {
+        reasonCodes: [...new Set(reasons)],
+      });
 
     const plan = a.plan;
     const limitPrice = plan.entry.limitPrice;
-    if (!limitPrice) throw new AppError('CONFLICT', 409, 'Action has no entry limit', { reasonCodes: ['NO_ENTRY_LIMIT'] });
+    if (!limitPrice)
+      throw new AppError('CONFLICT', 409, 'Action has no entry limit', {
+        reasonCodes: ['NO_ENTRY_LIMIT'],
+      });
     const quantity = body.quantity ?? plan.liquidity.plannedQuantity;
     const c = a.content;
-    const conditions = (xs: SignalVersionContent['entry']) => xs.map((x) => x.text).join('; ') || 'n/a';
+    const conditions = (xs: SignalVersionContent['entry']) =>
+      xs.map((x) => x.text).join('; ') || 'n/a';
     const rationale = {
-      summary: `Paper entry against signal ${a.signal_id} v${a.version} (${a.strategy}) on ${plan.listing.venueId}: ${a.title}. SYNTHETIC data; experimental strategy. ${body.note}`.trim(),
+      summary:
+        `Paper entry against signal ${a.signal_id} v${a.version} (${a.strategy}) on ${plan.listing.venueId}: ${a.title}. SYNTHETIC data; experimental strategy. ${body.note}`.trim(),
       reasonsFor:
         a.strategy === 'PROBABILITY_VALUE'
-          ? [`Conservative edge per unit after ${plan.listing.venueId} fees: ${plan.economics.conservativeEdgePerUnit ?? 'n/a'}`]
-          : [`Momentum ${plan.economics.momentumTicks ?? 'n/a'} ticks; net at target ${plan.economics.netAtTarget ?? 'n/a'} after fees`],
-      reasonsAgainst: ['Model and strategy are EXPERIMENTAL and not calibrated against outcomes', 'Data is SYNTHETIC; fills are simulated'],
+          ? [
+              `Conservative edge per unit after ${plan.listing.venueId} fees: ${plan.economics.conservativeEdgePerUnit ?? 'n/a'}`,
+            ]
+          : [
+              `Momentum ${plan.economics.momentumTicks ?? 'n/a'} ticks; net at target ${plan.economics.netAtTarget ?? 'n/a'} after fees`,
+            ],
+      reasonsAgainst: [
+        'Model and strategy are EXPERIMENTAL and not calibrated against outcomes',
+        'Data is SYNTHETIC; fills are simulated',
+      ],
       assumptions: ['Paper simulation only', `Match grade ${a.match_grade}`],
-      uncertainties: c.modelProbability ? [`Model band ${c.modelProbability.low}–${c.modelProbability.high}`] : ['Short-horizon price path noise'],
+      uncertainties: c.modelProbability
+        ? [`Model band ${c.modelProbability.low}–${c.modelProbability.high}`]
+        : ['Short-horizon price path noise'],
       confidence: 'LOW' as const,
       entryConditions: conditions(c.entry),
       exitConditions: conditions(c.exit),
@@ -113,7 +133,10 @@ export class SignalPaperService {
     let req: PaperEntryRequest;
     if (a.strategy === 'PROBABILITY_VALUE') {
       const mp = c.modelProbability;
-      if (!mp) throw new AppError('CONFLICT', 409, 'Signal has no model probability', { reasonCodes: ['NO_MODEL_PROBABILITY'] });
+      if (!mp)
+        throw new AppError('CONFLICT', 409, 'Signal has no model probability', {
+          reasonCodes: ['NO_MODEL_PROBABILITY'],
+        });
       const yes = c.outcomeId === 'yes';
       const low = yes ? mp.low : dec('1').minus(mp.high).toFixed();
       const high = yes ? mp.high : dec('1').minus(mp.low).toFixed();
@@ -127,13 +150,20 @@ export class SignalPaperService {
         timeInForce: 'IOC',
         idempotencyKey: body.idempotencyKey,
         // The conservative bound is used as the decision probability (never the optimistic centre).
-        probability: { value: low, source: 'SIGNAL_MODEL_EXPERIMENTAL', uncertaintyLow: low, uncertaintyHigh: high },
+        probability: {
+          value: low,
+          source: 'SIGNAL_MODEL_EXPERIMENTAL',
+          uncertaintyLow: low,
+          uncertaintyHigh: high,
+        },
         scalp: null,
         rationale,
       });
     } else {
       if (!plan.exit.targetPrice || !plan.stop.price)
-        throw new AppError('CONFLICT', 409, 'Action has no exit plan', { reasonCodes: ['NO_EXIT_PLAN'] });
+        throw new AppError('CONFLICT', 409, 'Action has no exit plan', {
+          reasonCodes: ['NO_EXIT_PLAN'],
+        });
       req = PaperEntryRequest.parse({
         engine: 'SCALP',
         tradeType: 'SCALP_MOMENTUM',
@@ -214,17 +244,25 @@ export async function monitorPaperExits(d: {
   for (const r of rows) {
     let bid: string | null = null;
     try {
-      const book = await withTimeout(d.provider.venue, d.providerTimeoutMs, () => d.provider.getOrderBook(r.market_id, r.outcome_id));
+      const book = await withTimeout(d.provider.venue, d.providerTimeoutMs, () =>
+        d.provider.getOrderBook(r.market_id, r.outcome_id),
+      );
       bid = book.bids[0]?.price ?? null;
     } catch {
       res.errors.push({ reportId: r.report_id, code: 'PROVIDER_UNAVAILABLE' });
       continue;
     }
-    const entryPrice = dec(r.quantity).isZero() ? null : dec(r.cost_basis).dividedBy(r.quantity).toFixed();
+    const entryPrice = dec(r.quantity).isZero()
+      ? null
+      : dec(r.cost_basis).dividedBy(r.quantity).toFixed();
     const decision = decidePaperExit({
       strategy: r.strategy,
       signalState: r.state,
-      plan: { exit: { targetPrice: r.plan.exit.targetPrice }, stop: { price: r.plan.stop.price }, maxHoldSeconds: r.plan.maxHoldSeconds },
+      plan: {
+        exit: { targetPrice: r.plan.exit.targetPrice },
+        stop: { price: r.plan.stop.price },
+        maxHoldSeconds: r.plan.maxHoldSeconds,
+      },
       entryPrice,
       bestBid: bid,
       openedAt: r.opened_at,
@@ -241,7 +279,9 @@ export async function monitorPaperExits(d: {
           quantity: null,
           limitPrice: bid,
           timeInForce: 'IOC',
-          idempotencyKey: deterministicUuid(`exit|${r.report_id}|${decision.reason}|${bucket}|${bid}`),
+          idempotencyKey: deterministicUuid(
+            `exit|${r.report_id}|${decision.reason}|${bucket}|${bid}`,
+          ),
           note: `Automated paper exit by the signal exit monitor: ${decision.detail}`,
         },
         `exit-monitor-${bucket}`,

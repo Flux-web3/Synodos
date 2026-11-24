@@ -24,7 +24,11 @@ export function pipelineHandlers(d: PipelineDeps): JobHandlers {
     INGEST_OBSERVATIONS: async () => void (await ingestObservations(d.db, d.now())),
     GENERATE_SIGNALS: async () => void (await generateSignals(d)),
     DELIVER_ALERTS: async (job) =>
-      void (await deliverAlert(d.db, job.payload as { signalId: string; version: number; kind: never }, d.now())),
+      void (await deliverAlert(
+        d.db,
+        job.payload as { signalId: string; version: number; kind: never },
+        d.now(),
+      )),
     MONITOR_PAPER_EXITS: async () => {
       const r = await monitorPaperExits(d);
       if (r.errors.length) d.log.warn({ exitMonitor: r.errors }, 'paper exit monitor errors');
@@ -45,10 +49,11 @@ export function createPipelineTrigger(d: PipelineDeps) {
   let lastStartedAt = Number.NEGATIVE_INFINITY;
 
   async function tick(): Promise<WorkerResult> {
-    if (!catalogSynced) catalogSynced = syncIntelCatalog(d.db, d.provider).catch((e: unknown) => {
-      catalogSynced = null;
-      throw e;
-    });
+    if (!catalogSynced)
+      catalogSynced = syncIntelCatalog(d.db, d.provider).catch((e: unknown) => {
+        catalogSynced = null;
+        throw e;
+      });
     await catalogSynced;
     await schedulePipeline(d.db, d.now());
     const total: WorkerResult = { claimed: 0, succeeded: 0, failed: 0 };
@@ -60,7 +65,8 @@ export function createPipelineTrigger(d: PipelineDeps) {
       total.failed += r.failed;
       if (r.claimed === 0) break;
     }
-    if (total.failed) d.log.warn({ pipeline: total }, 'pipeline jobs failed (will retry with backoff)');
+    if (total.failed)
+      d.log.warn({ pipeline: total }, 'pipeline jobs failed (will retry with backoff)');
     return total;
   }
 

@@ -38,15 +38,26 @@ export function evaluateSourceRights(
   purpose: SourcePurpose,
   at: Date,
 ): RightsDecision {
-  if (!policy) return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['NO_SOURCE_POLICY'], policyId: null, policyVersion: null };
+  if (!policy)
+    return {
+      outcome: 'REVIEW_REQUIRED',
+      reasonCodes: ['NO_SOURCE_POLICY'],
+      policyId: null,
+      policyVersion: null,
+    };
   const base = { policyId: policy.sourceId, policyVersion: policy.version };
-  if (policy.status === 'BLOCKED_BY_TERMS') return { outcome: 'DENY', reasonCodes: ['SOURCE_BLOCKED_BY_TERMS'], ...base };
+  if (policy.status === 'BLOCKED_BY_TERMS')
+    return { outcome: 'DENY', reasonCodes: ['SOURCE_BLOCKED_BY_TERMS'], ...base };
   if (policy.status !== 'GRANTED')
     return { outcome: 'REVIEW_REQUIRED', reasonCodes: [`SOURCE_${policy.status}`], ...base };
-  if (!policy.approvalReference) return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['SOURCE_NO_APPROVAL_REFERENCE'], ...base };
-  if (!policy.expiresAt) return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['SOURCE_NO_EXPIRY'], ...base };
-  if (at >= new Date(policy.expiresAt)) return { outcome: 'DENY', reasonCodes: ['SOURCE_POLICY_EXPIRED'], ...base };
-  if (!policy.purposes.includes(purpose)) return { outcome: 'DENY', reasonCodes: [`SOURCE_PURPOSE_${purpose}_NOT_GRANTED`], ...base };
+  if (!policy.approvalReference)
+    return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['SOURCE_NO_APPROVAL_REFERENCE'], ...base };
+  if (!policy.expiresAt)
+    return { outcome: 'REVIEW_REQUIRED', reasonCodes: ['SOURCE_NO_EXPIRY'], ...base };
+  if (at >= new Date(policy.expiresAt))
+    return { outcome: 'DENY', reasonCodes: ['SOURCE_POLICY_EXPIRED'], ...base };
+  if (!policy.purposes.includes(purpose))
+    return { outcome: 'DENY', reasonCodes: [`SOURCE_PURPOSE_${purpose}_NOT_GRANTED`], ...base };
   return { outcome: 'ALLOW', reasonCodes: ['GRANTED'], ...base };
 }
 
@@ -86,17 +97,30 @@ export function decidePublication(a: {
   strategyReasonCodes: string[];
 }): PublicationDecision {
   const srcReasons = [
-    ...(a.sourceGeneration.outcome === 'ALLOW' ? [] : a.sourceGeneration.reasonCodes.map((c) => `GENERATION:${c}`)),
-    ...(a.sourceDisplay.outcome === 'ALLOW' ? [] : a.sourceDisplay.reasonCodes.map((c) => `DISPLAY:${c}`)),
+    ...(a.sourceGeneration.outcome === 'ALLOW'
+      ? []
+      : a.sourceGeneration.reasonCodes.map((c) => `GENERATION:${c}`)),
+    ...(a.sourceDisplay.outcome === 'ALLOW'
+      ? []
+      : a.sourceDisplay.reasonCodes.map((c) => `DISPLAY:${c}`)),
   ];
   const qReasons = a.quality.flatMap((q) =>
     q.state === 'UNUSABLE' ? q.issues.map((i) => `DATA_${i.code}`) : [],
   );
   const gates: PublicationGates = {
     sourceData: { state: srcReasons.length ? 'FAIL' : 'PASS', reasonCodes: srcReasons },
-    dataQuality: { state: qReasons.length || a.quality.length === 0 ? 'FAIL' : 'PASS', reasonCodes: a.quality.length ? [...new Set(qReasons)] : ['DATA_NO_SERIES'] },
-    killSwitch: { state: a.killSwitchEngaged ? 'FAIL' : 'PASS', reasonCodes: a.killSwitchEngaged ? ['KILL_SWITCH_ENGAGED'] : [] },
-    strategy: { state: a.strategyReasonCodes.length ? 'FAIL' : 'PASS', reasonCodes: a.strategyReasonCodes },
+    dataQuality: {
+      state: qReasons.length || a.quality.length === 0 ? 'FAIL' : 'PASS',
+      reasonCodes: a.quality.length ? [...new Set(qReasons)] : ['DATA_NO_SERIES'],
+    },
+    killSwitch: {
+      state: a.killSwitchEngaged ? 'FAIL' : 'PASS',
+      reasonCodes: a.killSwitchEngaged ? ['KILL_SWITCH_ENGAGED'] : [],
+    },
+    strategy: {
+      state: a.strategyReasonCodes.length ? 'FAIL' : 'PASS',
+      reasonCodes: a.strategyReasonCodes,
+    },
     userEligibility: 'UNKNOWN',
     orderRouting: 'NOT_PERMITTED_IN_MVP',
     regulatory: 'NOT_ASSESSED',

@@ -29,7 +29,13 @@ export function buildDecisionSnapshot(args: {
   const p = e.probability;
   const s = e.scalp;
   const strategy = signal
-    ? { strategyId: signal.strategy === 'PROBABILITY_VALUE' ? 'synodos-probability-value' : 'synodos-price-scalp', version: signal.strategyVersion }
+    ? {
+        strategyId:
+          signal.strategy === 'PROBABILITY_VALUE'
+            ? 'synodos-probability-value'
+            : 'synodos-price-scalp',
+        version: signal.strategyVersion,
+      }
     : MANUAL_STRATEGIES[req.engine];
   const expectedFees = p ? p.expectedFees : s ? s.entryFees : [];
   const expectedFeesTotal = expectedFees.reduce(

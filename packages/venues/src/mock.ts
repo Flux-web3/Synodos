@@ -49,7 +49,8 @@ interface MockMarketSeed {
 export const THRESHOLD_SEEDS: MockMarketSeed[] = [
   {
     id: 'syn-mck-1550-mar27',
-    question: 'Will the fictional MCK index (FIX) be at or above 1,550.00 MCU at 16:00 UTC on 31 March 2027?',
+    question:
+      'Will the fictional MCK index (FIX) be at or above 1,550.00 MCU at 16:00 UTC on 31 March 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
@@ -61,7 +62,8 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
   },
   {
     id: 'syn-mck-below-1300-mar27',
-    question: 'Will the fictional MCK index (FIX) be below 1,300.00 MCU at 16:00 UTC on 31 March 2027?',
+    question:
+      'Will the fictional MCK index (FIX) be below 1,300.00 MCU at 16:00 UTC on 31 March 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
@@ -73,7 +75,8 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
   },
   {
     id: 'syn-mck-1600-jun27',
-    question: 'Will the fictional MCK index (FIX) be at or above 1,600.00 MCU at 16:00 UTC on 30 June 2027?',
+    question:
+      'Will the fictional MCK index (FIX) be at or above 1,600.00 MCU at 16:00 UTC on 30 June 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
@@ -86,7 +89,8 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
   },
   {
     id: 'syn-syn-40-mar27',
-    question: 'Will the fictional SYN index (FIX) be at or above 40.00 MCU at 16:00 UTC on 31 March 2027?',
+    question:
+      'Will the fictional SYN index (FIX) be at or above 40.00 MCU at 16:00 UTC on 31 March 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
@@ -98,7 +102,8 @@ export const THRESHOLD_SEEDS: MockMarketSeed[] = [
   },
   {
     id: 'syn-synz-25-mar27',
-    question: 'Will fictional SYN on the fictional Exchange Z trade at or above 25.00 at 16:00 UTC on 31 March 2027?',
+    question:
+      'Will fictional SYN on the fictional Exchange Z trade at or above 25.00 at 16:00 UTC on 31 March 2027?',
     category: 'Crypto',
     family: 'BINARY_OUTCOME',
     status: 'OPEN',
@@ -162,7 +167,8 @@ export const MOCK_ALT_FEE_SCHEDULE: FeeSchedule = {
       rounding: { dp: 2, mode: 'UP' },
     },
   ],
-  source: 'SYNTHETIC — illustrative only; deliberately different from mock to prove venue isolation',
+  source:
+    'SYNTHETIC — illustrative only; deliberately different from mock to prove venue isolation',
   effectiveFrom: '2026-11-01T00:00:00Z',
 };
 
@@ -434,7 +440,8 @@ export class MockMarketDataProvider implements MarketDataProvider {
   /** YES mid in ticks for a time bucket: base ± up to 2 ticks of deterministic drift, clamped. */
   private yesMidTicks(s: MockMarketSeed, bucket: number): number {
     if (s.status === 'RESOLVED') return s.baseYesTicks;
-    const drift = s.pattern === 'SAWTOOTH' ? Math.floor((bucket % 20) / 2) - 5 : (h(s.id, bucket) % 5) - 2;
+    const drift =
+      s.pattern === 'SAWTOOTH' ? Math.floor((bucket % 20) / 2) - 5 : (h(s.id, bucket) % 5) - 2;
     return Math.min(
       98 - s.halfSpreadTicks,
       Math.max(1 + s.halfSpreadTicks, s.baseYesTicks + drift),
@@ -586,7 +593,9 @@ export class CompositeMarketDataProvider implements MarketDataProvider {
 }
 
 /** Default synthetic market data: both synthetic venues behind one router. */
-export function createSyntheticMarketData(opts: Omit<MockProviderOptions, 'venue'> = {}): CompositeMarketDataProvider {
+export function createSyntheticMarketData(
+  opts: Omit<MockProviderOptions, 'venue'> = {},
+): CompositeMarketDataProvider {
   return new CompositeMarketDataProvider([
     new MockMarketDataProvider({ ...opts, venue: 'mock' }),
     new MockMarketDataProvider({ ...opts, venue: 'mock_alt' }),

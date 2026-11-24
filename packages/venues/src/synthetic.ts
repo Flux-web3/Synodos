@@ -61,13 +61,71 @@ const inst = (
 
 /** σ ≈ 50% annualised on 5-minute bars ⇒ 0.5·sqrt(300/31.536e6) ≈ 0.00154 per bar. */
 const SPECS: readonly GeneratorSpec[] = [
-  { instrument: inst('mck-index', 'mck', 'INDEX', 'Fictional Index Provider (FIX)', 'synthetic-fix'), s0: '1500', sigmaMicro: 1542, theta: 1 / 4032, basisMicro: null, lagSeconds: 0, pathOf: 'mck' },
-  { instrument: inst('mck-spot-x', 'mck', 'SPOT', 'Fictional Exchange X', 'synthetic-exchange-x'), s0: '1500', sigmaMicro: 1542, theta: 1 / 4032, basisMicro: null, lagSeconds: 0, pathOf: 'mck' },
-  { instrument: inst('mck-perp-y', 'mck', 'PERPETUAL', 'Fictional Exchange Y', 'synthetic-exchange-y'), s0: '1500', sigmaMicro: 1542, theta: 1 / 4032, basisMicro: 600, lagSeconds: 0, pathOf: 'mck' },
+  {
+    instrument: inst(
+      'mck-index',
+      'mck',
+      'INDEX',
+      'Fictional Index Provider (FIX)',
+      'synthetic-fix',
+    ),
+    s0: '1500',
+    sigmaMicro: 1542,
+    theta: 1 / 4032,
+    basisMicro: null,
+    lagSeconds: 0,
+    pathOf: 'mck',
+  },
+  {
+    instrument: inst('mck-spot-x', 'mck', 'SPOT', 'Fictional Exchange X', 'synthetic-exchange-x'),
+    s0: '1500',
+    sigmaMicro: 1542,
+    theta: 1 / 4032,
+    basisMicro: null,
+    lagSeconds: 0,
+    pathOf: 'mck',
+  },
+  {
+    instrument: inst(
+      'mck-perp-y',
+      'mck',
+      'PERPETUAL',
+      'Fictional Exchange Y',
+      'synthetic-exchange-y',
+    ),
+    s0: '1500',
+    sigmaMicro: 1542,
+    theta: 1 / 4032,
+    basisMicro: 600,
+    lagSeconds: 0,
+    pathOf: 'mck',
+  },
   // SYN index feed is stale (stopped 3 hours ago): signals on it must abstain.
-  { instrument: inst('syn-index', 'syn', 'INDEX', 'Fictional Index Provider (FIX)', 'synthetic-fix'), s0: '40', sigmaMicro: 2400, theta: 1 / 2016, basisMicro: null, lagSeconds: 3 * 3600, pathOf: 'syn' },
+  {
+    instrument: inst(
+      'syn-index',
+      'syn',
+      'INDEX',
+      'Fictional Index Provider (FIX)',
+      'synthetic-fix',
+    ),
+    s0: '40',
+    sigmaMicro: 2400,
+    theta: 1 / 2016,
+    basisMicro: null,
+    lagSeconds: 3 * 3600,
+    pathOf: 'syn',
+  },
   // Exchange Z has UNKNOWN rights: its data must never produce a customer-facing signal.
-  { instrument: inst('syn-spot-z', 'syn', 'SPOT', 'Fictional Exchange Z', 'synthetic-exchange-z'), s0: '40', sigmaMicro: 2400, theta: 1 / 2016, basisMicro: null, lagSeconds: 0, pathOf: 'syn' },
+  {
+    instrument: inst('syn-spot-z', 'syn', 'SPOT', 'Fictional Exchange Z', 'synthetic-exchange-z'),
+    s0: '40',
+    sigmaMicro: 2400,
+    theta: 1 / 2016,
+    basisMicro: null,
+    lagSeconds: 0,
+    pathOf: 'syn',
+  },
 ];
 
 export const SYNTHETIC_INSTRUMENTS: readonly Instrument[] = SPECS.map((s) => s.instrument);
@@ -80,7 +138,15 @@ export const SYNTHETIC_SOURCE_POLICIES: readonly SourceRightsPolicy[] = [
       version: '2026-11-24.1',
       dataClass: 'SYNTHETIC',
       status: 'GRANTED',
-      purposes: ['INGESTION', 'STORAGE', 'FEATURE_CALCULATION', 'SIGNAL_GENERATION', 'CUSTOMER_DISPLAY', 'ALERT_DELIVERY', 'EXPORT'],
+      purposes: [
+        'INGESTION',
+        'STORAGE',
+        'FEATURE_CALCULATION',
+        'SIGNAL_GENERATION',
+        'CUSTOMER_DISPLAY',
+        'ALERT_DELIVERY',
+        'EXPORT',
+      ],
       approvalReference: 'SYNTHETIC-IN-REPO: generated data, no third-party source',
       expiresAt: '2027-12-31T00:00:00Z',
       notes: 'Synthetic fixture only. Grants nothing for any real provider.',
@@ -94,7 +160,8 @@ export const SYNTHETIC_SOURCE_POLICIES: readonly SourceRightsPolicy[] = [
     purposes: [],
     approvalReference: null,
     expiresAt: null,
-    notes: 'Deliberately UNKNOWN: demonstrates that unknown rights are never treated as permission.',
+    notes:
+      'Deliberately UNKNOWN: demonstrates that unknown rights are never treated as permission.',
   },
 ];
 
@@ -121,7 +188,11 @@ function logPath(spec: GeneratorSpec, k: number): number {
     const day = Math.floor(((k0 + i) * SYNTHETIC_TIMEFRAME_SEC) / 86_400);
     const regime = day % 7 === 3 ? 2 : 1; // one high-volatility day a week (volatility regimes)
     const prev = arr[i - 1]!;
-    arr.push(prev - Math.round(prev * spec.theta) + Math.round(spec.sigmaMicro * regime * z(spec.pathOf, k0 + i)));
+    arr.push(
+      prev -
+        Math.round(prev * spec.theta) +
+        Math.round(spec.sigmaMicro * regime * z(spec.pathOf, k0 + i)),
+    );
   }
   return arr[idx]!;
 }
@@ -138,8 +209,20 @@ const fmt = (d: Decimal, dp = 6) => d.toDecimalPlaces(dp).toFixed(dp);
 function closeAt(spec: GeneratorSpec, k: number): Decimal {
   const lp = new Decimal(logPath(spec, k)).dividedBy(1_000_000);
   let px = new Decimal(spec.s0).times(lp.exp());
-  if (spec.instrument.kind === 'SPOT') px = px.times(new Decimal(1).plus(new Decimal((hashInt('x', spec.instrument.instrumentId, k) % 200) - 100).dividedBy(1_000_000)));
-  if (spec.basisMicro !== null) px = px.times(new Decimal(1).plus(new Decimal(spec.basisMicro + ((hashInt('b', k) % 400) - 200)).dividedBy(1_000_000)));
+  if (spec.instrument.kind === 'SPOT')
+    px = px.times(
+      new Decimal(1).plus(
+        new Decimal((hashInt('x', spec.instrument.instrumentId, k) % 200) - 100).dividedBy(
+          1_000_000,
+        ),
+      ),
+    );
+  if (spec.basisMicro !== null)
+    px = px.times(
+      new Decimal(1).plus(
+        new Decimal(spec.basisMicro + ((hashInt('b', k) % 400) - 200)).dividedBy(1_000_000),
+      ),
+    );
   return px;
 }
 
@@ -148,10 +231,20 @@ function barAt(spec: GeneratorSpec, k: number): MarketObservation {
   const end = new Date(k * tf * 1000).toISOString();
   const close = closeAt(spec, k);
   const open = closeAt(spec, k - 1);
-  const hi = Decimal.max(open, close).times(new Decimal(1).plus(new Decimal(hashInt('h', spec.instrument.instrumentId, k) % 500).dividedBy(1_000_000)));
-  const lo = Decimal.min(open, close).times(new Decimal(1).minus(new Decimal(hashInt('l', spec.instrument.instrumentId, k) % 500).dividedBy(1_000_000)));
+  const hi = Decimal.max(open, close).times(
+    new Decimal(1).plus(
+      new Decimal(hashInt('h', spec.instrument.instrumentId, k) % 500).dividedBy(1_000_000),
+    ),
+  );
+  const lo = Decimal.min(open, close).times(
+    new Decimal(1).minus(
+      new Decimal(hashInt('l', spec.instrument.instrumentId, k) % 500).dividedBy(1_000_000),
+    ),
+  );
   const vol = new Decimal(50 + (hashInt('v', spec.instrument.instrumentId, k) % 200));
-  const buyShare = new Decimal(40 + (hashInt('t', spec.instrument.instrumentId, k) % 21)).dividedBy(100);
+  const buyShare = new Decimal(40 + (hashInt('t', spec.instrument.instrumentId, k) % 21)).dividedBy(
+    100,
+  );
   const isIndex = spec.instrument.kind === 'INDEX';
   const isPerp = spec.instrument.kind === 'PERPETUAL';
   return {
@@ -171,7 +264,11 @@ function barAt(spec: GeneratorSpec, k: number): MarketObservation {
     takerSellBase: isIndex ? null : fmt(vol.times(new Decimal(1).minus(buyShare)), 4),
     openInterestBase: isPerp ? fmt(new Decimal(100_000 + (hashInt('oi', k) % 5000)), 2) : null,
     fundingRate: isPerp ? fmt(new Decimal(spec.basisMicro!).dividedBy(8_000_000), 8) : null,
-    units: { price: spec.instrument.priceUnit, base: spec.instrument.baseUnit, quote: spec.instrument.quoteUnit },
+    units: {
+      price: spec.instrument.priceUnit,
+      base: spec.instrument.baseUnit,
+      quote: spec.instrument.quoteUnit,
+    },
     sourceId: spec.instrument.sourceId,
     dataClass: 'SYNTHETIC',
     transformVersion: OBSERVATION_TRANSFORM_VERSION,
@@ -182,7 +279,11 @@ function barAt(spec: GeneratorSpec, k: number): MarketObservation {
  * The `count` most recent COMPLETED bars of an instrument as of `asOf` (respecting the feed's lag).
  * Bars that end after `asOf` are never produced (no look-ahead).
  */
-export function syntheticBars(instrumentId: string, asOf: Date, count: number): MarketObservation[] {
+export function syntheticBars(
+  instrumentId: string,
+  asOf: Date,
+  count: number,
+): MarketObservation[] {
   const spec = specOf(instrumentId);
   const tfMs = SYNTHETIC_TIMEFRAME_SEC * 1000;
   const lastK = Math.floor((asOf.getTime() - spec.lagSeconds * 1000) / tfMs);
@@ -214,7 +315,13 @@ export interface SyntheticProposition {
 }
 
 const FIX_ORACLE = 'Fictional Index Provider (FIX)';
-const base = (assetId: string, ref: string, comparator: ThresholdTerms['comparator'], threshold: string, observeAt: string): ThresholdTerms => ({
+const base = (
+  assetId: string,
+  ref: string,
+  comparator: ThresholdTerms['comparator'],
+  threshold: string,
+  observeAt: string,
+): ThresholdTerms => ({
   assetId,
   referenceId: ref,
   priceDefinition: 'INDEX_CLOSE_5M',
@@ -230,12 +337,54 @@ const base = (assetId: string, ref: string, comparator: ThresholdTerms['comparat
 });
 
 export const SYNTHETIC_PROPOSITIONS: readonly SyntheticProposition[] = [
-  { propositionId: 'prop-mck-gte-1550-2027-03-31', title: 'MCK index ≥ 1,550.00 at 2027-03-31 16:00 UTC', category: 'Crypto', featureInstruments: ['mck-index', 'mck-spot-x', 'mck-perp-y'], terms: base('mck', 'mck-index', 'GTE', '1550.00', '2027-03-31T16:00:00Z') },
-  { propositionId: 'prop-mck-lt-1300-2027-03-31', title: 'MCK index < 1,300.00 at 2027-03-31 16:00 UTC', category: 'Crypto', featureInstruments: ['mck-index', 'mck-spot-x', 'mck-perp-y'], terms: base('mck', 'mck-index', 'LT', '1300.00', '2027-03-31T16:00:00Z') },
-  { propositionId: 'prop-mck-gte-1600-2027-06-30', title: 'MCK index ≥ 1,600.00 at 2027-06-30 16:00 UTC', category: 'Crypto', featureInstruments: ['mck-index', 'mck-spot-x'], terms: base('mck', 'mck-index', 'GTE', '1600.00', '2027-06-30T16:00:00Z') },
-  { propositionId: 'prop-mck-gt-1700-2027-06-30', title: 'MCK index > 1,700.00 at 2027-06-30 16:00 UTC', category: 'Crypto', featureInstruments: ['mck-index'], terms: base('mck', 'mck-index', 'GT', '1700.00', '2027-06-30T16:00:00Z') },
-  { propositionId: 'prop-syn-gte-40-2027-03-31', title: 'SYN index ≥ 40.00 at 2027-03-31 16:00 UTC', category: 'Crypto', featureInstruments: ['syn-index'], terms: base('syn', 'syn-index', 'GTE', '40.00', '2027-03-31T16:00:00Z') },
-  { propositionId: 'prop-synz-gte-25-2027-03-31', title: 'SYN on Exchange Z ≥ 25.00 at 2027-03-31 16:00 UTC', category: 'Crypto', featureInstruments: ['syn-spot-z'], terms: { ...base('syn', 'syn-spot-z', 'GTE', '25.00', '2027-03-31T16:00:00Z'), priceDefinition: 'EXCHANGE_CLOSE_5M', oracle: 'Fictional Exchange Z', missingData: 'RESOLVE_NO', fallbackOracle: null } },
+  {
+    propositionId: 'prop-mck-gte-1550-2027-03-31',
+    title: 'MCK index ≥ 1,550.00 at 2027-03-31 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['mck-index', 'mck-spot-x', 'mck-perp-y'],
+    terms: base('mck', 'mck-index', 'GTE', '1550.00', '2027-03-31T16:00:00Z'),
+  },
+  {
+    propositionId: 'prop-mck-lt-1300-2027-03-31',
+    title: 'MCK index < 1,300.00 at 2027-03-31 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['mck-index', 'mck-spot-x', 'mck-perp-y'],
+    terms: base('mck', 'mck-index', 'LT', '1300.00', '2027-03-31T16:00:00Z'),
+  },
+  {
+    propositionId: 'prop-mck-gte-1600-2027-06-30',
+    title: 'MCK index ≥ 1,600.00 at 2027-06-30 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['mck-index', 'mck-spot-x'],
+    terms: base('mck', 'mck-index', 'GTE', '1600.00', '2027-06-30T16:00:00Z'),
+  },
+  {
+    propositionId: 'prop-mck-gt-1700-2027-06-30',
+    title: 'MCK index > 1,700.00 at 2027-06-30 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['mck-index'],
+    terms: base('mck', 'mck-index', 'GT', '1700.00', '2027-06-30T16:00:00Z'),
+  },
+  {
+    propositionId: 'prop-syn-gte-40-2027-03-31',
+    title: 'SYN index ≥ 40.00 at 2027-03-31 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['syn-index'],
+    terms: base('syn', 'syn-index', 'GTE', '40.00', '2027-03-31T16:00:00Z'),
+  },
+  {
+    propositionId: 'prop-synz-gte-25-2027-03-31',
+    title: 'SYN on Exchange Z ≥ 25.00 at 2027-03-31 16:00 UTC',
+    category: 'Crypto',
+    featureInstruments: ['syn-spot-z'],
+    terms: {
+      ...base('syn', 'syn-spot-z', 'GTE', '25.00', '2027-03-31T16:00:00Z'),
+      priceDefinition: 'EXCHANGE_CLOSE_5M',
+      oracle: 'Fictional Exchange Z',
+      missingData: 'RESOLVE_NO',
+      fallbackOracle: null,
+    },
+  },
 ];
 
 export interface SyntheticListing {
@@ -253,7 +402,17 @@ export interface SyntheticListing {
 const prop = (id: string) => SYNTHETIC_PROPOSITIONS.find((p) => p.propositionId === id)!.terms;
 
 export const SYNTHETIC_LISTINGS: readonly SyntheticListing[] = [
-  { listingId: 'lst-mock-mck-1550', venueId: 'mock', marketId: 'syn-mck-1550-mar27', propositionId: 'prop-mck-gte-1550-2027-03-31', yesOutcomeId: 'yes', wording: 'At or above 1550.00 on the FIX MCK index, 5-minute close ending 16:00 UTC, 31 Mar 2027', terms: prop('prop-mck-gte-1550-2027-03-31'), review: null },
+  {
+    listingId: 'lst-mock-mck-1550',
+    venueId: 'mock',
+    marketId: 'syn-mck-1550-mar27',
+    propositionId: 'prop-mck-gte-1550-2027-03-31',
+    yesOutcomeId: 'yes',
+    wording:
+      'At or above 1550.00 on the FIX MCK index, 5-minute close ending 16:00 UTC, 31 Mar 2027',
+    terms: prop('prop-mck-gte-1550-2027-03-31'),
+    review: null,
+  },
   {
     listingId: 'lst-alt-mck-1550',
     venueId: 'mock_alt',
@@ -261,10 +420,28 @@ export const SYNTHETIC_LISTINGS: readonly SyntheticListing[] = [
     propositionId: 'prop-mck-gte-1550-2027-03-31',
     yesOutcomeId: 'yes',
     wording: '≥ 1,550.00 at 12:00 America/New_York (UTC−04:00), 31 Mar 2027',
-    terms: { ...prop('prop-mck-gte-1550-2027-03-31'), observeAt: '2027-03-31T12:00:00-04:00', timezone: 'America/New_York' },
-    review: { reviewedBy: 'synthetic-fixture-review', reviewedAt: '2026-11-24T00:00:00Z', normalization: '12:00 America/New_York on 31 Mar 2027 (EDT, UTC−04:00) is exactly 16:00 UTC; all other terms identical' },
+    terms: {
+      ...prop('prop-mck-gte-1550-2027-03-31'),
+      observeAt: '2027-03-31T12:00:00-04:00',
+      timezone: 'America/New_York',
+    },
+    review: {
+      reviewedBy: 'synthetic-fixture-review',
+      reviewedAt: '2026-11-24T00:00:00Z',
+      normalization:
+        '12:00 America/New_York on 31 Mar 2027 (EDT, UTC−04:00) is exactly 16:00 UTC; all other terms identical',
+    },
   },
-  { listingId: 'lst-mock-mck-lt1300', venueId: 'mock', marketId: 'syn-mck-below-1300-mar27', propositionId: 'prop-mck-lt-1300-2027-03-31', yesOutcomeId: 'yes', wording: 'Below 1300.00 on the FIX MCK index at 16:00 UTC, 31 Mar 2027', terms: prop('prop-mck-lt-1300-2027-03-31'), review: null },
+  {
+    listingId: 'lst-mock-mck-lt1300',
+    venueId: 'mock',
+    marketId: 'syn-mck-below-1300-mar27',
+    propositionId: 'prop-mck-lt-1300-2027-03-31',
+    yesOutcomeId: 'yes',
+    wording: 'Below 1300.00 on the FIX MCK index at 16:00 UTC, 31 Mar 2027',
+    terms: prop('prop-mck-lt-1300-2027-03-31'),
+    review: null,
+  },
   {
     listingId: 'lst-alt-mck-lt1300',
     venueId: 'mock_alt',
@@ -272,10 +449,24 @@ export const SYNTHETIC_LISTINGS: readonly SyntheticListing[] = [
     propositionId: 'prop-mck-lt-1300-2027-03-31',
     yesOutcomeId: 'yes',
     wording: 'Exchange X last trade before 16:00 UTC below 1300 (different reference and oracle)',
-    terms: { ...prop('prop-mck-lt-1300-2027-03-31'), referenceId: 'mck-spot-x', priceDefinition: 'LAST_TRADE', oracle: 'Fictional Exchange X' },
+    terms: {
+      ...prop('prop-mck-lt-1300-2027-03-31'),
+      referenceId: 'mck-spot-x',
+      priceDefinition: 'LAST_TRADE',
+      oracle: 'Fictional Exchange X',
+    },
     review: null,
   },
-  { listingId: 'lst-mock-mck-1600', venueId: 'mock', marketId: 'syn-mck-1600-jun27', propositionId: 'prop-mck-gte-1600-2027-06-30', yesOutcomeId: 'yes', wording: 'At or above 1600.00 on the FIX MCK index at 16:00 UTC, 30 Jun 2027', terms: prop('prop-mck-gte-1600-2027-06-30'), review: null },
+  {
+    listingId: 'lst-mock-mck-1600',
+    venueId: 'mock',
+    marketId: 'syn-mck-1600-jun27',
+    propositionId: 'prop-mck-gte-1600-2027-06-30',
+    yesOutcomeId: 'yes',
+    wording: 'At or above 1600.00 on the FIX MCK index at 16:00 UTC, 30 Jun 2027',
+    terms: prop('prop-mck-gte-1600-2027-06-30'),
+    review: null,
+  },
   {
     listingId: 'lst-alt-mck-1700',
     venueId: 'mock_alt',
@@ -283,11 +474,34 @@ export const SYNTHETIC_LISTINGS: readonly SyntheticListing[] = [
     propositionId: 'prop-mck-gt-1700-2027-06-30',
     yesOutcomeId: 'yes',
     wording: '"Above 1700 at the end of June" — oracle and missing-data rule not stated',
-    terms: { ...prop('prop-mck-gt-1700-2027-06-30'), oracle: null, missingData: 'UNSPECIFIED', fallbackOracle: null },
+    terms: {
+      ...prop('prop-mck-gt-1700-2027-06-30'),
+      oracle: null,
+      missingData: 'UNSPECIFIED',
+      fallbackOracle: null,
+    },
     review: null,
   },
-  { listingId: 'lst-mock-syn-40', venueId: 'mock', marketId: 'syn-syn-40-mar27', propositionId: 'prop-syn-gte-40-2027-03-31', yesOutcomeId: 'yes', wording: 'At or above 40.00 on the FIX SYN index at 16:00 UTC, 31 Mar 2027', terms: prop('prop-syn-gte-40-2027-03-31'), review: null },
-  { listingId: 'lst-mock-synz-25', venueId: 'mock', marketId: 'syn-synz-25-mar27', propositionId: 'prop-synz-gte-25-2027-03-31', yesOutcomeId: 'yes', wording: 'Exchange Z SYN close at or above 25.00 at 16:00 UTC, 31 Mar 2027', terms: prop('prop-synz-gte-25-2027-03-31'), review: null },
+  {
+    listingId: 'lst-mock-syn-40',
+    venueId: 'mock',
+    marketId: 'syn-syn-40-mar27',
+    propositionId: 'prop-syn-gte-40-2027-03-31',
+    yesOutcomeId: 'yes',
+    wording: 'At or above 40.00 on the FIX SYN index at 16:00 UTC, 31 Mar 2027',
+    terms: prop('prop-syn-gte-40-2027-03-31'),
+    review: null,
+  },
+  {
+    listingId: 'lst-mock-synz-25',
+    venueId: 'mock',
+    marketId: 'syn-synz-25-mar27',
+    propositionId: 'prop-synz-gte-25-2027-03-31',
+    yesOutcomeId: 'yes',
+    wording: 'Exchange Z SYN close at or above 25.00 at 16:00 UTC, 31 Mar 2027',
+    terms: prop('prop-synz-gte-25-2027-03-31'),
+    review: null,
+  },
 ];
 
 /**

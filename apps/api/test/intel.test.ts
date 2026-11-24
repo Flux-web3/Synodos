@@ -9,7 +9,14 @@ import { deliverAlert } from '../src/intel/alerts';
 import { claimJobs, enqueueJob, runWorkerOnce } from '../src/intel/jobs';
 import { LookAheadError, runReplay, settlePropositions } from '../src/intel/settlement';
 import { deterministicUuid } from '../src/intel/signalPaper';
-import { adminPool, count, makeApp, probabilityEntry, registeredClient, type TestContext } from './helpers';
+import {
+  adminPool,
+  count,
+  makeApp,
+  probabilityEntry,
+  registeredClient,
+  type TestContext,
+} from './helpers';
 
 /**
  * Signal-to-paper loop on SYNTHETIC data, end to end through the real database, job outbox, HTTP API
@@ -35,7 +42,9 @@ beforeAll(async () => {
   t = await makeApp({ now: () => now, execution: spy });
 });
 afterAll(async () => {
-  await t.db.query(`UPDATE system_controls SET engaged = false, reason = '' WHERE key = 'KILL_SWITCH'`);
+  await t.db.query(
+    `UPDATE system_controls SET engaged = false, reason = '' WHERE key = 'KILL_SWITCH'`,
+  );
   await t.close();
 });
 
@@ -53,7 +62,14 @@ async function actions(signalId: string, version: number) {
     `SELECT action_id, venue_id, listing_id, status, match_grade, plan FROM signal_venue_actions WHERE signal_id = $1 AND version = $2 ORDER BY venue_id`,
     [signalId, version],
   );
-  return rows as { action_id: string; venue_id: string; listing_id: string; status: string; match_grade: string; plan: Record<string, any> }[];
+  return rows as {
+    action_id: string;
+    venue_id: string;
+    listing_id: string;
+    status: string;
+    match_grade: string;
+    plan: Record<string, any>;
+  }[];
 }
 
 let valueSignal: { signal_id: string; current_version: number };
@@ -65,9 +81,19 @@ describe('signal pipeline (synthetic)', () => {
     expect(r).not.toBeNull();
     expect(r!.failed).toBe(0);
     expect(r!.succeeded).toBeGreaterThanOrEqual(4);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM market_observations WHERE instrument_id = 'mck-index'`)).toBe(288);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM market_observations WHERE instrument_id = 'mck-index'`,
+      ),
+    ).toBe(288);
     // Exchange Z rights are UNKNOWN: its data is never ingested (fail closed).
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM market_observations WHERE instrument_id = 'syn-spot-z'`)).toBe(0);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM market_observations WHERE instrument_id = 'syn-spot-z'`,
+      ),
+    ).toBe(0);
   });
 
   it('prices each venue from its own book and fee schedule (venue isolation)', async () => {
@@ -96,7 +122,8 @@ describe('signal pipeline (synthetic)', () => {
     expect(related.status).toBe('NO_TRADE');
     expect(related.plan.reasonCodes).toContain('MATCH_RELATED_NOT_ACTIONABLE');
     const unv = await signalRow('prop-mck-gt-1700-2027-06-30', 'PROBABILITY_VALUE', 'yes');
-    for (const a of await actions(unv!.signal_id, unv!.current_version)) expect(a.status).toBe('NO_TRADE');
+    for (const a of await actions(unv!.signal_id, unv!.current_version))
+      expect(a.status).toBe('NO_TRADE');
     // The database rejects an ACTIONABLE action on a RELATED match, whatever the application sends.
     await expect(
       t.db.query(
@@ -118,13 +145,19 @@ describe('signal pipeline (synthetic)', () => {
     const zItem = list.items.find((i: { signalId: string }) => i.signalId === z!.signal_id);
     expect(zItem.withheld).toBe(true);
     expect(zItem.content.modelProbability).toBeUndefined();
-    expect(zItem.content.reasonCodes).toEqual(expect.arrayContaining(['GENERATION:SOURCE_UNKNOWN', 'DISPLAY:SOURCE_UNKNOWN']));
-    const vItem = list.items.find((i: { signalId: string }) => i.signalId === valueSignal.signal_id);
+    expect(zItem.content.reasonCodes).toEqual(
+      expect.arrayContaining(['GENERATION:SOURCE_UNKNOWN', 'DISPLAY:SOURCE_UNKNOWN']),
+    );
+    const vItem = list.items.find(
+      (i: { signalId: string }) => i.signalId === valueSignal.signal_id,
+    );
     expect(vItem.withheld).toBe(false);
     expect(vItem.content.modelProbability.experimental).toBe(true);
     // Display rights also gate the raw observation endpoint.
     expect((await client.get('/intel/instruments/syn-spot-z/observations')).statusCode).toBe(403);
-    expect((await client.get('/intel/instruments/mck-index/observations?limit=5')).json().observations).toHaveLength(5);
+    expect(
+      (await client.get('/intel/instruments/mck-index/observations?limit=5')).json().observations,
+    ).toHaveLength(5);
   });
 
   it('a re-run in the same bucket is idempotent: no new signals, versions or duplicate jobs', async () => {
@@ -161,26 +194,45 @@ describe('paper entry from a signal venue action', () => {
       [reportId],
     );
     const sig = rows[0].sig;
-    const { rows: ver } = await t.db.query(`SELECT content_hash FROM signal_versions WHERE signal_id = $1 AND version = $2`, [valueSignal.signal_id, valueSignal.current_version]);
+    const { rows: ver } = await t.db.query(
+      `SELECT content_hash FROM signal_versions WHERE signal_id = $1 AND version = $2`,
+      [valueSignal.signal_id, valueSignal.current_version],
+    );
     expect(sig.contentHash).toBe(ver[0].content_hash);
     expect(sig.signalVersion).toBe(valueSignal.current_version);
     expect(sig.matchGrade).toBe('EXACT');
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE report_id = $1`, [reportId])).toBe(1);
+    expect(
+      await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE report_id = $1`, [
+        reportId,
+      ]),
+    ).toBe(1);
     // Same idempotency key replays; a second entry on the same action is refused.
     expect((await userA.client.post(url, { idempotencyKey: key })).statusCode).toBe(200);
     const dup = await userA.client.post(url, { idempotencyKey: randomUUID() });
     expect(dup.statusCode).toBe(409);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE user_id = $1`, [userA.userId])).toBe(1);
+    expect(
+      await count(t.db, `SELECT COUNT(*) AS n FROM signal_paper_links WHERE user_id = $1`, [
+        userA.userId,
+      ]),
+    ).toBe(1);
   });
 
   it('refuses entries on NO_TRADE actions and on actions of another signal', async () => {
     const lt = await signalRow('prop-mck-lt-1300-2027-03-31', 'PROBABILITY_VALUE', 'no');
-    const related = (await actions(lt!.signal_id, lt!.current_version)).find((a) => a.match_grade === 'RELATED')!;
-    const r1 = await userA.client.post(`/signals/${lt!.signal_id}/actions/${related.action_id}/paper-entry`, { idempotencyKey: randomUUID() });
+    const related = (await actions(lt!.signal_id, lt!.current_version)).find(
+      (a) => a.match_grade === 'RELATED',
+    )!;
+    const r1 = await userA.client.post(
+      `/signals/${lt!.signal_id}/actions/${related.action_id}/paper-entry`,
+      { idempotencyKey: randomUUID() },
+    );
     expect(r1.statusCode).toBe(409);
     expect(r1.json().error.details.reasonCodes).toContain('ACTION_NOT_ACTIONABLE');
     // Mismatched signal/action pair is not found (no cross-signal action reuse).
-    const r2 = await userA.client.post(`/signals/${lt!.signal_id}/actions/${mockAction.action_id}/paper-entry`, { idempotencyKey: randomUUID() });
+    const r2 = await userA.client.post(
+      `/signals/${lt!.signal_id}/actions/${mockAction.action_id}/paper-entry`,
+      { idempotencyKey: randomUUID() },
+    );
     expect(r2.statusCode).toBe(404);
   });
 
@@ -192,14 +244,23 @@ describe('paper entry from a signal venue action', () => {
       }
     }
     const brokenSpy = new SpyExecution();
-    const broken = await makeApp({ now: () => now, reports: new FailingReports(), execution: brokenSpy });
+    const broken = await makeApp({
+      now: () => now,
+      reports: new FailingReports(),
+      execution: brokenSpy,
+    });
     try {
       const { client, userId } = await registeredClient(broken.app);
-      const res = await client.post(`/signals/${valueSignal.signal_id}/actions/${mockAction.action_id}/paper-entry`, { idempotencyKey: randomUUID() });
+      const res = await client.post(
+        `/signals/${valueSignal.signal_id}/actions/${mockAction.action_id}/paper-entry`,
+        { idempotencyKey: randomUUID() },
+      );
       expect(res.statusCode).toBe(503);
       expect(brokenSpy.calls).toBe(0);
       for (const table of ['trade_reports', 'orders', 'positions', 'signal_paper_links'])
-        expect(await count(broken.db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = $1`, [userId])).toBe(0);
+        expect(
+          await count(broken.db, `SELECT COUNT(*) AS n FROM ${table} WHERE user_id = $1`, [userId]),
+        ).toBe(0);
     } finally {
       await broken.close();
     }
@@ -220,16 +281,38 @@ describe('watchlist and alerts', () => {
     const watcher = await registeredClient(t.app);
     const optedOut = await registeredClient(t.app);
     const prop = 'prop-mck-gte-1550-2027-03-31';
-    for (const u of [watcher, optedOut]) expect((await u.client.put(`/watchlist/${prop}`, { active: true })).statusCode).toBe(200);
+    for (const u of [watcher, optedOut])
+      expect((await u.client.put(`/watchlist/${prop}`, { active: true })).statusCode).toBe(200);
     expect(
-      (await watcher.client.put('/alerts/preferences', { enabled: true, entryTriggered: true, exitTriggered: true, invalidated: true, expired: false, browserPermission: 'granted' })).statusCode,
+      (
+        await watcher.client.put('/alerts/preferences', {
+          enabled: true,
+          entryTriggered: true,
+          exitTriggered: true,
+          invalidated: true,
+          expired: false,
+          browserPermission: 'granted',
+        })
+      ).statusCode,
     ).toBe(200);
     // optedOut saved preferences but keeps alerts disabled; kindOff enabled alerts but not entry alerts.
     const kindOff = await registeredClient(t.app);
     expect((await kindOff.client.put(`/watchlist/${prop}`, { active: true })).statusCode).toBe(200);
-    const prefs = { enabled: true, entryTriggered: true, exitTriggered: true, invalidated: true, expired: false, browserPermission: 'default' };
-    expect((await optedOut.client.put('/alerts/preferences', { ...prefs, enabled: false })).statusCode).toBe(200);
-    expect((await kindOff.client.put('/alerts/preferences', { ...prefs, entryTriggered: false })).statusCode).toBe(200);
+    const prefs = {
+      enabled: true,
+      entryTriggered: true,
+      exitTriggered: true,
+      invalidated: true,
+      expired: false,
+      browserPermission: 'default',
+    };
+    expect(
+      (await optedOut.client.put('/alerts/preferences', { ...prefs, enabled: false })).statusCode,
+    ).toBe(200);
+    expect(
+      (await kindOff.client.put('/alerts/preferences', { ...prefs, entryTriggered: false }))
+        .statusCode,
+    ).toBe(200);
     now = new Date(T0.getTime() + 6 * 3600_000 + 60_000); // next value window → new signals
     await t.app.intel.runNow();
     const inbox = (await watcher.client.get('/alerts')).json();
@@ -237,21 +320,39 @@ describe('watchlist and alerts', () => {
     const entry = inbox.items.find((a: { kind: string }) => a.kind === 'ENTRY_TRIGGERED');
     expect(entry.body).toMatch(/SYNTHETIC data · PAPER only/);
     expect((await optedOut.client.get('/alerts')).json().items).toEqual([]);
-    expect((await kindOff.client.get('/alerts')).json().items.filter((a: { kind: string }) => a.kind === 'ENTRY_TRIGGERED')).toEqual([]);
+    expect(
+      (await kindOff.client.get('/alerts'))
+        .json()
+        .items.filter((a: { kind: string }) => a.kind === 'ENTRY_TRIGGERED'),
+    ).toEqual([]);
     // Re-delivering the same outbox payload does not duplicate.
-    const r = await deliverAlert(t.db, { signalId: entry.signal_id, version: entry.version, kind: 'ENTRY_TRIGGERED' }, now);
+    const r = await deliverAlert(
+      t.db,
+      { signalId: entry.signal_id, version: entry.version, kind: 'ENTRY_TRIGGERED' },
+      now,
+    );
     expect(r.inserted).toBe(0);
     expect(r.duplicates).toBe(1);
     expect((await optedOut.client.post(`/alerts/${entry.id}/read`)).statusCode).toBe(404);
     expect((await watcher.client.post(`/alerts/${entry.id}/read`)).statusCode).toBe(200);
-    expect((await watcher.client.get('/alerts?unread=true')).json().items.find((a: { id: string }) => a.id === entry.id)).toBeUndefined();
+    expect(
+      (await watcher.client.get('/alerts?unread=true'))
+        .json()
+        .items.find((a: { id: string }) => a.id === entry.id),
+    ).toBeUndefined();
   });
 
   it('the previous window’s live signals expired with a state event', async () => {
-    const { rows } = await t.db.query(`SELECT state FROM signals WHERE signal_id = $1`, [valueSignal.signal_id]);
+    const { rows } = await t.db.query(`SELECT state FROM signals WHERE signal_id = $1`, [
+      valueSignal.signal_id,
+    ]);
     expect(rows[0].state).toBe('EXPIRED');
     expect(
-      await count(t.db, `SELECT COUNT(*) AS n FROM signal_state_events WHERE signal_id = $1 AND to_state = 'EXPIRED'`, [valueSignal.signal_id]),
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM signal_state_events WHERE signal_id = $1 AND to_state = 'EXPIRED'`,
+        [valueSignal.signal_id],
+      ),
     ).toBe(1);
   });
 });
@@ -260,19 +361,47 @@ describe('lifecycle guards in the database', () => {
   it('rejects transitions the domain forbids and rewrites of history', async () => {
     const s = await signalRow('prop-mck-gte-1550-2027-03-31', 'PROBABILITY_VALUE', 'no');
     expect(s?.state).toBe('WATCH');
-    await expect(t.db.query(`UPDATE signals SET state = 'EXIT_TRIGGERED' WHERE signal_id = $1`, [s!.signal_id])).rejects.toMatchObject({ code: '23514' });
-    await expect(t.db.query(`UPDATE signal_versions SET actionable = NOT actionable WHERE signal_id = $1`, [s!.signal_id])).rejects.toThrow();
+    await expect(
+      t.db.query(`UPDATE signals SET state = 'EXIT_TRIGGERED' WHERE signal_id = $1`, [
+        s!.signal_id,
+      ]),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      t.db.query(`UPDATE signal_versions SET actionable = NOT actionable WHERE signal_id = $1`, [
+        s!.signal_id,
+      ]),
+    ).rejects.toThrow();
     // Two layers: the runtime role has no column privilege; even the owner hits the identity trigger.
-    await expect(t.db.query(`UPDATE signals SET proposition_id = 'prop-mck-lt-1300-2027-03-31' WHERE signal_id = $1`, [s!.signal_id])).rejects.toThrow(/permission denied/);
+    await expect(
+      t.db.query(
+        `UPDATE signals SET proposition_id = 'prop-mck-lt-1300-2027-03-31' WHERE signal_id = $1`,
+        [s!.signal_id],
+      ),
+    ).rejects.toThrow(/permission denied/);
     const owner = adminPool();
     try {
-      await expect(owner.query(`UPDATE signals SET proposition_id = 'prop-mck-lt-1300-2027-03-31' WHERE signal_id = $1`, [s!.signal_id])).rejects.toThrow(/immutable/);
-      await expect(owner.query(`UPDATE signals SET state = 'WATCH' WHERE signal_id = $1 AND state = 'WATCH'`, [s!.signal_id])).resolves.toBeDefined();
-      await expect(owner.query(`UPDATE signals SET state = 'EXIT_TRIGGERED' WHERE signal_id = $1`, [s!.signal_id])).rejects.toThrow(/invalid signal transition WATCH -> EXIT_TRIGGERED/);
+      await expect(
+        owner.query(
+          `UPDATE signals SET proposition_id = 'prop-mck-lt-1300-2027-03-31' WHERE signal_id = $1`,
+          [s!.signal_id],
+        ),
+      ).rejects.toThrow(/immutable/);
+      await expect(
+        owner.query(`UPDATE signals SET state = 'WATCH' WHERE signal_id = $1 AND state = 'WATCH'`, [
+          s!.signal_id,
+        ]),
+      ).resolves.toBeDefined();
+      await expect(
+        owner.query(`UPDATE signals SET state = 'EXIT_TRIGGERED' WHERE signal_id = $1`, [
+          s!.signal_id,
+        ]),
+      ).rejects.toThrow(/invalid signal transition WATCH -> EXIT_TRIGGERED/);
     } finally {
       await owner.end();
     }
-    await expect(t.db.query(`DELETE FROM signals WHERE signal_id = $1`, [s!.signal_id])).rejects.toThrow();
+    await expect(
+      t.db.query(`DELETE FROM signals WHERE signal_id = $1`, [s!.signal_id]),
+    ).rejects.toThrow();
   });
 });
 
@@ -281,19 +410,33 @@ describe('kill switch and automated exits', () => {
     const u = await registeredClient(t.app);
     const s = await signalRow('prop-mck-gte-1550-2027-03-31', 'PROBABILITY_VALUE', 'yes');
     expect(s?.state).toBe('ENTRY_TRIGGERED');
-    const act = (await actions(s!.signal_id, s!.current_version)).find((a) => a.venue_id === 'mock')!;
-    const opened = await u.client.post(`/signals/${s!.signal_id}/actions/${act.action_id}/paper-entry`, { idempotencyKey: randomUUID() });
+    const act = (await actions(s!.signal_id, s!.current_version)).find(
+      (a) => a.venue_id === 'mock',
+    )!;
+    const opened = await u.client.post(
+      `/signals/${s!.signal_id}/actions/${act.action_id}/paper-entry`,
+      { idempotencyKey: randomUUID() },
+    );
     expect(opened.statusCode).toBe(201);
     const rid = opened.json().reportId;
-    await t.db.query(`UPDATE system_controls SET engaged = true, reason = 'test' WHERE key = 'KILL_SWITCH'`);
+    await t.db.query(
+      `UPDATE system_controls SET engaged = true, reason = 'test' WHERE key = 'KILL_SWITCH'`,
+    );
     try {
-      const other = (await actions(s!.signal_id, s!.current_version)).find((a) => a.venue_id === 'mock_alt')!;
-      const blocked = await u.client.post(`/signals/${s!.signal_id}/actions/${other.action_id}/paper-entry`, { idempotencyKey: randomUUID() });
+      const other = (await actions(s!.signal_id, s!.current_version)).find(
+        (a) => a.venue_id === 'mock_alt',
+      )!;
+      const blocked = await u.client.post(
+        `/signals/${s!.signal_id}/actions/${other.action_id}/paper-entry`,
+        { idempotencyKey: randomUUID() },
+      );
       expect(blocked.statusCode).toBe(409);
       expect(blocked.json().error.details.reasonCodes).toContain('KILL_SWITCH_ENGAGED');
       now = new Date(now.getTime() + 61_000);
       await t.app.intel.runNow();
-      const { rows } = await t.db.query(`SELECT state FROM signals WHERE signal_id = $1`, [s!.signal_id]);
+      const { rows } = await t.db.query(`SELECT state FROM signals WHERE signal_id = $1`, [
+        s!.signal_id,
+      ]);
       expect(rows[0].state).toBe('CANCELLED');
       now = new Date(now.getTime() + 61_000);
       await t.app.intel.runNow();
@@ -310,19 +453,35 @@ describe('kill switch and automated exits', () => {
       );
       expect(aud).toEqual([{ actor_type: 'SYSTEM', actor_id: null }]);
     } finally {
-      await t.db.query(`UPDATE system_controls SET engaged = false, reason = '' WHERE key = 'KILL_SWITCH'`);
+      await t.db.query(
+        `UPDATE system_controls SET engaged = false, reason = '' WHERE key = 'KILL_SWITCH'`,
+      );
     }
   });
 });
 
 describe('synthetic settlement and scoring', () => {
-  let manual: { client: Awaited<ReturnType<typeof registeredClient>>['client']; userId: string; reportId: string };
+  let manual: {
+    client: Awaited<ReturnType<typeof registeredClient>>['client'];
+    userId: string;
+    reportId: string;
+  };
 
   it('opens a manual position on a synthetic threshold market', async () => {
     const u = await registeredClient(t.app);
     const res = await u.client.post(
       '/paper/entries',
-      probabilityEntry({ marketId: 'syn-mck-1550-mar27', quantity: '10', limitPrice: '0.40', probability: { value: '0.45', source: 'USER_ESTIMATE', uncertaintyLow: '0.40', uncertaintyHigh: '0.50' } }),
+      probabilityEntry({
+        marketId: 'syn-mck-1550-mar27',
+        quantity: '10',
+        limitPrice: '0.40',
+        probability: {
+          value: '0.45',
+          source: 'USER_ESTIMATE',
+          uncertaintyLow: '0.40',
+          uncertaintyHigh: '0.50',
+        },
+      }),
     );
     expect(res.statusCode).toBe(201);
     manual = { client: u.client, userId: u.userId, reportId: res.json().reportId };
@@ -332,25 +491,59 @@ describe('synthetic settlement and scoring', () => {
   it('resolves once, settles each report once (even when run concurrently), and fails closed', async () => {
     const at = new Date('2027-03-31T16:06:00Z');
     const [a, b] = await Promise.all([settlePropositions(t.db, at), settlePropositions(t.db, at)]);
-    const outcome = (await t.db.query(`SELECT outcome FROM proposition_resolutions WHERE proposition_id = 'prop-mck-gte-1550-2027-03-31'`)).rows[0].outcome;
-    const expected = syntheticObservedValue('mck-index', new Date('2027-03-31T16:00:00Z'), at)!.greaterThanOrEqualTo('1550.00') ? 'YES' : 'NO';
+    const outcome = (
+      await t.db.query(
+        `SELECT outcome FROM proposition_resolutions WHERE proposition_id = 'prop-mck-gte-1550-2027-03-31'`,
+      )
+    ).rows[0].outcome;
+    const expected = syntheticObservedValue(
+      'mck-index',
+      new Date('2027-03-31T16:00:00Z'),
+      at,
+    )!.greaterThanOrEqualTo('1550.00')
+      ? 'YES'
+      : 'NO';
     expect(outcome).toBe(expected);
     expect(a.settledReports + b.settledReports).toBeGreaterThanOrEqual(1);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM paper_settlements WHERE report_id = $1`, [manual.reportId])).toBe(1);
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM ledger_entries WHERE report_id = $1 AND entry_type = 'SETTLEMENT'`, [manual.reportId])).toBe(1);
+    expect(
+      await count(t.db, `SELECT COUNT(*) AS n FROM paper_settlements WHERE report_id = $1`, [
+        manual.reportId,
+      ]),
+    ).toBe(1);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM ledger_entries WHERE report_id = $1 AND entry_type = 'SETTLEMENT'`,
+        [manual.reportId],
+      ),
+    ).toBe(1);
     const again = await settlePropositions(t.db, at);
     expect(again.settledReports).toBe(0);
-    const rep = await t.db.query(`SELECT status FROM trade_reports WHERE id = $1`, [manual.reportId]);
+    const rep = await t.db.query(`SELECT status FROM trade_reports WHERE id = $1`, [
+      manual.reportId,
+    ]);
     expect(rep.rows[0].status).toBe('SETTLED');
-    const ps = (await t.db.query(`SELECT payout, quantity FROM paper_settlements WHERE report_id = $1`, [manual.reportId])).rows[0];
+    const ps = (
+      await t.db.query(`SELECT payout, quantity FROM paper_settlements WHERE report_id = $1`, [
+        manual.reportId,
+      ])
+    ).rows[0];
     expect(ps.payout).toBe(expected === 'YES' ? ps.quantity : '0.0000000000');
     // Unknown source rights (Exchange Z) and a lagging feed never resolve by guesswork.
     const skipped = [...a.skipped, ...b.skipped].map((s) => s.propositionId);
     expect(skipped).toContain('prop-synz-gte-25-2027-03-31');
     expect(skipped).toContain('prop-syn-gte-40-2027-03-31');
-    expect(await count(t.db, `SELECT COUNT(*) AS n FROM proposition_resolutions WHERE proposition_id IN ('prop-synz-gte-25-2027-03-31', 'prop-syn-gte-40-2027-03-31')`)).toBe(0);
+    expect(
+      await count(
+        t.db,
+        `SELECT COUNT(*) AS n FROM proposition_resolutions WHERE proposition_id IN ('prop-synz-gte-25-2027-03-31', 'prop-syn-gte-40-2027-03-31')`,
+      ),
+    ).toBe(0);
     await expect(
-      t.db.query(`INSERT INTO paper_settlements (report_id, user_id, proposition_id, outcome, quantity, payout, realized_pnl) VALUES ($1, $2, 'prop-mck-gte-1550-2027-03-31', 'YES', 1, 1, 0)`, [manual.reportId, manual.userId]),
+      t.db.query(
+        `INSERT INTO paper_settlements (report_id, user_id, proposition_id, outcome, quantity, payout, realized_pnl) VALUES ($1, $2, 'prop-mck-gte-1550-2027-03-31', 'YES', 1, 1, 0)`,
+        [manual.reportId, manual.userId],
+      ),
     ).rejects.toMatchObject({ code: '23505' });
   });
 
@@ -358,10 +551,21 @@ describe('synthetic settlement and scoring', () => {
     const runId = `test-${randomUUID()}`;
     const first = await runReplay(t.db, { runId, fromDay: '2026-10-01', days: 10, now: T0 });
     expect(first.forecasts).toBe(150);
-    expect((await runReplay(t.db, { runId, fromDay: '2026-10-01', days: 10, now: T0 })).forecasts).toBe(0);
+    expect(
+      (await runReplay(t.db, { runId, fromDay: '2026-10-01', days: 10, now: T0 })).forecasts,
+    ).toBe(0);
     // Mutation check: a bar source that leaks one future bar is caught.
-    const leaky: typeof syntheticBars = (id, asOf, n) => syntheticBars(id, new Date(asOf.getTime() + 300_000), n);
-    await expect(runReplay(t.db, { runId: `${runId}-leak`, fromDay: '2026-10-01', days: 1, now: T0, barsAsOf: leaky })).rejects.toBeInstanceOf(LookAheadError);
+    const leaky: typeof syntheticBars = (id, asOf, n) =>
+      syntheticBars(id, new Date(asOf.getTime() + 300_000), n);
+    await expect(
+      runReplay(t.db, {
+        runId: `${runId}-leak`,
+        fromDay: '2026-10-01',
+        days: 1,
+        now: T0,
+        barsAsOf: leaky,
+      }),
+    ).rejects.toBeInstanceOf(LookAheadError);
     const perf = (await manual.client.get('/performance')).json();
     expect(perf.label).toBe('SYNTHETIC / PAPER');
     const replay = perf.forecasting.find((m: { mode: string }) => m.mode === 'REPLAY');
@@ -378,19 +582,45 @@ describe('durable jobs', () => {
   it('deduplicates, reclaims a crashed worker’s job after its lease, and dead-letters after max attempts', async () => {
     const at = new Date('2030-01-01T00:00:00Z');
     const key = `test-${randomUUID()}`;
-    expect(await enqueueJob(t.db, 'EVALUATE_SIGNALS', { k: 1 }, { dedupeKey: key, runAfter: at, maxAttempts: 2 })).toBe(true);
-    expect(await enqueueJob(t.db, 'EVALUATE_SIGNALS', { k: 1 }, { dedupeKey: key, runAfter: at, maxAttempts: 2 })).toBe(false);
-    const [c1, c2] = await Promise.all([claimJobs(t.db, 'w1', 50, at), claimJobs(t.db, 'w2', 50, at)]);
+    expect(
+      await enqueueJob(
+        t.db,
+        'EVALUATE_SIGNALS',
+        { k: 1 },
+        { dedupeKey: key, runAfter: at, maxAttempts: 2 },
+      ),
+    ).toBe(true);
+    expect(
+      await enqueueJob(
+        t.db,
+        'EVALUATE_SIGNALS',
+        { k: 1 },
+        { dedupeKey: key, runAfter: at, maxAttempts: 2 },
+      ),
+    ).toBe(false);
+    const [c1, c2] = await Promise.all([
+      claimJobs(t.db, 'w1', 50, at),
+      claimJobs(t.db, 'w2', 50, at),
+    ]);
     const mine = [...c1, ...c2].filter((j) => (j.payload as { k?: number }).k === 1);
     expect(mine).toHaveLength(1); // SKIP LOCKED: exactly one worker got it
     // Worker crashed (never finished). Within the lease nobody reclaims; after it, another worker does.
-    expect((await claimJobs(t.db, 'w3', 50, new Date(at.getTime() + 30_000))).filter((j) => (j.payload as { k?: number }).k === 1)).toHaveLength(0);
-    const re = (await claimJobs(t.db, 'w3', 50, new Date(at.getTime() + 61_000))).filter((j) => (j.payload as { k?: number }).k === 1);
+    expect(
+      (await claimJobs(t.db, 'w3', 50, new Date(at.getTime() + 30_000))).filter(
+        (j) => (j.payload as { k?: number }).k === 1,
+      ),
+    ).toHaveLength(0);
+    const re = (await claimJobs(t.db, 'w3', 50, new Date(at.getTime() + 61_000))).filter(
+      (j) => (j.payload as { k?: number }).k === 1,
+    );
     expect(re).toHaveLength(1);
     expect(re[0]!.attempts).toBe(2);
     // Final attempt crashes too → dead-lettered, never retried forever.
     await claimJobs(t.db, 'w4', 50, new Date(at.getTime() + 200_000));
-    const { rows } = await t.db.query(`SELECT status, last_error_category FROM jobs WHERE dedupe_key = $1`, [key]);
+    const { rows } = await t.db.query(
+      `SELECT status, last_error_category FROM jobs WHERE dedupe_key = $1`,
+      [key],
+    );
     expect(rows[0]).toEqual({ status: 'DEAD', last_error_category: 'LEASE_EXPIRED' });
   });
 
@@ -398,7 +628,12 @@ describe('durable jobs', () => {
     const at = new Date('2031-01-01T00:00:00Z');
     const bad = `bad-${randomUUID()}`;
     const good = `good-${randomUUID()}`;
-    await enqueueJob(t.db, 'EVALUATE_SIGNALS', { fail: true }, { dedupeKey: bad, runAfter: at, maxAttempts: 2 });
+    await enqueueJob(
+      t.db,
+      'EVALUATE_SIGNALS',
+      { fail: true },
+      { dedupeKey: bad, runAfter: at, maxAttempts: 2 },
+    );
     await enqueueJob(t.db, 'EVALUATE_SIGNALS', { fail: false }, { dedupeKey: good, runAfter: at });
     const handlers = {
       EVALUATE_SIGNALS: async (j: { payload: Record<string, unknown> }) => {
@@ -407,7 +642,9 @@ describe('durable jobs', () => {
     };
     const r1 = await runWorkerOnce(t.db, handlers, at);
     expect(r1.failed).toBeGreaterThanOrEqual(1);
-    const st = async (k: string) => (await t.db.query(`SELECT status, attempts, run_after FROM jobs WHERE dedupe_key = $1`, [k])).rows[0];
+    const st = async (k: string) =>
+      (await t.db.query(`SELECT status, attempts, run_after FROM jobs WHERE dedupe_key = $1`, [k]))
+        .rows[0];
     expect((await st(good)).status).toBe('SUCCEEDED');
     const b1 = await st(bad);
     expect(b1.status).toBe('QUEUED');

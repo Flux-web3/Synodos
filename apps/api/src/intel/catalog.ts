@@ -46,10 +46,16 @@ export interface Catalog {
   propositions: readonly SyntheticProposition[];
   listings: readonly SyntheticListing[];
 }
-export const SYNTHETIC_CATALOG: Catalog = { propositions: SYNTHETIC_PROPOSITIONS, listings: SYNTHETIC_LISTINGS };
+export const SYNTHETIC_CATALOG: Catalog = {
+  propositions: SYNTHETIC_PROPOSITIONS,
+  listings: SYNTHETIC_LISTINGS,
+};
 
 /** Latest recorded rights policy for an underlying source, or null (fail closed). */
-export async function loadSourcePolicy(q: Queryable, sourceId: string): Promise<SourceRightsPolicy | null> {
+export async function loadSourcePolicy(
+  q: Queryable,
+  sourceId: string,
+): Promise<SourceRightsPolicy | null> {
   const { rows } = await q.query<{ policy: unknown }>(
     `SELECT policy FROM data_source_policies WHERE source_id = $1 ORDER BY recorded_at DESC, version DESC LIMIT 1`,
     [sourceId],
@@ -58,12 +64,25 @@ export async function loadSourcePolicy(q: Queryable, sourceId: string): Promise<
   return parsed?.success ? parsed.data : null;
 }
 
-export async function insertProposition(q: Queryable, p: SyntheticProposition, mode: 'LIVE_SYNTHETIC' | 'REPLAY'): Promise<void> {
+export async function insertProposition(
+  q: Queryable,
+  p: SyntheticProposition,
+  mode: 'LIVE_SYNTHETIC' | 'REPLAY',
+): Promise<void> {
   const terms = ThresholdTerms.parse(p.terms);
   await q.query(
     `INSERT INTO propositions (proposition_id, kind, title, category, terms, terms_hash, feature_instruments, observe_at, mode)
      VALUES ($1, 'THRESHOLD', $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (proposition_id) DO NOTHING`,
-    [p.propositionId, p.title, p.category, JSON.stringify(terms), termsHash(terms), p.featureInstruments, terms.observeAt, mode],
+    [
+      p.propositionId,
+      p.title,
+      p.category,
+      JSON.stringify(terms),
+      termsHash(terms),
+      p.featureInstruments,
+      terms.observeAt,
+      mode,
+    ],
   );
 }
 
@@ -90,7 +109,17 @@ export async function syncIntelCatalog(
       await tx.query(
         `INSERT INTO instruments (instrument_id, asset_id, kind, exchange, price_unit, base_unit, quote_unit, source_id, data_class)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (instrument_id) DO NOTHING`,
-        [i.instrumentId, i.assetId, i.kind, i.exchange, i.priceUnit, i.baseUnit, i.quoteUnit, i.sourceId, i.dataClass],
+        [
+          i.instrumentId,
+          i.assetId,
+          i.kind,
+          i.exchange,
+          i.priceUnit,
+          i.baseUnit,
+          i.quoteUnit,
+          i.sourceId,
+          i.dataClass,
+        ],
       );
     for (const p of source.policies)
       await tx.query(
@@ -106,14 +135,32 @@ export async function syncIntelCatalog(
       await tx.query(
         `INSERT INTO venue_listings (listing_id, venue_id, market_id, proposition_id, yes_outcome_id, wording, terms, terms_hash)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (listing_id) DO NOTHING`,
-        [l.listingId, l.venueId, l.marketId, l.propositionId, l.yesOutcomeId, l.wording, JSON.stringify(terms), termsHash(terms)],
+        [
+          l.listingId,
+          l.venueId,
+          l.marketId,
+          l.propositionId,
+          l.yesOutcomeId,
+          l.wording,
+          JSON.stringify(terms),
+          termsHash(terms),
+        ],
       );
       const prop = catalog.propositions.find((p) => p.propositionId === l.propositionId)!;
       const m = matchThresholdContract(prop.terms, terms, l.review);
       await tx.query(
         `INSERT INTO contract_matches (listing_id, proposition_id, grade, actionable, result, matcher_version, listing_terms_hash, proposition_terms_hash)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`,
-        [l.listingId, l.propositionId, m.grade, m.actionable, JSON.stringify(m), m.matcherVersion, termsHash(terms), termsHash(prop.terms)],
+        [
+          l.listingId,
+          l.propositionId,
+          m.grade,
+          m.actionable,
+          JSON.stringify(m),
+          m.matcherVersion,
+          termsHash(terms),
+          termsHash(prop.terms),
+        ],
       );
     }
   });
@@ -138,7 +185,9 @@ export async function ingestObservations(
   const skippedByRights: string[] = [];
   for (const inst of source.instruments) {
     const policy = await loadSourcePolicy(db, inst.sourceId);
-    const ok = (['INGESTION', 'STORAGE'] as const).every((p) => evaluateSourceRights(policy, p, now).outcome === 'ALLOW');
+    const ok = (['INGESTION', 'STORAGE'] as const).every(
+      (p) => evaluateSourceRights(policy, p, now).outcome === 'ALLOW',
+    );
     if (!ok) {
       skippedByRights.push(inst.instrumentId);
       continue;
@@ -151,9 +200,27 @@ export async function ingestObservations(
            units, source_id, data_class, transform_version)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
          ON CONFLICT (instrument_id, timeframe_sec, observed_at) DO NOTHING`,
-        [b.instrumentId, b.timeframeSec, b.observedAt, b.receivedAt, b.open, b.high, b.low, b.close, b.baseVolume, b.quoteTurnover,
-          b.tradeCount, b.takerBuyBase, b.takerSellBase, b.openInterestBase, b.fundingRate, JSON.stringify(b.units), b.sourceId,
-          b.dataClass, b.transformVersion],
+        [
+          b.instrumentId,
+          b.timeframeSec,
+          b.observedAt,
+          b.receivedAt,
+          b.open,
+          b.high,
+          b.low,
+          b.close,
+          b.baseVolume,
+          b.quoteTurnover,
+          b.tradeCount,
+          b.takerBuyBase,
+          b.takerSellBase,
+          b.openInterestBase,
+          b.fundingRate,
+          JSON.stringify(b.units),
+          b.sourceId,
+          b.dataClass,
+          b.transformVersion,
+        ],
       );
       inserted += rowCount ?? 0;
     }
@@ -164,7 +231,12 @@ export async function ingestObservations(
 const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 
 /** The latest `count` stored bars of an instrument up to `asOf`, oldest first, as domain observations. */
-export async function loadBars(q: Queryable, instrumentId: string, asOf: Date, count = 288): Promise<MarketObservation[]> {
+export async function loadBars(
+  q: Queryable,
+  instrumentId: string,
+  asOf: Date,
+  count = 288,
+): Promise<MarketObservation[]> {
   const { rows } = await q.query<Record<string, unknown>>(
     `SELECT * FROM (SELECT * FROM market_observations WHERE instrument_id = $1 AND observed_at <= $2
        ORDER BY observed_at DESC LIMIT $3) s ORDER BY observed_at`,

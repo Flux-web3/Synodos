@@ -47,7 +47,12 @@ import type { Db, Queryable, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
 import { tradeDataRights } from '../trading/evaluation';
 import { insertSnapshot, upsertMarket } from '../trading/repository';
-import { loadBars, loadSourcePolicy, syntheticObservationSource, type ObservationSource } from './catalog';
+import {
+  loadBars,
+  loadSourcePolicy,
+  syntheticObservationSource,
+  type ObservationSource,
+} from './catalog';
 import { enqueueJob } from './jobs';
 
 /**
@@ -130,13 +135,21 @@ const iso = (d: Date) => d.toISOString();
 const floorTo = (x: Decimal, step: string) => x.dividedBy(step).floor().times(step);
 
 export async function killSwitchEngaged(q: Queryable): Promise<boolean> {
-  const { rows } = await q.query<{ engaged: boolean }>(`SELECT engaged FROM system_controls WHERE key = 'KILL_SWITCH'`);
+  const { rows } = await q.query<{ engaged: boolean }>(
+    `SELECT engaged FROM system_controls WHERE key = 'KILL_SWITCH'`,
+  );
   // Fail closed: a missing control row is treated as engaged.
   return rows[0]?.engaged ?? true;
 }
 
 async function loadPropositions(q: Queryable): Promise<PropositionRow[]> {
-  const { rows } = await q.query<{ proposition_id: string; title: string; terms: unknown; terms_hash: string; feature_instruments: string[] }>(
+  const { rows } = await q.query<{
+    proposition_id: string;
+    title: string;
+    terms: unknown;
+    terms_hash: string;
+    feature_instruments: string[];
+  }>(
     `SELECT proposition_id, title, terms, terms_hash, feature_instruments FROM propositions WHERE mode = 'LIVE_SYNTHETIC' ORDER BY proposition_id`,
   );
   return rows.map((r) => ({
@@ -149,7 +162,14 @@ async function loadPropositions(q: Queryable): Promise<PropositionRow[]> {
 }
 
 async function loadListings(q: Queryable): Promise<ListingRow[]> {
-  const { rows } = await q.query<{ listing_id: string; venue_id: string; market_id: string; proposition_id: string; terms_hash: string; result: MatchResult }>(
+  const { rows } = await q.query<{
+    listing_id: string;
+    venue_id: string;
+    market_id: string;
+    proposition_id: string;
+    terms_hash: string;
+    result: MatchResult;
+  }>(
     `SELECT DISTINCT ON (l.listing_id) l.listing_id, l.venue_id, l.market_id, l.proposition_id, l.terms_hash, m.result
        FROM venue_listings l JOIN contract_matches m ON m.listing_id = l.listing_id AND m.listing_terms_hash = l.terms_hash
       ORDER BY l.listing_id, m.id DESC`,
@@ -164,7 +184,11 @@ async function loadListings(q: Queryable): Promise<ListingRow[]> {
   }));
 }
 
-async function loadVenueContext(d: IntelDeps, listing: ListingRow, now: Date): Promise<VenueContext | null> {
+async function loadVenueContext(
+  d: IntelDeps,
+  listing: ListingRow,
+  now: Date,
+): Promise<VenueContext | null> {
   const p = d.provider;
   const t = d.providerTimeoutMs;
   try {
@@ -184,13 +208,21 @@ async function loadVenueContext(d: IntelDeps, listing: ListingRow, now: Date): P
   }
 }
 
-function sourceRights(policies: Map<string, Awaited<ReturnType<typeof loadSourcePolicy>>>, instruments: Instrument[], purposes: Parameters<typeof evaluateSourceRights>[1][], at: Date): RightsDecision {
+function sourceRights(
+  policies: Map<string, Awaited<ReturnType<typeof loadSourcePolicy>>>,
+  instruments: Instrument[],
+  purposes: Parameters<typeof evaluateSourceRights>[1][],
+  at: Date,
+): RightsDecision {
   return combineRightsDecisions(
-    instruments.flatMap((i) => purposes.map((p) => evaluateSourceRights(policies.get(i.sourceId) ?? null, p, at))),
+    instruments.flatMap((i) =>
+      purposes.map((p) => evaluateSourceRights(policies.get(i.sourceId) ?? null, p, at)),
+    ),
   );
 }
 
-const rightsRef = (r: RightsDecision) => `${r.policyId ?? 'none'}@${r.policyVersion ?? 'none'}:${r.outcome}`;
+const rightsRef = (r: RightsDecision) =>
+  `${r.policyId ?? 'none'}@${r.policyVersion ?? 'none'}:${r.outcome}`;
 
 /** Build probability/value candidates (one per outcome) for a proposition. */
 async function valueCandidates(
@@ -207,16 +239,25 @@ async function valueCandidates(
   const reference = source.instruments.find((i) => i.instrumentId === prop.terms.referenceId);
   const policies = new Map<string, Awaited<ReturnType<typeof loadSourcePolicy>>>();
   for (const i of [...instruments, ...(reference ? [reference] : [])])
-    if (!policies.has(i.sourceId)) policies.set(i.sourceId, await loadSourcePolicy(d.db, i.sourceId));
+    if (!policies.has(i.sourceId))
+      policies.set(i.sourceId, await loadSourcePolicy(d.db, i.sourceId));
   const refList = reference ? [reference] : [];
-  const generation = sourceRights(policies, refList, ['FEATURE_CALCULATION', 'SIGNAL_GENERATION'], now);
+  const generation = sourceRights(
+    policies,
+    refList,
+    ['FEATURE_CALCULATION', 'SIGNAL_GENERATION'],
+    now,
+  );
   const display = sourceRights(policies, refList, ['CUSTOMER_DISPLAY'], now);
 
   const windowEnd = bucketEnd(now, VALUE_WINDOW_MS);
   const windowStart = new Date(windowEnd.getTime() - VALUE_WINDOW_MS);
   const observeAt = observationInstant(prop.terms);
   const secondsToResolution = Math.floor((observeAt - now.getTime()) / 1000);
-  const maxHoldSeconds = Math.max(1, Math.floor((observeAt - windowStart.getTime()) / 1000) - VALUE_HOLD_BUFFER_SECONDS);
+  const maxHoldSeconds = Math.max(
+    1,
+    Math.floor((observeAt - windowStart.getTime()) / 1000) - VALUE_HOLD_BUFFER_SECONDS,
+  );
 
   // Abstain before touching data the source does not allow us to compute on (fail closed).
   let quality: QualityAssessment;
@@ -225,17 +266,35 @@ async function valueCandidates(
   const observationRefs: SignalVersionContent['observationRefs'] = [];
   const strategyReasons: string[] = [];
   if (!reference) {
-    quality = { state: 'UNUSABLE', issues: [{ code: 'EMPTY_SERIES', detail: 'unknown reference instrument' }], latestAgeMs: null, barCount: 0, checkedAt: iso(now) };
+    quality = {
+      state: 'UNUSABLE',
+      issues: [{ code: 'EMPTY_SERIES', detail: 'unknown reference instrument' }],
+      latestAgeMs: null,
+      barCount: 0,
+      checkedAt: iso(now),
+    };
   } else if (generation.outcome !== 'ALLOW') {
-    quality = { state: 'UNUSABLE', issues: [{ code: 'EMPTY_SERIES', detail: 'not ingested: source rights do not allow it' }], latestAgeMs: null, barCount: 0, checkedAt: iso(now) };
+    quality = {
+      state: 'UNUSABLE',
+      issues: [{ code: 'EMPTY_SERIES', detail: 'not ingested: source rights do not allow it' }],
+      latestAgeMs: null,
+      barCount: 0,
+      checkedAt: iso(now),
+    };
   } else {
     const bars = await loadBars(d.db, reference.instrumentId, now, 288);
     quality = assessObservationQuality(bars, { now, maxAgeMs: OBSERVATION_MAX_AGE_MS });
-    if (bars.length) observationRefs.push({ instrumentId: reference.instrumentId, lastObservedAt: bars[bars.length - 1]!.observedAt, barCount: bars.length });
+    if (bars.length)
+      observationRefs.push({
+        instrumentId: reference.instrumentId,
+        lastObservedAt: bars[bars.length - 1]!.observedAt,
+        barCount: bars.length,
+      });
     if (quality.state !== 'UNUSABLE') {
       const f = deriveUnderlyingFeatures(reference, bars);
       if (f.barCount < VALUE_CONFIG.minSampleSize) strategyReasons.push('INSUFFICIENT_SAMPLE');
-      if (secondsToResolution < VALUE_CONFIG.minSecondsToResolution) strategyReasons.push('TOO_CLOSE_TO_RESOLUTION');
+      if (secondsToResolution < VALUE_CONFIG.minSecondsToResolution)
+        strategyReasons.push('TOO_CLOSE_TO_RESOLUTION');
       if (secondsToResolution > 0)
         estimate = thresholdProbability({
           spot: dec(f.lastClose),
@@ -259,7 +318,11 @@ async function valueCandidates(
         const iq = assessObservationQuality(ib, { now, maxAgeMs: OBSERVATION_MAX_AGE_MS });
         if (iq.state === 'UNUSABLE') continue;
         const fi = deriveUnderlyingFeatures(inst, ib);
-        observationRefs.push({ instrumentId: inst.instrumentId, lastObservedAt: fi.lastObservedAt, barCount: fi.barCount });
+        observationRefs.push({
+          instrumentId: inst.instrumentId,
+          lastObservedAt: fi.lastObservedAt,
+          barCount: fi.barCount,
+        });
         evidence.push({
           kind: 'UNDERLYING_FEATURES',
           stance: 'CONTEXT',
@@ -269,7 +332,8 @@ async function valueCandidates(
       }
     }
   }
-  if (!estimate && quality.state !== 'UNUSABLE' && generation.outcome === 'ALLOW') strategyReasons.push('NO_PROBABILITY_ESTIMATE');
+  if (!estimate && quality.state !== 'UNUSABLE' && generation.outcome === 'ALLOW')
+    strategyReasons.push('NO_PROBABILITY_ESTIMATE');
 
   const publication = decidePublication({
     sourceGeneration: generation,
@@ -281,8 +345,16 @@ async function valueCandidates(
 
   const out: Candidate[] = [];
   for (const outcomeId of ['yes', 'no'] as const) {
-    const pC = estimate ? (outcomeId === 'yes' ? estimate.pYes : dec('1').minus(estimate.pYes)) : null;
-    const pCons = estimate ? (outcomeId === 'yes' ? estimate.low : dec('1').minus(estimate.high)) : null;
+    const pC = estimate
+      ? outcomeId === 'yes'
+        ? estimate.pYes
+        : dec('1').minus(estimate.pYes)
+      : null;
+    const pCons = estimate
+      ? outcomeId === 'yes'
+        ? estimate.low
+        : dec('1').minus(estimate.high)
+      : null;
     const entry: SignalCondition[] = pCons
       ? [
           {
@@ -294,15 +366,35 @@ async function valueCandidates(
       : [];
     const exit: SignalCondition[] = pC
       ? [
-          { kind: 'BID_AT_OR_ABOVE', value: floorTo(pC, '0.01').toFixed(2), text: 'Exit when the bid reaches the central model probability (edge converged)' },
-          { kind: 'TIME_ELAPSED', value: String(maxHoldSeconds), text: `Hold no longer than ${VALUE_HOLD_BUFFER_SECONDS / 3600} h before the observation instant` },
+          {
+            kind: 'BID_AT_OR_ABOVE',
+            value: floorTo(pC, '0.01').toFixed(2),
+            text: 'Exit when the bid reaches the central model probability (edge converged)',
+          },
+          {
+            kind: 'TIME_ELAPSED',
+            value: String(maxHoldSeconds),
+            text: `Hold no longer than ${VALUE_HOLD_BUFFER_SECONDS / 3600} h before the observation instant`,
+          },
         ]
       : [];
     const invalidation: SignalCondition[] = pC
       ? [
-          { kind: 'MODEL_EDGE_BELOW', value: '0', text: 'Invalidated if the conservative edge after fees turns negative on a later evaluation' },
-          { kind: 'BID_AT_OR_BELOW', value: VALUE_CONFIG.stopDistance, text: `Stop: exit if the bid falls ${VALUE_CONFIG.stopDistance} below the entry price` },
-          { kind: 'DATA_UNUSABLE', value: '0', text: 'Invalidated if the reference series becomes stale or unusable' },
+          {
+            kind: 'MODEL_EDGE_BELOW',
+            value: '0',
+            text: 'Invalidated if the conservative edge after fees turns negative on a later evaluation',
+          },
+          {
+            kind: 'BID_AT_OR_BELOW',
+            value: VALUE_CONFIG.stopDistance,
+            text: `Stop: exit if the bid falls ${VALUE_CONFIG.stopDistance} below the entry price`,
+          },
+          {
+            kind: 'DATA_UNUSABLE',
+            value: '0',
+            text: 'Invalidated if the reference series becomes stale or unusable',
+          },
         ]
       : [];
     const content: SignalVersionContent = {
@@ -317,7 +409,13 @@ async function valueCandidates(
       direction: 'BUY',
       horizon: 'TO_RESOLUTION_WINDOW',
       modelProbability: estimate
-        ? { pYes: estimate.pYes.toFixed(6), low: estimate.low.toFixed(6), high: estimate.high.toFixed(6), experimental: true, method: estimate.method }
+        ? {
+            pYes: estimate.pYes.toFixed(6),
+            low: estimate.low.toFixed(6),
+            high: estimate.high.toFixed(6),
+            experimental: true,
+            method: estimate.method,
+          }
         : null,
       entry,
       exit,
@@ -329,7 +427,10 @@ async function valueCandidates(
       observationRefs,
       provenance: { dataClass: 'SYNTHETIC', sources: [...new Set([...policies.keys()])] },
       rightsDecisionRef: `${rightsRef(generation)}|display:${rightsRef(display)}`,
-      dataQuality: { state: quality.state, issueCodes: [...new Set(quality.issues.map((i) => i.code))] },
+      dataQuality: {
+        state: quality.state,
+        issueCodes: [...new Set(quality.issues.map((i) => i.code))],
+      },
       reasonCodes: publication.reasonCodes,
       generatedAt: iso(now),
     };
@@ -354,7 +455,11 @@ async function valueCandidates(
               tickSize: dec(ctx.profile.priceTick),
             },
           });
-          return { ctx, evaluation: { kind: 'VALUE' as const, ...ev }, plannedQuantity: VALUE_CONFIG.plannedQuantity };
+          return {
+            ctx,
+            evaluation: { kind: 'VALUE' as const, ...ev },
+            plannedQuantity: VALUE_CONFIG.plannedQuantity,
+          };
         })
       : [];
     out.push({
@@ -390,7 +495,12 @@ async function scalpCandidate(
       histories.set(
         v.listing.listingId,
         await withTimeout(d.provider.venue, d.providerTimeoutMs, () =>
-          d.provider.getPriceHistory(v.listing.marketId, 'yes', new Date(now.getTime() - 30 * 60_000), now),
+          d.provider.getPriceHistory(
+            v.listing.marketId,
+            'yes',
+            new Date(now.getTime() - 30 * 60_000),
+            now,
+          ),
         ),
       );
     } catch {
@@ -403,7 +513,11 @@ async function scalpCandidate(
       outcomeBooks: { yes: v.books.yes, no: v.books.no },
       feeSchedule: v.feeSchedule,
       secondsToResolution,
-      params: { ...DEFAULT_SCALP_PARAMS, plannedQuantity: dec(SCALP_PLANNED_QUANTITY), tickSize: dec(v.profile.priceTick) },
+      params: {
+        ...DEFAULT_SCALP_PARAMS,
+        plannedQuantity: dec(SCALP_PLANNED_QUANTITY),
+        tickSize: dec(v.profile.priceTick),
+      },
     });
   const a = evalOn(anchor);
   const outcomeId = a.outcomeId;
@@ -411,7 +525,12 @@ async function scalpCandidate(
   const lastTs = history.length ? history[history.length - 1]!.timestamp : null;
   const ageMs = lastTs ? now.getTime() - Date.parse(lastTs) : null;
   const quality: QualityAssessment = {
-    state: history.length >= DEFAULT_SCALP_PARAMS.lookbackPoints + 1 && ageMs !== null && ageMs <= MAX_QUOTE_AGE_MS ? 'OK' : 'UNUSABLE',
+    state:
+      history.length >= DEFAULT_SCALP_PARAMS.lookbackPoints + 1 &&
+      ageMs !== null &&
+      ageMs <= MAX_QUOTE_AGE_MS
+        ? 'OK'
+        : 'UNUSABLE',
     issues:
       history.length === 0
         ? [{ code: 'EMPTY_SERIES', detail: 'no contract price path' }]
@@ -424,7 +543,9 @@ async function scalpCandidate(
     barCount: history.length,
     checkedAt: iso(now),
   };
-  const strategyReasons = a.reasonCodes.filter((c) => c === 'TOO_CLOSE_TO_RESOLUTION' || c === 'INSUFFICIENT_HISTORY');
+  const strategyReasons = a.reasonCodes.filter(
+    (c) => c === 'TOO_CLOSE_TO_RESOLUTION' || c === 'INSUFFICIENT_HISTORY',
+  );
   const publication = decidePublication({
     // The scalp uses only the venue's own contract data, so the venue data-rights policy is the source gate.
     sourceGeneration: anchor.rights,
@@ -435,18 +556,40 @@ async function scalpCandidate(
   });
   const venueName = anchor.listing.venueId;
   const entry: SignalCondition[] = a.entryLimit
-    ? [{ kind: 'ASK_AT_OR_BELOW', value: a.entryLimit.toFixed(), text: `Buy ${outcomeId.toUpperCase()} on ${venueName} at or below ${a.entryLimit.toFixed()} (momentum ${a.momentumTicks?.toFixed() ?? '?'} ticks on that venue's own contract path); other venues are evaluated on their own paths` }]
+    ? [
+        {
+          kind: 'ASK_AT_OR_BELOW',
+          value: a.entryLimit.toFixed(),
+          text: `Buy ${outcomeId.toUpperCase()} on ${venueName} at or below ${a.entryLimit.toFixed()} (momentum ${a.momentumTicks?.toFixed() ?? '?'} ticks on that venue's own contract path); other venues are evaluated on their own paths`,
+        },
+      ]
     : [];
   const exit: SignalCondition[] = a.targetExitPrice
     ? [
-        { kind: 'BID_AT_OR_ABOVE', value: a.targetExitPrice.toFixed(), text: `Take profit when the ${venueName} bid reaches ${a.targetExitPrice.toFixed()}` },
-        { kind: 'TIME_ELAPSED', value: String(DEFAULT_SCALP_PARAMS.maxHoldSeconds), text: `Exit after ${DEFAULT_SCALP_PARAMS.maxHoldSeconds / 60} minutes whatever the price` },
+        {
+          kind: 'BID_AT_OR_ABOVE',
+          value: a.targetExitPrice.toFixed(),
+          text: `Take profit when the ${venueName} bid reaches ${a.targetExitPrice.toFixed()}`,
+        },
+        {
+          kind: 'TIME_ELAPSED',
+          value: String(DEFAULT_SCALP_PARAMS.maxHoldSeconds),
+          text: `Exit after ${DEFAULT_SCALP_PARAMS.maxHoldSeconds / 60} minutes whatever the price`,
+        },
       ]
     : [];
   const invalidation: SignalCondition[] = a.stopExitPrice
     ? [
-        { kind: 'BID_AT_OR_BELOW', value: a.stopExitPrice.toFixed(), text: `Stop when the ${venueName} bid falls to ${a.stopExitPrice.toFixed()}` },
-        { kind: 'MOMENTUM_REVERSAL', value: String(DEFAULT_SCALP_PARAMS.triggerTicks), text: 'Invalidated if the contract price path reverses' },
+        {
+          kind: 'BID_AT_OR_BELOW',
+          value: a.stopExitPrice.toFixed(),
+          text: `Stop when the ${venueName} bid falls to ${a.stopExitPrice.toFixed()}`,
+        },
+        {
+          kind: 'MOMENTUM_REVERSAL',
+          value: String(DEFAULT_SCALP_PARAMS.triggerTicks),
+          text: 'Invalidated if the contract price path reverses',
+        },
       ]
     : [];
   const content: SignalVersionContent = {
@@ -476,7 +619,10 @@ async function scalpCandidate(
     ],
     marketSnapshotRefs: venues.map((v) => v.books[outcomeId].snapshotId),
     observationRefs: [],
-    provenance: { dataClass: 'SYNTHETIC', sources: [...new Set(venues.map((v) => v.listing.venueId))] },
+    provenance: {
+      dataClass: 'SYNTHETIC',
+      sources: [...new Set(venues.map((v) => v.listing.venueId))],
+    },
     rightsDecisionRef: rightsRef(anchor.rights),
     dataQuality: { state: quality.state, issueCodes: quality.issues.map((i) => i.code) },
     reasonCodes: publication.reasonCodes,
@@ -485,8 +631,22 @@ async function scalpCandidate(
   const venueEvals = venues.map((v) => {
     let ev = v === anchor ? a : evalOn(v);
     if (ev.outcomeId !== outcomeId)
-      ev = { ...ev, outcomeId, ok: false, reasonCodes: [...ev.reasonCodes, 'VENUE_PATH_DISAGREES'], entryLimit: null, targetExitPrice: null, stopExitPrice: null, netAtTarget: null, netAtStop: null };
-    return { ctx: v, evaluation: { kind: 'SCALP' as const, ...ev }, plannedQuantity: SCALP_PLANNED_QUANTITY };
+      ev = {
+        ...ev,
+        outcomeId,
+        ok: false,
+        reasonCodes: [...ev.reasonCodes, 'VENUE_PATH_DISAGREES'],
+        entryLimit: null,
+        targetExitPrice: null,
+        stopExitPrice: null,
+        netAtTarget: null,
+        netAtStop: null,
+      };
+    return {
+      ctx: v,
+      evaluation: { kind: 'SCALP' as const, ...ev },
+      plannedQuantity: SCALP_PLANNED_QUANTITY,
+    };
   });
   return {
     strategy: 'PRICE_SCALP',
@@ -513,7 +673,12 @@ export interface RegistryOutcome {
   to: SignalState;
 }
 
-const ALERT_KINDS = new Set<SignalState>(['ENTRY_TRIGGERED', 'EXIT_TRIGGERED', 'INVALIDATED', 'EXPIRED']);
+const ALERT_KINDS = new Set<SignalState>([
+  'ENTRY_TRIGGERED',
+  'EXIT_TRIGGERED',
+  'INVALIDATED',
+  'EXPIRED',
+]);
 
 async function appendStateEvent(
   tx: Tx,
@@ -531,7 +696,12 @@ async function appendStateEvent(
     [signalId, version, from, to, reasons, actor],
   );
   if (ALERT_KINDS.has(to))
-    await enqueueJob(tx, 'DELIVER_ALERTS', { signalId, version, kind: to }, { dedupeKey: `alert:${signalId}:${version}:${to}`, runAfter: now });
+    await enqueueJob(
+      tx,
+      'DELIVER_ALERTS',
+      { signalId, version, kind: to },
+      { dedupeKey: `alert:${signalId}:${version}:${to}`, runAfter: now },
+    );
 }
 
 /** Move a live signal to a new state (state event + outbox alert in the same transaction). */
@@ -546,10 +716,18 @@ export async function transitionSignal(
   now: Date,
 ): Promise<void> {
   await appendStateEvent(tx, signalId, version, from, to, reasons, actor, now);
-  await tx.query(`UPDATE signals SET state = $2, current_version = $3, state_changed_at = now() WHERE signal_id = $1`, [signalId, to, version]);
+  await tx.query(
+    `UPDATE signals SET state = $2, current_version = $3, state_changed_at = now() WHERE signal_id = $1`,
+    [signalId, to, version],
+  );
 }
 
-function desiredState(c: Candidate, prev: SignalState | null, anyActionable: boolean, signalOk: boolean): SignalState {
+function desiredState(
+  c: Candidate,
+  prev: SignalState | null,
+  anyActionable: boolean,
+  signalOk: boolean,
+): SignalState {
   const hard = !signalOk;
   if (prev === null) return hard ? 'NO_TRADE' : anyActionable ? 'ENTRY_TRIGGERED' : 'WATCH';
   if (hard) return c.publication.gates.killSwitch.state === 'FAIL' ? 'CANCELLED' : 'INVALIDATED';
@@ -560,7 +738,12 @@ function desiredState(c: Candidate, prev: SignalState | null, anyActionable: boo
 /** Persist one candidate: new signal, new version on a material change, and lifecycle transitions. */
 export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<RegistryOutcome> {
   const dedupe = signalDedupeKey(c.content);
-  const { rows } = await tx.query<{ signal_id: string; state: SignalState; current_version: number; content: SignalVersionContent }>(
+  const { rows } = await tx.query<{
+    signal_id: string;
+    state: SignalState;
+    current_version: number;
+    content: SignalVersionContent;
+  }>(
     `SELECT s.signal_id, s.state, s.current_version, v.content FROM signals s
        JOIN signal_versions v ON v.signal_id = s.signal_id AND v.version = s.current_version
       WHERE s.dedupe_key = $1 FOR UPDATE OF s`,
@@ -568,7 +751,14 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
   );
   const prev = rows[0] ?? null;
   if (prev && ['INVALIDATED', 'EXPIRED', 'CANCELLED', 'NO_TRADE'].includes(prev.state))
-    return { signalId: prev.signal_id, version: prev.current_version, created: false, newVersion: false, from: prev.state, to: prev.state };
+    return {
+      signalId: prev.signal_id,
+      version: prev.current_version,
+      created: false,
+      newVersion: false,
+      from: prev.state,
+      to: prev.state,
+    };
 
   const signalId = prev?.signal_id ?? randomUUID();
   const actionability = signalActionability(c.content, now);
@@ -612,10 +802,15 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
       `SELECT listing_id, status FROM signal_venue_actions WHERE signal_id = $1 AND version = $2`,
       [signalId, version],
     );
-    const sig = (xs: { listing_id: string; status: string }[]) => xs.map((x) => `${x.listing_id}:${x.status}`).sort().join(',');
+    const sig = (xs: { listing_id: string; status: string }[]) =>
+      xs
+        .map((x) => `${x.listing_id}:${x.status}`)
+        .sort()
+        .join(',');
     const changed =
       isMaterialChange(prev.content, c.content) ||
-      sig(prevActions) !== sig(plans.map((p) => ({ listing_id: p.listing.listingId, status: p.status })));
+      sig(prevActions) !==
+        sig(plans.map((p) => ({ listing_id: p.listing.listingId, status: p.status })));
     if (changed) {
       version += 1;
       newVersion = true;
@@ -624,7 +819,10 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
   const anyActionable = newVersion
     ? plans.some((p) => p.status === 'ACTIONABLE')
     : (
-        await tx.query(`SELECT 1 FROM signal_venue_actions WHERE signal_id = $1 AND version = $2 AND status = 'ACTIONABLE' LIMIT 1`, [signalId, version])
+        await tx.query(
+          `SELECT 1 FROM signal_venue_actions WHERE signal_id = $1 AND version = $2 AND status = 'ACTIONABLE' LIMIT 1`,
+          [signalId, version],
+        )
       ).rowCount! > 0;
   const to = desiredState(c, prev?.state ?? null, anyActionable, signalOk);
   const initial: SignalState = to === 'NO_TRADE' ? 'NO_TRADE' : 'WATCH';
@@ -638,7 +836,14 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
   if (newVersion) {
     await tx.query(
       `INSERT INTO signal_versions (signal_id, version, content, content_hash, actionable, publication) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [signalId, version, JSON.stringify(c.content), signalVersionHash(c.content), signalOk, JSON.stringify(c.publication)],
+      [
+        signalId,
+        version,
+        JSON.stringify(c.content),
+        signalVersionHash(c.content),
+        signalOk,
+        JSON.stringify(c.publication),
+      ],
     );
     for (const v of c.venues) {
       await upsertMarket(tx, v.ctx.market);
@@ -648,14 +853,36 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
       await tx.query(
         `INSERT INTO signal_venue_actions (action_id, signal_id, version, listing_id, venue_id, market_id, outcome_id, status, match_grade, plan, plan_hash)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [randomUUID(), signalId, version, p.listing.listingId, p.listing.venueId, p.listing.marketId, p.listing.outcomeId, p.status, p.match.grade, JSON.stringify(p), venueActionHash(p)],
+        [
+          randomUUID(),
+          signalId,
+          version,
+          p.listing.listingId,
+          p.listing.venueId,
+          p.listing.marketId,
+          p.listing.outcomeId,
+          p.status,
+          p.match.grade,
+          JSON.stringify(p),
+          venueActionHash(p),
+        ],
       );
     // Forecast of P(YES) for scoring: once per version, recorded on the YES-side signal only (no double count).
     if (c.estimate && c.outcomeId === 'yes')
       await tx.query(
         `INSERT INTO forecasts (mode, signal_id, signal_version, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of)
          VALUES ('LIVE_SYNTHETIC', $1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
-        [signalId, version, c.proposition.propositionId, c.estimate.pYes.toFixed(8), c.estimate.low.toFixed(8), c.estimate.high.toFixed(8), PROBABILITY_MODEL_VERSION, c.horizonSeconds, iso(now)],
+        [
+          signalId,
+          version,
+          c.proposition.propositionId,
+          c.estimate.pYes.toFixed(8),
+          c.estimate.low.toFixed(8),
+          c.estimate.high.toFixed(8),
+          PROBABILITY_MODEL_VERSION,
+          c.horizonSeconds,
+          iso(now),
+        ],
       );
   }
   const actor = 'system:signal-engine';
@@ -663,9 +890,21 @@ export async function recordCandidate(tx: Tx, c: Candidate, now: Date): Promise<
     await appendStateEvent(tx, signalId, 1, null, initial, c.content.reasonCodes, actor, now);
     if (to !== initial) await transitionSignal(tx, signalId, 1, initial, to, [], actor, now);
   } else if (to !== prev.state) {
-    await transitionSignal(tx, signalId, version, prev.state, to, c.content.reasonCodes, actor, now);
+    await transitionSignal(
+      tx,
+      signalId,
+      version,
+      prev.state,
+      to,
+      c.content.reasonCodes,
+      actor,
+      now,
+    );
   } else if (newVersion) {
-    await tx.query(`UPDATE signals SET current_version = $2 WHERE signal_id = $1`, [signalId, version]);
+    await tx.query(`UPDATE signals SET current_version = $2 WHERE signal_id = $1`, [
+      signalId,
+      version,
+    ]);
   }
   return { signalId, version, created: !prev, newVersion, from: prev?.state ?? null, to };
 }
@@ -686,7 +925,16 @@ export async function expireSignals(db: Db, now: Date): Promise<number> {
       );
       const s = lock[0];
       if (!s || !['WATCH', 'ENTRY_TRIGGERED', 'EXIT_TRIGGERED'].includes(s.state)) return;
-      await transitionSignal(tx, r.signal_id, s.current_version, s.state, 'EXPIRED', ['WINDOW_ELAPSED'], 'system:signal-engine', now);
+      await transitionSignal(
+        tx,
+        r.signal_id,
+        s.current_version,
+        s.state,
+        'EXPIRED',
+        ['WINDOW_ELAPSED'],
+        'system:signal-engine',
+        now,
+      );
       n += 1;
     });
   return n;
@@ -710,7 +958,9 @@ export async function generateSignals(d: IntelDeps): Promise<GenerationResult> {
   for (const prop of props) {
     if (observationInstant(prop.terms) <= now.getTime()) continue; // resolution handles it
     const ls = listings.filter((l) => l.propositionId === prop.propositionId);
-    const venues = (await Promise.all(ls.map((l) => loadVenueContext(d, l, now)))).filter((v): v is VenueContext => !!v);
+    const venues = (await Promise.all(ls.map((l) => loadVenueContext(d, l, now)))).filter(
+      (v): v is VenueContext => !!v,
+    );
     const cands = [...(await valueCandidates(d, prop, venues, now, killSwitch))];
     const scalp = await scalpCandidate(d, prop, venues, now, killSwitch);
     if (scalp) cands.push(scalp);

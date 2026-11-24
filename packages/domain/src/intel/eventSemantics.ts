@@ -57,7 +57,12 @@ export interface MatchResult {
   matcherVersion: typeof MATCHER_VERSION;
   reasons: string[];
   /** Material differences (RELATED) or normalizations (EQUIVALENT). */
-  differences: { term: string; proposition: string; listing: string; kind: 'MATERIAL' | 'NORMALIZED' | 'MISSING' }[];
+  differences: {
+    term: string;
+    proposition: string;
+    listing: string;
+    kind: 'MATERIAL' | 'NORMALIZED' | 'MISSING';
+  }[];
   review: EquivalenceReview | null;
 }
 
@@ -75,7 +80,10 @@ export function observationInstant(t: Pick<ThresholdTerms, 'observeAt'>): number
  * decimals, so "above 1499.99" and "at or above 1500.00" can be recognised as the same set when the
  * observed value is rounded to 0.01. Returns the smallest YES value (or largest, for LT/LTE).
  */
-function normalizedBoundary(t: ThresholdTerms, precision: number): { side: 'UP' | 'DOWN'; edge: Decimal } {
+function normalizedBoundary(
+  t: ThresholdTerms,
+  precision: number,
+): { side: 'UP' | 'DOWN'; edge: Decimal } {
   const tick = new Decimal(10).pow(-precision);
   const k = dec(t.threshold);
   switch (t.comparator) {
@@ -126,7 +134,8 @@ export function matchThresholdContract(
   if (listing.missingData === 'FALLBACK_SOURCE' && !listing.fallbackOracle)
     missing('fallbackOracle', proposition.fallbackOracle, listing.fallbackOracle);
 
-  if (proposition.assetId !== listing.assetId) material('assetId', proposition.assetId, listing.assetId);
+  if (proposition.assetId !== listing.assetId)
+    material('assetId', proposition.assetId, listing.assetId);
   if (proposition.referenceId !== listing.referenceId)
     material('referenceId', proposition.referenceId, listing.referenceId);
   if (proposition.priceDefinition !== listing.priceDefinition)
@@ -139,33 +148,64 @@ export function matchThresholdContract(
     proposition.missingData !== listing.missingData
   )
     material('missingData', proposition.missingData, listing.missingData);
-  if (proposition.rounding !== 'UNSPECIFIED' && listing.rounding !== 'UNSPECIFIED' && proposition.rounding !== listing.rounding)
+  if (
+    proposition.rounding !== 'UNSPECIFIED' &&
+    listing.rounding !== 'UNSPECIFIED' &&
+    proposition.rounding !== listing.rounding
+  )
     material('rounding', proposition.rounding, listing.rounding);
 
   const pAt = observationInstant(proposition);
   const lAt = observationInstant(listing);
   if (pAt !== lAt) material('observeAt', new Date(pAt).toISOString(), new Date(lAt).toISOString());
   else if (proposition.observeAt !== listing.observeAt || proposition.timezone !== listing.timezone)
-    normalized('observeAt', `${proposition.observeAt} (${proposition.timezone})`, `${listing.observeAt} (${listing.timezone})`);
+    normalized(
+      'observeAt',
+      `${proposition.observeAt} (${proposition.timezone})`,
+      `${listing.observeAt} (${listing.timezone})`,
+    );
 
-  if (proposition.comparator !== listing.comparator || !dec(proposition.threshold).equals(dec(listing.threshold))) {
+  if (
+    proposition.comparator !== listing.comparator ||
+    !dec(proposition.threshold).equals(dec(listing.threshold))
+  ) {
     const pp = proposition.precisionDecimals;
     const lp = listing.precisionDecimals;
     if (pp !== null && lp !== null && pp === lp) {
       const a = normalizedBoundary(proposition, pp);
       const b = normalizedBoundary(listing, lp);
       if (a.side === b.side && a.edge.equals(b.edge))
-        normalized('threshold', `${proposition.comparator} ${proposition.threshold}`, `${listing.comparator} ${listing.threshold} (same set on a ${pp}-decimal grid)`);
-      else material('threshold', `${proposition.comparator} ${proposition.threshold}`, `${listing.comparator} ${listing.threshold}`);
-    } else material('threshold', `${proposition.comparator} ${proposition.threshold}`, `${listing.comparator} ${listing.threshold}`);
-  } else if (proposition.precisionDecimals !== listing.precisionDecimals && proposition.precisionDecimals !== null && listing.precisionDecimals !== null) {
+        normalized(
+          'threshold',
+          `${proposition.comparator} ${proposition.threshold}`,
+          `${listing.comparator} ${listing.threshold} (same set on a ${pp}-decimal grid)`,
+        );
+      else
+        material(
+          'threshold',
+          `${proposition.comparator} ${proposition.threshold}`,
+          `${listing.comparator} ${listing.threshold}`,
+        );
+    } else
+      material(
+        'threshold',
+        `${proposition.comparator} ${proposition.threshold}`,
+        `${listing.comparator} ${listing.threshold}`,
+      );
+  } else if (
+    proposition.precisionDecimals !== listing.precisionDecimals &&
+    proposition.precisionDecimals !== null &&
+    listing.precisionDecimals !== null
+  ) {
     material('precisionDecimals', proposition.precisionDecimals, listing.precisionDecimals);
   }
 
   let grade: MatchGrade;
   if (differences.some((d) => d.kind === 'MISSING')) {
     grade = 'UNVERIFIED';
-    reasons.push('A resolution-relevant term is missing or unspecified; the match cannot be verified');
+    reasons.push(
+      'A resolution-relevant term is missing or unspecified; the match cannot be verified',
+    );
   } else if (differences.some((d) => d.kind === 'MATERIAL')) {
     grade = 'RELATED';
     reasons.push('Material terms differ; informational only, not the same tradeable contract');
@@ -203,12 +243,21 @@ export interface ThresholdResolution {
  * Deterministic resolution of a threshold contract from the observed value at the observation instant.
  * Missing data follows the contract's own rule; UNSPECIFIED is UNRESOLVABLE (never guessed).
  */
-export function resolveThreshold(terms: ThresholdTerms, observed: Decimal | null): ThresholdResolution {
+export function resolveThreshold(
+  terms: ThresholdTerms,
+  observed: Decimal | null,
+): ThresholdResolution {
   const method = `resolve:${terms.priceDefinition}:${terms.rounding}:${terms.precisionDecimals ?? 'none'}`;
   if (observed === null) {
     if (terms.missingData === 'RESOLVE_NO')
-      return { outcome: 'NO', observedValue: null, comparedValue: null, method: `${method}:missing->NO` };
-    if (terms.missingData === 'VOID') return { outcome: 'VOID', observedValue: null, comparedValue: null, method };
+      return {
+        outcome: 'NO',
+        observedValue: null,
+        comparedValue: null,
+        method: `${method}:missing->NO`,
+      };
+    if (terms.missingData === 'VOID')
+      return { outcome: 'VOID', observedValue: null, comparedValue: null, method };
     return { outcome: 'UNRESOLVABLE', observedValue: null, comparedValue: null, method };
   }
   let v = observed;
@@ -216,7 +265,10 @@ export function resolveThreshold(terms: ThresholdTerms, observed: Decimal | null
     v = v.toDecimalPlaces(terms.precisionDecimals, Decimal.ROUND_HALF_UP);
   else if (terms.precisionDecimals !== null && terms.rounding === 'TRUNCATE')
     v = v.toDecimalPlaces(terms.precisionDecimals, Decimal.ROUND_DOWN);
-  else if (terms.rounding === 'UNSPECIFIED' || (terms.rounding !== 'NONE' && terms.precisionDecimals === null))
+  else if (
+    terms.rounding === 'UNSPECIFIED' ||
+    (terms.rounding !== 'NONE' && terms.precisionDecimals === null)
+  )
     return { outcome: 'UNRESOLVABLE', observedValue: null, comparedValue: null, method };
   const k = dec(terms.threshold);
   const yes =
@@ -227,5 +279,10 @@ export function resolveThreshold(terms: ThresholdTerms, observed: Decimal | null
         : terms.comparator === 'LT'
           ? v.lessThan(k)
           : v.lessThanOrEqualTo(k);
-  return { outcome: yes ? 'YES' : 'NO', observedValue: observed.toString(), comparedValue: v.toString(), method };
+  return {
+    outcome: yes ? 'YES' : 'NO',
+    observedValue: observed.toString(),
+    comparedValue: v.toString(),
+    method,
+  };
 }
