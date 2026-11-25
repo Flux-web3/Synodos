@@ -366,19 +366,22 @@ test.describe('installable app (PWA)', () => {
     await c.setOffline(false);
     await page
       .getByTestId('signal-card')
-      .filter({ hasText: /MCK/ })
+      .filter({ hasText: /MCK index ≥ 1,550\.00/ })
+      .filter({ hasText: 'Probability / value' })
       .first()
       .getByRole('link')
       .first()
       .click();
     await expect(page.getByRole('heading', { name: 'Venues' })).toBeVisible();
-    await c.setOffline(true);
+    const entry = page.getByTestId('paper-entry-mock');
+    const open = entry.getByRole('button', { name: 'Open paper position' });
+    await entry.getByRole('checkbox').check(); // ready to submit while online…
+    await expect(open).toBeEnabled();
+    await c.setOffline(true); // …then the connection drops
     await expect(page.getByTestId('detail-not-current')).toBeVisible();
-    const entry = page.getByRole('button', { name: 'Open paper position' });
-    if (await entry.count()) {
-      await expect(entry.first()).toBeDisabled();
-      await expect(page.getByTestId('paper-entry-offline').first()).toBeVisible();
-    }
+    await expect(open).toBeDisabled();
+    await expect(page.getByTestId('paper-entry-offline')).toBeVisible();
+    // The api() layer refuses paper mutations offline as well (unit-tested in test/offlineGuard.test.mjs).
     await c.setOffline(false);
     await expect(page.getByTestId('offline-banner')).toHaveCount(0);
     await page.waitForTimeout(500);

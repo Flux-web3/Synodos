@@ -17,9 +17,4 @@ export function useOnline(): boolean {
   return useSyncExternalStore(subscribe, isOnline, () => true);
 }
 
-/** Paths whose mutations create or change paper positions. Refused outright while offline. */
-export function isPaperAction(method: string, path: string): boolean {
-  if (method === 'GET') return false;
-  const p = path.split('?')[0]!;
-  return p.startsWith('/paper/') || p.endsWith('/paper-entry') || /\/exit$/.test(p);
-}
+export { isPaperAction } from './offlineGuard';
