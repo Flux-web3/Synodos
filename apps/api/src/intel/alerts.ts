@@ -220,24 +220,113 @@ async function alertsInLastHour(q: Queryable, userId: string, now: Date): Promis
   return Number(rows[0]?.n ?? 0);
 }
 
-/** Browser-channel outcome reported by the user's own browser (idempotent; only forward transitions). */
-export const BROWSER_STATUSES = [
-  'SHOWN',
-  'PERMISSION_DENIED',
-  'UNSUPPORTED',
-  'FAILED',
-  'SKIPPED_EXPIRED',
-] as const;
-export async function recordBrowserStatus(
+/**
+ * Browser alert channel (Build 4, migration 0014). States never overstate what happened in the browser:
+ *   NOT_ATTEMPTED → (one client claims) ATTEMPTING → API_INVOKED | FAILED
+ *   NOT_ATTEMPTED → PERMISSION_DENIED | PERMISSION_NOT_GRANTED | UNSUPPORTED | SKIPPED_* (terminal)
+ * API_INVOKED means the Notification API accepted the call; whether the user saw it is unknown and is
+ * never claimed. This is the in-page Notification API, not Web Push (not implemented). The database
+ * enforces forward-only transitions (alerts_browser_status_guard).
+ */
+export const BROWSER_PERMISSIONS = ['granted', 'denied', 'default', 'unsupported'] as const;
+export type BrowserPermission = (typeof BROWSER_PERMISSIONS)[number];
+export const BROWSER_OUTCOMES = ['API_INVOKED', 'FAILED'] as const;
+
+export interface BrowserAttemptResult {
+  /** true only for the single client that won the claim: it may now call the Notification API. */
+  invoke: boolean;
+  status: string;
+}
+
+/**
+ * Decide whether this client may raise a browser notification for an alert, re-checking everything at
+ * the moment of display: the browser's CURRENT permission (sent by the client, read just before the call),
+ * expiry, the user's in-app opt-out and per-kind preference, quiet hours, whether the alerted version was
+ * superseded, and CURRENT alert rights for the version's sources (R1; under a shared lock). Exactly one
+ * client wins across tabs and devices (conditional NOT_ATTEMPTED → ATTEMPTING). Returns null when the alert
+ * is not the user's.
+ */
+export async function claimBrowserAttempt(
+  db: Db,
+  userId: string,
+  alertId: string,
+  permission: BrowserPermission,
+  now: Date,
+): Promise<BrowserAttemptResult | null> {
+  return withTransaction(db, async (tx) => {
+    const { rows } = await tx.query<{
+      kind: AlertKind;
+      version: number;
+      expires_at: Date;
+      browser_status: string;
+      current_version: number;
+      content: SignalVersionContent;
+      enabled: boolean | null;
+      pref: boolean | null;
+      quiet_start_minute: number | null;
+      quiet_end_minute: number | null;
+      timezone: string | null;
+    }>(
+      `SELECT a.kind, a.version, a.expires_at, a.browser_status, s.current_version, v.content,
+              p.enabled, CASE a.kind WHEN 'ENTRY_TRIGGERED' THEN p.entry_triggered WHEN 'EXIT_TRIGGERED' THEN p.exit_triggered
+                                     WHEN 'INVALIDATED' THEN p.invalidated WHEN 'EXPIRED' THEN p.expired END AS pref,
+              p.quiet_start_minute, p.quiet_end_minute, us.timezone
+         FROM alerts a JOIN signals s ON s.signal_id = a.signal_id
+         JOIN signal_versions v ON v.signal_id = a.signal_id AND v.version = a.version
+         LEFT JOIN alert_preferences p ON p.user_id = a.user_id
+         LEFT JOIN user_settings us ON us.user_id = a.user_id
+        WHERE a.id = $1 AND a.user_id = $2`,
+      [alertId, userId],
+    );
+    const a = rows[0];
+    if (!a) return null;
+    if (a.browser_status !== 'NOT_ATTEMPTED') return { invoke: false, status: a.browser_status };
+    let decided: string;
+    if (permission === 'unsupported') decided = 'UNSUPPORTED';
+    else if (permission === 'denied') decided = 'PERMISSION_DENIED';
+    else if (permission !== 'granted')
+      decided = 'PERMISSION_NOT_GRANTED'; // never prompted automatically
+    else if (a.expires_at.getTime() <= now.getTime()) decided = 'SKIPPED_EXPIRED';
+    else if (!a.enabled || !a.pref) decided = 'SKIPPED_OPTED_OUT';
+    else if (
+      inQuietHours(minuteOfDay(now, a.timezone ?? 'UTC'), a.quiet_start_minute, a.quiet_end_minute)
+    )
+      decided = 'SKIPPED_QUIET';
+    else if (a.current_version > a.version) decided = 'SKIPPED_SUPERSEDED';
+    else {
+      const sources = contentSources(a.content);
+      await lockSources(tx, sources, 'shared');
+      const rights = await new RightsEvaluator(tx, now).evaluate(sources, 'ALERT');
+      decided = rights.allowed ? 'ATTEMPTING' : 'SKIPPED_RIGHTS';
+    }
+    const upd = await tx.query(
+      `UPDATE alerts SET browser_status = $3, browser_updated_at = now()
+        WHERE id = $1 AND user_id = $2 AND browser_status = 'NOT_ATTEMPTED'`,
+      [alertId, userId, decided],
+    );
+    if (!upd.rowCount) {
+      // Another tab or device decided first.
+      const { rows: cur } = await tx.query<{ browser_status: string }>(
+        `SELECT browser_status FROM alerts WHERE id = $1`,
+        [alertId],
+      );
+      return { invoke: false, status: cur[0]?.browser_status ?? 'UNKNOWN' };
+    }
+    return { invoke: decided === 'ATTEMPTING', status: decided };
+  });
+}
+
+/** The claiming client reports what the Notification API did (only from ATTEMPTING). */
+export async function recordBrowserOutcome(
   q: Queryable,
   userId: string,
   alertId: string,
-  status: (typeof BROWSER_STATUSES)[number],
+  outcome: (typeof BROWSER_OUTCOMES)[number],
 ): Promise<boolean> {
   const { rowCount } = await q.query(
     `UPDATE alerts SET browser_status = $3, browser_updated_at = now()
-      WHERE id = $1 AND user_id = $2 AND browser_status IN ('NOT_ATTEMPTED', 'FAILED')`,
-    [alertId, userId, status],
+      WHERE id = $1 AND user_id = $2 AND browser_status = 'ATTEMPTING'`,
+    [alertId, userId, outcome],
   );
   return (rowCount ?? 0) > 0;
 }

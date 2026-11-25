@@ -9,7 +9,12 @@ import type { Db, Queryable } from '../db/pool';
 import { withSnapshot } from '../db/pool';
 import { AppError } from '../errors';
 import { authOf, requireAuth } from '../http/security';
-import { BROWSER_STATUSES, recordBrowserStatus } from './alerts';
+import {
+  BROWSER_OUTCOMES,
+  BROWSER_PERMISSIONS,
+  claimBrowserAttempt,
+  recordBrowserOutcome,
+} from './alerts';
 import { loadBars } from './catalog';
 import { contentSources, RightsEvaluator } from './currentRights';
 import { decodeCursor, encodeCursor, filterHash, PageQuery } from './cursor';
@@ -936,16 +941,26 @@ export function registerIntelRoutes(
     return { id, read: true };
   });
 
+  // Browser channel, step 1: the client sends the permission it read just now; the server re-checks
+  // expiry, opt-out, quiet hours, supersession and current rights, and lets exactly one client invoke.
+  app.post('/alerts/:id/browser-attempt', guard, async (req) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    const { permission } = z.object({ permission: z.enum(BROWSER_PERMISSIONS) }).parse(req.body);
+    const r = await claimBrowserAttempt(db, authOf(req).user.id, id, permission, now());
+    if (!r) throw new AppError('NOT_FOUND', 404, 'Alert not found');
+    return { id, ...r };
+  });
+  // Step 2: the claiming client reports what the Notification API did (API_INVOKED is not "seen").
   app.post('/alerts/:id/browser-status', guard, async (req) => {
     const { id } = z.object({ id: z.uuid() }).parse(req.params);
-    const { status } = z.object({ status: z.enum(BROWSER_STATUSES) }).parse(req.body);
+    const { status } = z.object({ status: z.enum(BROWSER_OUTCOMES) }).parse(req.body);
     const userId = authOf(req).user.id;
     const owned = await db.query(`SELECT 1 FROM alerts WHERE id = $1 AND user_id = $2`, [
       id,
       userId,
     ]);
     if (!owned.rowCount) throw new AppError('NOT_FOUND', 404, 'Alert not found');
-    return { id, recorded: await recordBrowserStatus(db, userId, id, status) };
+    return { id, recorded: await recordBrowserOutcome(db, userId, id, status) };
   });
 
   // ---------------------------------------------------------------- performance

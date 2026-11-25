@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { setDisplayTimeZone } from '@/lib/format';
 import { clearClientCaches } from '@/lib/pwa';
+import { AlertNotifier } from './AlertNotifier';
 import { OfflineBanner } from './Pwa';
 import { PaperBadge } from './ui';
 
@@ -101,6 +102,7 @@ export function AppShell({
         </header>
         <main className="content" id="main">
           <OfflineBanner />
+          <AlertNotifier />
           {children}
         </main>
       </div>

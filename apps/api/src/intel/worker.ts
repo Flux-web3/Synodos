@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/pool';
 import {
-  claimJobs,
+  claimJobsDetailed,
+  type QueueClaimReason,
   JOB_LEASE_MS,
   releaseJob,
   runClaimedJob,
@@ -47,6 +48,8 @@ export class JobWorker {
   private failed = 0;
   private lastClaimAt: Date | null = null;
   private lastError: string | null = null;
+  /** Count of candidate queues per claim outcome in the last claim (e.g. QUEUE_AT_CAPACITY). */
+  private lastClaimReasons: Partial<Record<QueueClaimReason, number>> = {};
   private readonly clock: () => Date;
   private readonly leaseMs: number;
 
@@ -70,6 +73,7 @@ export class JobWorker {
       failed: this.failed,
       lastClaimAt: this.lastClaimAt?.toISOString() ?? null,
       lastError: this.lastError,
+      lastClaimReasons: this.lastClaimReasons,
     };
   }
   /** Liveness: the loop is alive. Readiness: RUNNING and claiming recently. */
@@ -133,11 +137,20 @@ export class JobWorker {
         }
         const free = this.o.concurrency - this.inFlight.size;
         if (free > 0) {
-          const jobs = await claimJobs(this.db, this.id, Math.min(free, this.o.batchSize), now, {
-            leaseMs: this.leaseMs,
-            perQueueRunning: this.o.perQueueRunning,
-          });
+          const { jobs, queues } = await claimJobsDetailed(
+            this.db,
+            this.id,
+            Math.min(free, this.o.batchSize),
+            now,
+            {
+              leaseMs: this.leaseMs,
+              perQueueRunning: this.o.perQueueRunning,
+            },
+          );
           this.lastClaimAt = now;
+          this.lastClaimReasons = {};
+          for (const q of queues)
+            this.lastClaimReasons[q.reason] = (this.lastClaimReasons[q.reason] ?? 0) + 1;
           for (const job of jobs) {
             const done = runClaimedJob(
               this.db,

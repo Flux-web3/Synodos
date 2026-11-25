@@ -47,6 +47,25 @@ export async function opsStatus(q: Queryable, now: Date = new Date()) {
               (SELECT count(*) FROM catalog_entity_state WHERE status = 'ERROR')::int AS catalog_errors`,
     ),
   ];
+  // Per-queue capacity: live RUNNING vs the shared limit, due backlog and its oldest wait (fairness view).
+  const queues = await q.query<{
+    queue: string;
+    running: number;
+    due: number;
+    limit: number;
+    oldest_wait_seconds: string | null;
+  }>(
+    `WITH q AS (SELECT DISTINCT queue FROM jobs WHERE status IN ('QUEUED', 'RUNNING'))
+     SELECT q.queue,
+            (SELECT count(*)::int FROM jobs j WHERE j.queue = q.queue AND j.status = 'RUNNING' AND j.locked_until >= $1) AS running,
+            (SELECT count(*)::int FROM jobs j WHERE j.queue = q.queue AND j.status = 'QUEUED' AND j.run_after <= $1) AS due,
+            COALESCE((SELECT max_running FROM queue_limits l WHERE l.queue = q.queue),
+                     (SELECT max_running FROM queue_limits WHERE queue = '*'), 0) AS "limit",
+            (SELECT EXTRACT(EPOCH FROM ($1::timestamptz - min(run_after)))::bigint::text FROM jobs j
+              WHERE j.queue = q.queue AND j.status = 'QUEUED' AND j.run_after <= $1) AS oldest_wait_seconds
+       FROM q ORDER BY 1 LIMIT 200`,
+    [now.toISOString()],
+  );
   const errorCats = await q.query<{ kind: string; category: string; n: string }>(
     `SELECT kind, COALESCE(last_error_category, 'UNKNOWN') AS category, count(*)::text AS n FROM jobs
       WHERE status = 'DEAD' OR (status = 'QUEUED' AND attempts > 0 AND last_error_category IS NOT NULL AND last_error_category NOT LIKE 'DEFERRED:%')
@@ -56,6 +75,7 @@ export async function opsStatus(q: Queryable, now: Date = new Date()) {
     asOf: now.toISOString(),
     jobs: byKind.rows,
     oldestQueuedSeconds: oldest.rows,
+    queues: queues.rows,
     processing24h: stats.rows,
     errorCategories: errorCats.rows,
     workers: workers.rows,
@@ -111,4 +131,53 @@ export async function retryDeadJobs(
     return rows.length;
   });
   return { requeued, correlationId };
+}
+
+/**
+ * Change a queue's shared running-job limit ('*' is the default for queues without their own row).
+ * Takes the queue's claim lock so the change and in-flight claim decisions serialise; jobs already running
+ * keep running (no pre-emption) and new claims wait until the queue is back under the new limit. Audited and
+ * recorded in append-only queue_limit_events.
+ */
+export async function setQueueLimit(
+  db: Db,
+  queue: string,
+  maxRunning: number,
+): Promise<{ queue: string; oldLimit: number | null; newLimit: number; correlationId: string }> {
+  if (!Number.isInteger(maxRunning) || maxRunning < 0 || maxRunning > 1000)
+    throw new RangeError('limit must be an integer between 0 and 1000');
+  const correlationId = randomUUID();
+  return withTransaction(db, async (tx) => {
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended('jobq:' || $1, 0))`, [queue]);
+    const { rows } = await tx.query<{ max_running: number }>(
+      `SELECT max_running FROM queue_limits WHERE queue = $1 FOR UPDATE`,
+      [queue],
+    );
+    const oldLimit = rows[0]?.max_running ?? null;
+    await tx.query(
+      `INSERT INTO queue_limits (queue, max_running) VALUES ($1, $2)
+       ON CONFLICT (queue) DO UPDATE SET max_running = EXCLUDED.max_running, updated_at = now()`,
+      [queue, maxRunning],
+    );
+    await tx.query(
+      `INSERT INTO queue_limit_events (queue, old_limit, new_limit, correlation_id) VALUES ($1, $2, $3, $4)`,
+      [queue, oldLimit, maxRunning, correlationId],
+    );
+    await audit(tx, {
+      actorType: 'SYSTEM',
+      actorId: null,
+      subjectUserId: null,
+      action: 'ops.queue_limit_changed',
+      entityType: 'queue_limits',
+      entityId: queue,
+      correlationId,
+      metadata: {
+        operatorInitiated: true,
+        authenticatedOperator: false,
+        oldLimit,
+        newLimit: maxRunning,
+      },
+    });
+    return { queue, oldLimit, newLimit: maxRunning, correlationId };
+  });
 }

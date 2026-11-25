@@ -264,7 +264,11 @@ describe('job runtime: leases, fencing, fairness, retries', () => {
 
   it('competing claimers never receive the same job', async () => {
     await drainKind();
-    for (let i = 0; i < 60; i += 1) await enq('compete');
+    // Uniqueness, not capacity, is under test here: give this queue room for all 60 (queue_limits row).
+    await db().query(
+      `INSERT INTO queue_limits (queue, max_running) VALUES ('q:compete', 100) ON CONFLICT (queue) DO UPDATE SET max_running = 100`,
+    );
+    for (let i = 0; i < 60; i += 1) await enq('compete', { queue: 'q:compete' });
     const seen: string[] = [];
     for (let round = 0; round < 5; round += 1) {
       const batches = await Promise.all(
@@ -928,23 +932,45 @@ describe('user lists: keyset pagination and tenant isolation', () => {
       alertUser.userId,
     ]);
     const id = rows[0].id as string;
-    expect(
-      (await other.client.post(`/alerts/${id}/browser-status`, { status: 'SHOWN' })).statusCode,
-    ).toBe(404);
+    for (const path of ['browser-attempt', 'browser-status'])
+      expect(
+        (
+          await other.client.post(`/alerts/${id}/${path}`, {
+            permission: 'granted',
+            status: 'API_INVOKED',
+          })
+        ).statusCode,
+      ).toBe(404);
     expect((await other.client.post(`/alerts/${id}/read`, {})).statusCode).toBe(404);
     // A cursor minted for one user's list does not reveal anything to another.
     const page = (await alertUser.client.get('/alerts?limit=2')).json();
     expect(
       (await other.client.get(`/alerts?limit=2&cursor=${page.nextCursor}`)).json().items,
     ).toHaveLength(0);
-    // The owner's browser outcome is recorded once (forward-only).
-    const own = await alertUser.client.post(`/alerts/${id}/browser-status`, { status: 'SHOWN' });
-    expect(own.json()).toMatchObject({ recorded: true });
+    // The owner's browser attempt is decided once (forward-only). At this clock (2031) the alert has
+    // expired, so the server refuses the browser notification whatever the permission.
+    const own = await alertUser.client.post(`/alerts/${id}/browser-attempt`, {
+      permission: 'granted',
+    });
+    expect(own.json()).toMatchObject({ invoke: false, status: 'SKIPPED_EXPIRED' });
     expect(
-      (await alertUser.client.post(`/alerts/${id}/browser-status`, { status: 'FAILED' })).json(),
+      (
+        await alertUser.client.post(`/alerts/${id}/browser-attempt`, { permission: 'granted' })
+      ).json(),
+    ).toMatchObject({ invoke: false, status: 'SKIPPED_EXPIRED' });
+    // No outcome can be reported for an attempt that was never claimed.
+    expect(
+      (
+        await alertUser.client.post(`/alerts/${id}/browser-status`, { status: 'API_INVOKED' })
+      ).json(),
     ).toMatchObject({ recorded: false });
+    for (const body of [{ status: 'SHOWN' }, { status: 'PWNED' }])
+      expect((await alertUser.client.post(`/alerts/${id}/browser-status`, body)).statusCode).toBe(
+        400,
+      );
     expect(
-      (await alertUser.client.post(`/alerts/${id}/browser-status`, { status: 'PWNED' })).statusCode,
+      (await alertUser.client.post(`/alerts/${id}/browser-attempt`, { permission: 'maybe' }))
+        .statusCode,
     ).toBe(400);
   });
 });
