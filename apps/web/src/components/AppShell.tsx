@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { setDisplayTimeZone } from '@/lib/format';
+import { clearClientCaches } from '@/lib/pwa';
+import { OfflineBanner } from './Pwa';
 import { PaperBadge } from './ui';
 
 const NAV: { section: string; items: { href: string; label: string }[] }[] = [
@@ -12,6 +14,7 @@ const NAV: { section: string; items: { href: string; label: string }[] }[] = [
   {
     section: 'Signals',
     items: [
+      { href: '/discover', label: 'Discover' },
       { href: '/signals', label: 'Signals' },
       { href: '/watchlist', label: 'Watchlist' },
       { href: '/alerts', label: 'Alerts' },
@@ -52,6 +55,7 @@ export function AppShell({
     try {
       await api('/auth/logout', { method: 'POST', body: {} });
     } finally {
+      await clearClientCaches();
       window.location.assign('/login');
     }
   }
@@ -96,6 +100,7 @@ export function AppShell({
           </div>
         </header>
         <main className="content" id="main">
+          <OfflineBanner />
           {children}
         </main>
       </div>

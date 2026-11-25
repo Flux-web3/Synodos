@@ -2,7 +2,7 @@
 
 import Decimal from 'decimal.js';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { EmptyState, ErrorNotice, KV, Loading } from '@/components/ui';
 import {
@@ -25,6 +25,7 @@ import {
   type Publication,
   type SignalContent,
 } from '@/lib/intel';
+import { useOnline } from '@/lib/online';
 import { useApi } from '@/lib/useApi';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
 
@@ -105,6 +106,7 @@ function PaperEntry({
   } | null>(null);
   const bodyFor = useIdempotentBody<{ idempotencyKey: string; quantity: string }>();
   const valid = isDecimalInput(quantity) && quantity !== '0';
+  const online = useOnline();
   async function submit() {
     setBusy(true);
     setError(null);
@@ -164,11 +166,16 @@ function PaperEntry({
       <button
         type="button"
         className="btn"
-        disabled={!valid || !confirmed || busy}
+        disabled={!valid || !confirmed || busy || !online}
         onClick={submit}
       >
         {busy ? 'Submitting…' : 'Open paper position'}
       </button>
+      {!online && (
+        <p className="small" role="status" data-testid="paper-entry-offline">
+          You are offline: paper entry is disabled and nothing will be sent later.
+        </p>
+      )}
       <ErrorNotice error={error} />
     </div>
   );
@@ -178,6 +185,8 @@ export default function SignalDetailPage() {
   const { signalId } = useParams<{ signalId: string }>();
   const d = useApi<Detail>(`/signals/${signalId}`);
   const [venue, setVenue] = useState<string | null>(null);
+  const requested = Number(useSearchParams().get('v') ?? '0');
+  const online = useOnline();
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <ErrorNotice error={d.error} />;
   if (!d.data) return null;
@@ -213,6 +222,18 @@ export default function SignalDetailPage() {
         <WatchToggle propositionId={signal.proposition_id} watched={signal.watched} />
       </div>
       <ExperimentalNotice />
+      {requested > 0 && requested < signal.current_version && (
+        <div className="notice notice-warn" role="status" data-testid="version-banner">
+          You opened version {requested} (for example from an alert). This signal has changed since:
+          version {signal.current_version} is shown below, and only the current version can be used
+          for a paper entry.
+        </div>
+      )}
+      {!online && (
+        <p className="notice notice-error small" data-testid="detail-not-current">
+          Offline: this signal was loaded earlier and is not current. Paper entry is disabled.
+        </p>
+      )}
 
       <section className="card">
         <h2>Signal</h2>

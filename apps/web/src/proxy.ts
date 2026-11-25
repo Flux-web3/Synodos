@@ -9,6 +9,17 @@ import {
 } from '@/lib/stagingGate';
 
 const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password'];
+/** Installable-app assets: static, user-independent, needed before sign-in (still behind the staging gate). */
+const PWA_PUBLIC = [
+  '/sw.js',
+  '/manifest.webmanifest',
+  '/offline.html',
+  '/offline.css',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png',
+];
 const SESSION_COOKIES = ['synodos_session', '__Host-synodos_session'];
 
 /** Generic refusal: identical for every gated path, so it reveals nothing about routes or config. */
@@ -60,6 +71,9 @@ export async function proxy(request: NextRequest) {
     request.headers.has('next-router-prefetch') || request.headers.get('purpose') === 'prefetch';
   if (isPrefetch) return NextResponse.next();
 
+  // Static PWA files: no session needed and no CSP nonce (they are not HTML documents with scripts).
+  if (PWA_PUBLIC.includes(pathname)) return NextResponse.next();
+
   const isPublic =
     pathname === STAGING_ACCESS_PAGE ||
     pathname.startsWith(`${STAGING_ACCESS_PAGE}/`) ||
@@ -84,6 +98,10 @@ export async function proxy(request: NextRequest) {
     "img-src 'self' blob: data:",
     "font-src 'self'",
     "connect-src 'self'",
+    // 'strict-dynamic' makes browsers ignore 'self' in script-src, so the service worker and the web
+    // app manifest need their own same-origin directives.
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -390,7 +390,7 @@ export function buildSyntheticUniverse(opts: {
       propositions.push({
         propositionId: `u${pad(i)}-${category.toLowerCase()}-${resolveAt.slice(0, 10)}`,
         kind: 'BINARY_EVENT',
-        title: `Will ${terms.event}? (fictional)`,
+        title: `${terms.event} (fictional)`,
         category,
         featureInstruments: [],
         terms: malformed ? ({ ...terms, resolveAt: 'never' } as BinaryEventTerms) : terms,

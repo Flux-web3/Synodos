@@ -38,6 +38,8 @@ const apiEnv = (origin: string) => ({
   PUBLIC_WEB_URL: origin,
   MAIL_TRANSPORT: 'console',
   AUTH_RATE_LIMIT_PER_MINUTE: '200',
+  // 50 generated propositions on top of the curated fixtures, so discovery and cursor paging span pages.
+  INTEL_UNIVERSE: 'small',
 });
 
 /** API process. Only the first one resets the database; the second waits for it, then serves. */

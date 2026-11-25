@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { isDecimalInput, newIdempotencyKey } from '@/lib/format';
 import type { TradeResult } from '@/lib/types';
 import { ErrorNotice } from './ui';
+import { useOnline } from '@/lib/online';
 
 const REASONS = [
   'USER_ACTION',
@@ -30,6 +31,7 @@ export function ExitForm({
   bestBid: string | null;
   onDone: (r: TradeResult) => void;
 }) {
+  const online = useOnline();
   const [quantity, setQuantity] = useState('');
   const [limitPrice, setLimitPrice] = useState(bestBid ?? '');
   const [reason, setReason] = useState('USER_ACTION');
@@ -111,7 +113,7 @@ export function ExitForm({
         />
       </div>
       <div>
-        <button className="btn btn-danger" type="submit" disabled={!valid || busy}>
+        <button className="btn btn-danger" type="submit" disabled={!valid || busy || !online}>
           {busy ? 'Exiting…' : 'Submit paper exit (IOC)'}
         </button>
       </div>

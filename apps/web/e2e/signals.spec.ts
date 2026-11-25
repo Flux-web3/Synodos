@@ -25,10 +25,12 @@ function watchConsole(page: Page): string[] {
 }
 
 /** Signals are produced by the pipeline at startup (server) or on first request (serverless). */
-async function openSignalsUntil(page: Page, filter: string, title: RegExp) {
+async function openSignalsUntil(page: Page, filter: string, title: RegExp, search: string) {
   await expect(async () => {
     await page.goto('/signals');
     await page.getByRole('tab', { name: filter }).click();
+    // The feed is paged and the universe is larger than one page: narrow it like a user would.
+    await page.getByRole('searchbox', { name: 'Search' }).fill(search);
     await expect(page.getByTestId('signal-card').filter({ hasText: title }).first()).toBeVisible({
       timeout: 3_000,
     });
@@ -40,7 +42,7 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
 }) => {
   const errors = watchConsole(page);
   await register(page);
-  await openSignalsUntil(page, 'Entry triggered', /MCK index ≥ 1,550\.00/);
+  await openSignalsUntil(page, 'Entry triggered', /MCK index ≥ 1,550\.00/, 'MCK');
   await expect(page.getByText('Experimental, synthetic, paper only.')).toBeVisible();
   const card = page
     .getByTestId('signal-card')
@@ -78,7 +80,7 @@ test('restricted and stale sources are NO TRADE with reasons; withheld details o
   page,
 }) => {
   await register(page);
-  await openSignalsUntil(page, 'No trade', /SYN on Exchange Z/);
+  await openSignalsUntil(page, 'No trade', /SYN on Exchange Z/, 'SYN');
   const z = page
     .getByTestId('signal-card')
     .filter({ hasText: /SYN on Exchange Z/ })
@@ -102,7 +104,14 @@ test('restricted and stale sources are NO TRADE with reasons; withheld details o
 
 test('watchlist, venue match grades and opt-in alert preferences persist', async ({ page }) => {
   await register(page);
-  await page.goto('/watchlist');
+  // Build 3: the full catalogue lives in Discover; the watchlist shows only what the user watches.
+  await expect(async () => {
+    await page.goto('/discover');
+    await page.getByTestId('discover-search').fill('MCK');
+    await expect(page.getByTestId('proposition-prop-mck-lt-1300-2027-03-31')).toBeVisible({
+      timeout: 3_000,
+    });
+  }).toPass({ timeout: 45_000 });
   const prop = page.getByTestId('proposition-prop-mck-lt-1300-2027-03-31');
   await expect(prop).toContainText('RELATED');
   await expect(prop).toContainText('EXACT');
@@ -141,7 +150,7 @@ test('mobile: signal feed and detail fit a phone screen; another user sees none 
   });
   const page = await ctx.newPage();
   await register(page);
-  await openSignalsUntil(page, 'Entry triggered', /MCK index/);
+  await openSignalsUntil(page, 'Entry triggered', /MCK index/, 'MCK');
   const overflow = async () =>
     page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

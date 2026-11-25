@@ -1,5 +1,7 @@
 'use client';
 
+import { isOnline, isPaperAction } from './online';
+
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown; requestId?: string };
 }
@@ -25,6 +27,15 @@ export async function api<T>(
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const method = init.method ?? 'GET';
+  // Offline: a paper action is refused here, before any request exists. It is never queued, stored or
+  // replayed on reconnect (the service worker does not intercept /api at all).
+  if (isPaperAction(method, path) && !isOnline())
+    throw new ApiError(0, {
+      error: {
+        code: 'OFFLINE',
+        message: 'You are offline. Paper actions are disabled until the connection returns.',
+      },
+    });
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
