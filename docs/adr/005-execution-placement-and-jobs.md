@@ -5,7 +5,7 @@
 ## Decision (Sprint 0)
 * Paper execution runs **in-process in the API** behind an `ExecutionPort` interface, synchronously after the report transaction commits.
 * The durable intent is the `orders` row in `AUTHORIZED` state, written in the same transaction as the Trade Decision Report. If the process dies between commit and simulation, the order remains `AUTHORIZED` and is visible for reconciliation; it is never silently dropped or resubmitted under a new id.
-* No Redis, no Supabase Queues (Public Alpha), no Render Workflows yet.
+* Current implementation uses the PostgreSQL outbox/jobs path; it does not use or require Redis, Supabase Queues, Render Workflows, a separate Render worker or a paid external queue/scheduler.
 
 ## Amendment — 22 Nov 2026 (finding D5)
 * A **stale-order reconciler** (`trading/reconciler.ts`) closes the crash window: stale `AUTHORIZED` orders are
