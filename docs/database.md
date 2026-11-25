@@ -119,7 +119,8 @@ See `docs/signal-to-paper-mvp.md` and ADR-015.
 
 **Propositions**
 - `kind` adds `BINARY_EVENT`.
-- Generated `asset_id` and `search_tsv` columns, with discovery, category, asset and GIN search indexes.
+- Generated `asset_id` and `search_tsv` columns, with discovery, category and asset indexes. There is no GIN
+  index: search is a filtered keyset scan (see `docs/perf/README.md`).
 
 **Append-only tables**
 - `venue_listing_versions`: wording, terms hash and ACTIVE/DELISTED per version (backfilled from
@@ -156,10 +157,16 @@ See `docs/signal-to-paper-mvp.md` and ADR-015.
 Index justification (EXPLAIN ANALYZE with and without each index): `docs/perf/README.md`.
 Retention: `docs/multi-market-platform.md` §3.
 
-## Not yet in the schema (deliberately)
+## Not yet implemented (deliberately)
 
-RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider
-output, privacy processing inventory (SYN-71), raw high-frequency market data (out of the transactional path).
+- PostgreSQL RLS policies / a Supabase-specific tenancy layer (pending DEC-011, ADR-004 and a deployed
+  Supabase project). Current `user_id` scoping, application authorization, grants and cross-tenant
+  negative tests are implemented; do not describe these as RLS.
+- Research-provider output and the privacy processing inventory (SYN-71).
+- Raw high-frequency market data, intentionally excluded from the transactional database.
+
+Forecasts, proposition resolutions and paper settlements are already in migration 0012. They are not
+outstanding schema work.
 
 ## Account deletion
 

@@ -333,59 +333,47 @@ Findings from PR #4 comment 7116890776, all fixed on the PR branch:
   - local drain: 3 fail;
   - S12 and S11 re-checked: 1 each.
 
-## Signal-to-Paper MVP (Observe + Paper), stacked on PR #4 (24 Nov 2026)
+## Signal-to-Paper MVP (Observe + Paper), PR #5 — 24 November 2026
 
-Branch `feat/signal-to-paper-mvp`, based on PR #4 head `4e93100`. PR #4 itself is unchanged and not
-merged.
+**Delivery state:** PR [#5](https://github.com/Flux-web3/Synodos/pull/5) is open and unmerged at head
+`d888846f27fd425b86f599c97aef8174d0f3d4b9`, stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4)
+(head `4e931007a6fcd450a8331fd8abc50f5c11ab6205`). Hosted CI run
+[45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486) passed on the exact PR #5
+head. Nothing is deployed or provisioned. The feature set below is branch code, not a merged `main`
+release.
 
-**Delivered (local verification; not deployed):**
-- **Domain:** observations and quality, features, event semantics and matching, lifecycle, strategies,
-  venue actions, publication gates and exit rules.
-- **Fixtures:**
-  - a second synthetic venue (`mock_alt`) and a composite provider;
-  - a synthetic underlying: MCK index / spot / perpetual, a stale SYN index, and Exchange Z with
-    restricted rights.
-- **Schema:** migration 0012 with grants and lockdown.
-- **Pipeline:** PostgreSQL job outbox and catalogue sync, then rights-aware ingestion, then the signal
-  engine and registry.
-- **Paper loop:**
-  - opt-in, deduplicated, kind-aware alerts;
-  - paper entry from a signal venue action (Transaction A link);
-  - automated system-attributed exits;
-  - synthetic settlement (once, by PK);
-  - forecast persistence, scoring and a walk-forward replay harness with a look-ahead guard.
-- **Operations:** audited kill-switch CLI.
-- **API and web:**
-  - API routes;
-  - web pages for signals, signal detail, watchlist/venue comparison, alerts (browser-notification
-    consent) and performance;
-  - dashboard card;
-  - the report shows the frozen signal.
-- **Docs:** `docs/signal-to-paper-mvp.md`, ADR-015.
+**Implemented on synthetic fixtures; locally verified and CI-tested:**
+- Observation quality/features; threshold semantics; EXACT / reviewed EQUIVALENT / RELATED / UNVERIFIED
+  contract matching; immutable signal versions and state events.
+- Per-listing, venue-isolated SignalVenueAction plans using only that venue's books, fees and rules.
+- Rights-aware ingestion/publication, with current rights revalidated at display, alert and paper-entry
+  time; unknown, malformed, conflicting, expired, revoked or missing-purpose policies fail closed.
+- PostgreSQL migration 0012, outbox/jobs, signal registry, deduplicated opt-in in-app/browser notifications.
+- Signal-linked paper entry with report-before-submit in Transaction A, system-attributed exits,
+  synthetic resolution/settlement and forecast scoring/replay with a look-ahead guard.
+- Signal feed/detail, venue comparison, watchlist, alerts and performance views; audited kill-switch CLI.
 
-**Defects found during the build and fixed with regression tests:**
-1. Job claims returned rows in no guaranteed order, so generation could run before ingestion and
-   abstain as STALE. Claims are now processed in enqueue order; the mutant fails 8 tests.
-2. **Real-clock quote race.** The run start preceded each venue fetch, so fresh quotes read as "from
-   the future" and were marked STALE.
-   - Freshness is now measured at each venue's fetch time.
-   - A ticking-clock test was added; the mutant fails it.
-   - This was invisible with fixed test clocks and was found by E2E on the real clock.
-3. Job `run_after` used the database clock while claims used the injected clock. Every enqueue now
-   takes the caller's clock.
-4. Snapshot ids for `mock_alt` carried a `mock:` prefix. They now use the venue id, for honest
-   provenance.
-5. **Pre-existing flake in PR #4's gate E2E.** The "tampered MAC" case replaced the last two characters
-   with `AA`, which is a no-op when the MAC already ends in `AA`. The tamper now always changes a
-   character. The fix is on this branch only.
+**Defects corrected with regression coverage:** job ordering; real-clock quote freshness; caller/database
+clock mismatch; synthetic snapshot provenance; PR #4 tampered-MAC E2E flake; and R1, which had reused
+generation-time rights as current authorization. Policy updates and consuming actions now synchronize;
+historical signal provenance remains immutable.
 
-**Test changes, made deliberately (not weakened):**
-- The market count changed 7 → 15 for the new fixtures, with an assertion on both synthetic venues.
-- The venue registry list now includes `mock_alt`. The rights test still allows ALLOW only for
-  synthetic `DEVELOPMENT_MOCK` venues, and now asserts that role.
-- The route guard exemption is exact: only `signals`.
+**Latest verification on this head:** format/lint/typecheck/build pass; domain 149, venues 14, API 173,
+scripts 24; database lockdown pass; runtime-negative 27/27; Supabase/Neon emulation and transaction
+pooler tests pass; HTTP E2E 25/25, embedded 14/14, embedded-staging 8/8; rights regression tests and
+mutation checks pass. Hosted CI run 45395168486 is green on `d888846`. Earlier run 45351595511 passed on
+the superseded `ca37f96` head and is not current-head evidence.
 
-**Mutation checks:** 9 mutants, all killed (`docs/signal-to-paper-mvp.md` §12).
+**Still open:** licensed real-provider data and commercial rights (DEC-015/017); regulatory classification
+of paid/actionable signals (SYN-87); hosting approval under DEC-011 and the $0 constraint; PWA
+installability/offline and push/email (not current MVP scope); model calibration on real data; owner
+acceptance of backlog items in Review. PR #5's fixed 60-second job lease has no heartbeat, per-claim
+ownership token or graceful drain; see `docs/signal-to-paper-mvp.md` §5.2. No item is marked Done
+by this implementation note.
+
+**Important boundary:** commercial/regulatory correspondence has occurred, but no real provider API or
+production data feed is connected, no data licence is signed, and no venue credentials are collected.
+All test market data is synthetic; model outputs are experimental and uncalibrated.
 
 
 ## Build 3 — multi-market intelligence, scalable processing and installable PWA (24–25 Nov 2026)

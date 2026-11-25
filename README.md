@@ -7,6 +7,8 @@ Prediction-market research, intelligence and **paper** trading platform.
 > mock adapter describing **fictional** markets. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md)
 > and [docs/implementation-log.md](docs/implementation-log.md) for exactly what is verified and what is not.
 
+> **Current delivery boundary (24 November 2026):** The default branch still contains the Sprint 0 foundation described below. Signal-to-Paper implementation is on open, unmerged PR [#5](https://github.com/Flux-web3/Synodos/pull/5), stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4). PR #5 head `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486), but these changes are not in `main` and nothing is deployed. The PR implementation uses synthetic data and paper execution only; models remain experimental and uncalibrated. No commercial data rights or regulatory clearance have been obtained.
+
 ## What works today (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.

@@ -21,10 +21,14 @@ The Observe + Paper MVP needs:
 2. **Venue isolation is enforced in code and in the schema:**
    - `buildSignalVenueAction` throws on cross-venue inputs.
    - CHECK constraints forbid ACTIONABLE plans or actionable matches for RELATED/UNVERIFIED grades.
-3. **Rights-aware publication with separate gates:**
-   - The gates are source data, data quality, kill switch and strategy, plus fixed user eligibility
-     (UNKNOWN), order routing (NOT_PERMITTED) and regulatory (NOT_ASSESSED).
-   - Unknown rights mean no ingestion, no computation, withheld display and no alerts.
+3. **Rights-aware publication and use-time authorization:**
+   - Publication gates cover source data, data quality, kill switch and strategy; user eligibility is
+     UNKNOWN, order routing NOT_PERMITTED and regulatory status NOT_ASSESSED.
+   - Generation records immutable source-policy provenance (id, version and hash). At each DISPLAY,
+     ALERT and PAPER_ENTRY, `currentRights.ts` re-evaluates the current policy for the exact use.
+   - Missing, malformed, conflicting, expired, revoked or missing-purpose policies fail closed; the
+     affected data is not ingested/computed/displayed/alerted/entered. Policy updates and use checks
+     synchronize so a concurrent revocation cannot be bypassed. Historical provenance is not rewritten.
 4. **Jobs:**
    - A `jobs` table claimed with `FOR UPDATE SKIP LOCKED`.
    - 60 s leases, bounded exponential backoff and a DEAD state.
