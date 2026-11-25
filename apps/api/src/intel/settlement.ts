@@ -425,16 +425,16 @@ export async function performance(db: Db, userId: string) {
        JOIN propositions p ON p.proposition_id = f.proposition_id
       WHERE r.outcome IN ('YES', 'NO', 'VOID')`,
   );
-  // Datasets are never mixed: every score below is per (dataClass, mode). Only SYNTHETIC exists today.
-  if (rows.some((r) => r.data_class !== 'SYNTHETIC'))
-    throw new Error(
-      'non-synthetic forecasts present: extend the report to score them separately before enabling',
-    );
-  const items = rows.map((r) => ({
-    ...r,
-    probabilityYes: dec(r.probability_yes),
-    outcome: r.outcome,
-  }));
+  // Datasets are never mixed: these scores cover SYNTHETIC forecasts only, per mode. Any other data
+  // class is excluded and counted (it needs its own report before it can be shown), never blended in.
+  const excludedNonSynthetic = rows.filter((r) => r.data_class !== 'SYNTHETIC').length;
+  const items = rows
+    .filter((r) => r.data_class === 'SYNTHETIC')
+    .map((r) => ({
+      ...r,
+      probabilityYes: dec(r.probability_yes),
+      outcome: r.outcome,
+    }));
   const modes = ['LIVE_SYNTHETIC', 'REPLAY'].map((mode) => {
     const xs = items.filter((i) => i.mode === mode);
     return {
@@ -476,7 +476,14 @@ export async function performance(db: Db, userId: string) {
       'All forecasts and outcomes are SYNTHETIC; they say nothing about real markets.',
       'The probability model is EXPERIMENTAL and has not been calibrated; scores below are diagnostics, not evidence of skill.',
       'REPLAY results are historical walk-forward simulations on synthetic data and are reported separately from LIVE_SYNTHETIC.',
+      ...(excludedNonSynthetic
+        ? [
+            `${excludedNonSynthetic} non-synthetic forecast(s) were excluded: they are never combined with synthetic results.`,
+          ]
+        : []),
     ],
+    dataClass: 'SYNTHETIC',
+    excludedNonSynthetic,
     forecasting: modes,
     paper: paper.map((p) => ({
       strategy: p.strategy,

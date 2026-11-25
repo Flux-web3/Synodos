@@ -56,11 +56,13 @@ describe('report retrieval and history', () => {
     expect(Object.keys(r)).toEqual([
       'report',
       'integrity',
+      'signalRights', // null for workspace trades; current rights for signal-derived content otherwise
       'preTrade',
       'execution',
       'postTrade',
       'timeline',
     ]);
+    expect(r.signalRights).toBeNull();
     expect(
       r.timeline
         .filter((x: { phase: string }) => x.phase === 'PRE_TRADE')

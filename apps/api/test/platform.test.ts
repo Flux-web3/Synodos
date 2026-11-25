@@ -838,6 +838,44 @@ describe('settlement and evaluation (signal-eval-v1)', () => {
       else expect(c.triggerRate).not.toBeNull();
     }
     expect(cohorts.some((c) => c.suppressed)).toBe(true);
+
+    // Data classes are never mixed. A non-synthetic forecast is excluded from the synthetic scores and
+    // counted; a non-synthetic evaluation becomes its own dataset and leaves the synthetic one unchanged.
+    const { client } = await registeredClient(t.app);
+    const perfBefore = (await client.get('/performance')).json();
+    const { rows: resolved } = await db().query(
+      `SELECT proposition_id FROM proposition_resolutions WHERE outcome IN ('YES', 'NO') LIMIT 1`,
+    );
+    await db().query(
+      `INSERT INTO forecasts (mode, run_id, proposition_id, probability_yes, probability_low, probability_high, model_version, horizon_seconds, as_of, data_class)
+       VALUES ('REPLAY', 'mix-test', $1, '0.99', '0.98', '1', 'mix-test', 3600, $2, 'VENUE_API')`,
+      [resolved[0].proposition_id, FAR.toISOString()],
+    );
+    const perfAfter = (await client.get('/performance')).json();
+    expect(perfAfter.excludedNonSynthetic).toBe(1);
+    expect(perfAfter.forecasting).toEqual(perfBefore.forecasting);
+    expect(perfAfter.warnings.join(' ')).toMatch(/never combined/);
+    const { rows: unscored } = await db().query(
+      `SELECT v.signal_id, v.version FROM signal_versions v WHERE NOT EXISTS
+         (SELECT 1 FROM signal_evaluations e WHERE e.signal_id = v.signal_id AND e.version = v.version) LIMIT 1`,
+    );
+    const evCols = (
+      await db().query(
+        `SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) AS c FROM information_schema.columns
+          WHERE table_name = 'signal_evaluations' AND column_name NOT IN ('signal_id', 'version', 'data_class')`,
+      )
+    ).rows[0].c as string;
+    await db().query(
+      `INSERT INTO signal_evaluations (signal_id, version, data_class, ${evCols})
+       SELECT $1, $2, 'VENUE_API', ${evCols} FROM signal_evaluations LIMIT 1`,
+      [unscored[0].signal_id, unscored[0].version],
+    );
+    const mixed = await evaluationReport(db(), 'strategy');
+    expect(mixed.datasets.map((d) => `${d.dataClass}|${d.mode}`).sort()).toEqual([
+      'SYNTHETIC|LIVE_SYNTHETIC',
+      'VENUE_API|LIVE_SYNTHETIC',
+    ]);
+    expect(mixed.datasets.find((d) => d.dataClass === 'SYNTHETIC')).toEqual(live.datasets[0]);
   }, 120_000);
 });
 
