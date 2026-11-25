@@ -99,7 +99,7 @@ Full table: [multi-market-platform.md §7](multi-market-platform.md).
 **Cursors:** opaque, bound to the filter hash; forged or replayed cursors return 400. Every user-owned
 list is scoped by `user_id`, with cross-tenant tests.
 
-**PWA ([ADR-017](adr/017-pwa-and-offline-policy.md)):**
+**PWA ([ADR-017](adr/017-pwa-and-offline-policy.md); inactive unless `PWA_ENABLED=true`, default off since Build 4):**
 - The service worker caches static build assets only and never intercepts `/api`, pages, non-GET or
   cross-origin requests.
 - Caches are cleared on sign-in and sign-out.

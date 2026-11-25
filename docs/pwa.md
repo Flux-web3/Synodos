@@ -1,6 +1,22 @@
 # Installable app (PWA) and offline policy
 
 Decision record: [ADR-017](adr/017-pwa-and-offline-policy.md).
+
+> **Product status (Build 4, 25 Nov 2026):** not part of the current MVP (DEC-016). The capability below is
+> implemented and tested but **inactive by default**:
+>
+> | Layer | State |
+> | --- | --- |
+> | Implemented capability | Yes — service worker, manifest, offline page, install UI, cache clearing |
+> | MVP requirement | No (DEC-016; owner docs PR #6) |
+> | Status | Optional / deferred |
+> | Activation | `PWA_ENABLED=true`; needs a founder release decision. Default off |
+>
+> With the flag off: no manifest link, no registration, PWA-only files return 404, the install section is
+> hidden, and any previously registered SYNODOS worker is unregistered and its `synodos-*` caches deleted
+> (`retireServiceWorkers()`). Offline paper refusal and the offline banner apply in both modes.
+> Tests: `staging-gate.spec.ts` (default off, kill switch; mutation MA1 killed); the journeys below run
+> with the flag on.
 Code:
 - `apps/web/public/sw.js`, `manifest.webmanifest`, `offline.html`/`.css`, `icons/`;
 - `src/lib/pwa.ts`, `src/lib/online.ts`, `src/lib/offlineGuard.ts`, `src/components/Pwa.tsx`.
@@ -48,7 +64,9 @@ Code:
   - while the app is open;
   - after the user grants permission;
   - for alerts that have not expired.
-- The outcome is reported back: shown / denied / unsupported / skipped-expired / failed.
+- Build 4 replaced the outcome model: the server grants one exclusive attempt per alert and records
+  API_INVOKED / FAILED / PERMISSION_DENIED / PERMISSION_NOT_GRANTED / UNSUPPORTED / SKIPPED_* — never
+  "shown" or "seen" (see [alerts-browser-channel.md](alerts-browser-channel.md)).
 - Deep links are limited to `/signals/<uuid>?v=<n>`.
 - There is no push service, email or SMS; those channels require owner approval.
 

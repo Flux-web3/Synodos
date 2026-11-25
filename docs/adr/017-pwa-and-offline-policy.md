@@ -1,6 +1,15 @@
 # ADR-017 — Installable PWA with a static-only service worker; no offline trading
 
-**Status:** Proposed · **Traceability:** Build 3 Workstream F · **Detail:** `docs/pwa.md`
+**Status:** Proposed · **Traceability:** Build 3 Workstream F, Build 4 Workstream A · **Detail:** `docs/pwa.md`
+
+> **Build 4 amendment (25 Nov 2026).** DEC-016 keeps PWA installation/offline outside the current MVP and
+> no founder approval to change that is on record. The implementation is therefore isolated, not removed:
+> - `PWA_ENABLED=true` activates it; any other value (the default) leaves it off.
+> - Off means: no manifest link, no worker registration, `/sw.js`, `/manifest.webmanifest`, `/offline.html`
+>   and `/offline.css` return 404, the install section is hidden, and a kill switch unregisters any worker
+>   left by an earlier build and deletes `synodos-*` caches.
+> - The offline banner and the refusal of offline paper actions stay on in both modes.
+> - Activation in any release requires a founder decision recorded against DEC-016 (Notion 14).
 
 ## Context
 Users want SYNODOS on their home screen and a sensible experience on flaky mobile connections. A service

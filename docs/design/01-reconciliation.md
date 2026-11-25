@@ -11,7 +11,7 @@ Sources, read on 22 Nov 2026:
 
 ## 1. What the product must be (canonical)
 
-The product is a **mobile-first responsive web/PWA** with **Observe and Paper modes only** (DEC-016). Its
+The product is a **mobile-first responsive web application** with **Observe and Paper modes only** (DEC-016). PWA installation/offline is not current MVP scope. Its
 core object is a **versioned, immutable signal** (Probability/value or Price scalp). Each signal is mapped
 to venue listings with explicit match grades, and each Exact or reviewed-Equivalent listing carries its own
 **SignalVenueAction**: venue-specific entry, exit, stop, max-hold and costs.
