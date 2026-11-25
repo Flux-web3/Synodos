@@ -57,7 +57,7 @@ the reset scripts refuse any other name.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Platform header holding the end-user IP, set **only** where the platform overwrites it at its edge. On Render it is **unset** until the forgery test in the staging runbook §5 passes. The proxy then sends `x-synodos-client-ip`. Unset means no assertion (safe default) |
+| `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Set only to a platform header that the selected hosting edge is verified to overwrite with the actual client IP. The current target is Vercel, but no SYNODOS Vercel deployment exists and the edge behaviour is not yet verified in a real project. Keep it unset until the deployed-host spoofing/forgery test in the staging runbook §5 passes. When configured, the proxy validates the value and sends `x-synodos-client-ip`; unset means no assertion (safe default) |
 | `INTERNAL_PROXY_SECRET` | staging/production | **Secret.** Same value as the API's; added server-side by the `/api/*` proxy and the session check |
 | `API_ORIGIN` | yes (production); forced by the staging launcher | Server-side only. Read **at runtime** by the `/api/*` route handler and the session check, so one build can be promoted across environments. Defaults to `http://127.0.0.1:4000` only in `next dev` |
 | `API_EMBEDDED_MODULE` | embedded mode | Path to `apps/api/dist/serverless.js`: the API is dispatched in-process (`src/lib/apiTransport.ts`) instead of over HTTP; `API_ORIGIN` unused |
