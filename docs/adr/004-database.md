@@ -35,8 +35,8 @@ Earlier architecture research mentioned Supabase Auth/RLS; the current proposed 
 ## Connection guidance
 Historical Render-worker connection guidance: Render → Supabase may use Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). This is not the current staging topology; the current proposed in-process API runtime uses Supavisor transaction mode (:6543).
 
-## Amendment — 23 Nov 2026 (zero-cost staging, ADR-014)
-* Internal staging targets **Neon Free** (PostgreSQL 16). Its owner is not a superuser: it is a member of
+## Historical interim amendment — 23 Nov 2026 (Neon Free proposal; superseded later the same day by the revised ADR-014)
+* The interim zero-cost proposal for internal staging used **Neon Free** (PostgreSQL 16); it was superseded by the later same-day decision to target Supabase PostgreSQL. No Neon project was provisioned for SYNODOS. The emulation and role-safety observations below are retained as engineering history. Its owner is not a superuser: it is a member of
   `neon_superuser` and holds CREATEROLE/CREATEDB directly. Verified in emulation by
   `scripts/db/neon-emulation-test.sh` (now `provider-emulation-test.sh PROVIDER=neon`), which runs in CI: migrations, lockdown and the full integration
   suite.
