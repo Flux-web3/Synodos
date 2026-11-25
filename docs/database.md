@@ -115,6 +115,47 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
 
 See `docs/signal-to-paper-mvp.md` and ADR-015.
 
+## Multi-market platform (migration 0013)
+
+**Propositions**
+- `kind` adds `BINARY_EVENT`.
+- Generated `asset_id` and `search_tsv` columns, with discovery, category, asset and GIN search indexes.
+
+**Append-only tables**
+- `venue_listing_versions`: wording, terms hash and ACTIVE/DELISTED per version (backfilled from
+  `venue_listings`).
+- `feature_snapshots`: one per instrument per 5-minute bucket.
+- `alert_suppressions`.
+- `signal_evaluations`: methodology `signal-eval-v1`, keyed (signal, version, methodology), with an FK to
+  the version.
+
+**State tables** (runtime-updatable columns are allowlisted in lockdown R5)
+- `catalog_entity_state`;
+- `pipeline_checkpoints`;
+- `market_processing_state`;
+- `worker_heartbeats`;
+- `job_kind_stats`;
+- `scoring_runs`.
+
+**`jobs`**
+- Lease protocol columns: `lease_token`, `heartbeat_at`, `started_at`, `priority`, `queue`,
+  `correlation_id`, durations, defer/requeue counts, `error_class`.
+- Claim, queue and completion indexes.
+- `jobs_delete_guard` and `jobs_no_truncate` triggers.
+
+**`signals.expires_at`**
+- Derived by `signals_guard` from the current version on every update, so the application cannot set it.
+- Feed and live indexes.
+
+**`alerts`**
+- Delivery `status` (DELIVERED/QUIET), `browser_status`, a `link_path` CHECK (`/signals/<uuid>?v=<n>`).
+- Quiet-hour minutes on `alert_preferences`.
+
+**`forecasts`**: category, asset, feature-set version, data class.
+
+Index justification (EXPLAIN ANALYZE with and without each index): `docs/perf/README.md`.
+Retention: `docs/multi-market-platform.md` §3.
+
 ## Not yet in the schema (deliberately)
 
 RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider

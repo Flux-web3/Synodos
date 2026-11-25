@@ -1,0 +1,68 @@
+# Installable app (PWA) and offline policy
+
+Decision record: [ADR-017](adr/017-pwa-and-offline-policy.md).
+Code:
+- `apps/web/public/sw.js`, `manifest.webmanifest`, `offline.html`/`.css`, `icons/`;
+- `src/lib/pwa.ts`, `src/lib/online.ts`, `src/lib/offlineGuard.ts`, `src/components/Pwa.tsx`.
+
+## What is cached
+
+| Request | Service worker behaviour |
+| --- | --- |
+| `/_next/static/*` (content-hashed, no query) | Cache-first (immutable build output, no user data) |
+| `/icons/*`, `/manifest.webmanifest`, `/offline.html`, `/offline.css` | Precached at install |
+| Page navigations (HTML) | Network; offline page only when the network fails; never cached |
+| RSC/data fetches, `/api/*` (auth, sessions, CSRF, watchlist, alerts, positions, balances, reports, signals) | Not intercepted at all |
+| Non-GET, cross-origin | Not intercepted |
+
+## Offline behaviour
+- **Banner:** "You are offline…" on every app page.
+- **Lists and detail pages:** marked *not current*, with the time they were loaded.
+- **Paper actions:**
+  - entry/exit controls are disabled;
+  - `api()` refuses any paper mutation before a request exists;
+  - nothing is queued, stored or replayed on reconnect;
+  - there is no background sync.
+- **Navigation:** goes to the static offline page. It shows no account data and says nothing was saved
+  or queued.
+- **Load more:** disabled.
+
+## Accounts and devices
+- Sign-in and sign-out clear all Cache Storage. The worker then restores only its static set, so the
+  offline page keeps working.
+- No private data is ever cached in the first place. E2E journeys 11, 14 and 15 assert this, and
+  mutation W1 proves the check would fail if `/api` were cached.
+
+## Install
+- Manifest: standalone display, start URL `/dashboard`, any + maskable icons, theme `#0f172a`.
+- Settings → *Install on this device* uses the browser's install prompt where offered and shows
+  iOS/desktop instructions otherwise.
+- Icons are generated deterministically by `apps/web/scripts/make-icons.mjs` (no dependencies).
+
+## Releasing a new service worker
+- Bump `VERSION` in `sw.js` whenever its caching rules change. Activation deletes older caches.
+- `sw.js` is served `Cache-Control: no-cache`, so browsers check for updates on each navigation.
+
+## Alerts and notifications
+- Browser notifications are shown only:
+  - while the app is open;
+  - after the user grants permission;
+  - for alerts that have not expired.
+- The outcome is reported back: shown / denied / unsupported / skipped-expired / failed.
+- Deep links are limited to `/signals/<uuid>?v=<n>`.
+- There is no push service, email or SMS; those channels require owner approval.
+
+## Tests
+`apps/web/e2e/build3.spec.ts`:
+
+| Journey | Covers |
+| --- | --- |
+| 10 | Manifest, icons, `sw.js` headers, CSP |
+| 11 | Static-only cache |
+| 12 | Offline UI and disabled entry |
+| 13 | Offline page |
+| 14 | Sign-out clears caches |
+| 15 | Two accounts on one device |
+| 16 | Phone and tablet layouts |
+
+The `api()` guard is unit-tested in `apps/web/test/offlineGuard.test.mjs`.

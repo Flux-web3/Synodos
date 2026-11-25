@@ -25,6 +25,8 @@ export interface ProcessingConfig {
   evalPageSize: number;
   maxQueuedEvaluations: number;
   jobRetentionHours: number;
+  /** Load-harness baseline only (row-by-row inserts); never set from configuration. */
+  ingestRowByRow?: boolean;
 }
 
 export interface ProcessingDeps {
@@ -146,7 +148,10 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
       const inst = instrumentById.get(String(job.payload.instrumentId));
       if (!inst)
         throw new PermanentJobError(`unknown instrument ${String(job.payload.instrumentId)}`);
-      await ingestInstrument(d.db, obs, inst, ctx.now(), { fence: ctx.fence });
+      await ingestInstrument(d.db, obs, inst, ctx.now(), {
+        fence: ctx.fence,
+        rowByRow: d.cfg.ingestRowByRow,
+      });
       const bucket = Number(job.payload.bucket);
       await enqueueJob(
         d.db,

@@ -11,7 +11,8 @@ ALTER TABLE propositions ADD COLUMN search_tsv tsvector
 CREATE INDEX propositions_discovery_idx ON propositions (mode, observe_at, proposition_id);
 CREATE INDEX propositions_category_idx ON propositions (mode, category, observe_at, proposition_id);
 CREATE INDEX propositions_asset_idx ON propositions (asset_id, observe_at) WHERE asset_id IS NOT NULL;
-CREATE INDEX propositions_search_idx ON propositions USING gin (search_tsv);
+-- No GIN index on search_tsv: every search also orders by observe_at with a LIMIT, and EXPLAIN at 2,500
+-- propositions never chose it (docs/perf/README.md). Revisit with evidence at larger catalogue sizes.
 
 -- Venue listings: versioned updates (a changed listing never mutates history) ---------------------
 CREATE TABLE venue_listing_versions (
@@ -67,7 +68,7 @@ CREATE TABLE feature_snapshots (
 );
 CREATE TRIGGER feature_snapshots_append_only BEFORE UPDATE OR DELETE ON feature_snapshots
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
-CREATE INDEX feature_snapshots_latest_idx ON feature_snapshots (instrument_id, feature_set_version, as_of DESC);
+-- Latest-snapshot lookups use the primary key (instrument_id, feature_set_version, as_of) scanned backward.
 
 -- Per-market processing progress (one failing market never blocks the others) ----------------------
 CREATE TABLE market_processing_state (

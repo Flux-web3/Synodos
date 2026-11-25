@@ -14,3 +14,5 @@ Numbering follows the ADR list in Notion doc 03 ("ADRs required"); ADR-011+ are 
 | [013](013-trade-decision-report-persistence.md) | Trade Decision Report persistence and immutability | Proposed |
 | [014](014-zero-cost-staging-topology.md) | Staging topology: one Vercel project (web + in-process API) + Supabase + GitHub | Proposed; hosting blocked at $0 (input to DEC-011) |
 | [015](015-signal-registry-and-postgres-jobs.md) | Signal Registry, venue-isolated actions and a PostgreSQL job outbox | Proposed (stacked on PR #4) |
+| [016](016-job-lease-protocol-and-fan-out.md) | Job lease protocol, fenced writes and per-proposition fan-out | Proposed (stacked on PR #5) |
+| [017](017-pwa-and-offline-policy.md) | Installable PWA with a static-only service worker; no offline trading | Proposed |

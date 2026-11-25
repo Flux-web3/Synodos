@@ -387,3 +387,69 @@ merged.
 
 **Mutation checks:** 9 mutants, all killed (`docs/signal-to-paper-mvp.md` §12).
 
+
+## Build 3 — multi-market intelligence, scalable processing and installable PWA (24–25 Nov 2026)
+
+**Chain:** PR #6 (`feat/multi-market-platform`) → PR #5 (`feat/signal-to-paper-mvp`) → PR #4. Nothing was
+merged, deployed or purchased.
+
+**Scope:** Observe + Paper only; SYNTHETIC data only.
+
+**Detail:**
+- [multi-market-platform.md](multi-market-platform.md);
+- [ADR-016](adr/016-job-lease-protocol-and-fan-out.md);
+- [ADR-017](adr/017-pwa-and-offline-policy.md);
+- [pwa.md](pwa.md);
+- [perf/README.md](perf/README.md).
+
+### Batch 1 — R1 rights remediation (on PR #5, commit d888846, hosted CI green)
+- Display, alerts and paper entry re-evaluate CURRENT source and venue policies under advisory locks.
+- They fail closed on missing, malformed, expired, revoked or ambiguous policies.
+- Generation-time policy versions and hashes are kept as provenance.
+- 8 tests; mutation-checked.
+
+### Batches 2–3 — backend (40ce041, 0ce8a2e)
+- Migration 0013.
+- Deterministic synthetic universe (profiles up to 10,000 propositions).
+- Paged, resumable, versioned catalogue sync.
+- Per-instrument and per-proposition fan-out with fairness, limiters and backpressure.
+- Lease-token runtime with fenced writes, dead letters, operator CLI and dedicated worker.
+- Batch ingestion.
+- Keyset cursors and discovery filters.
+- Alert quiet hours and suppression log.
+- `signal-eval-v1` scoring.
+
+Defects found by the new tests and fixed:
+- DLQ retry wrote a runtime-unauthorised column;
+- scoring used the DB wall clock;
+- alert retries counted as rate-limited;
+- `/signals?live=false` returned 500;
+- `signals.expires_at` was never set;
+- `venue_listings FOR UPDATE` was refused for the runtime role.
+
+### Batches 4–6 — web (e75d8ef, 7265d21)
+- Discover catalogue and proposition detail.
+- Paged signals, watchlist and alerts.
+- Version-aware deep links.
+- Evaluation workspace.
+- PWA: manifest, icons, static-only service worker, offline page, cache clearing on sign-in and
+  sign-out, offline paper refusal.
+- 16 new E2E journeys at phone, tablet and desktop sizes.
+
+### Batch 7 — security revalidation (75ea0f7)
+- Reports frozen from a signal now follow CURRENT rights for view and export.
+- Data classes are never mixed in performance.
+
+### Batch 8 — load harness, docs, PR #6
+- `pnpm --filter @synodos/api load -- --profile small|medium|large|stress`, results under
+  `docs/perf/`.
+
+### Status (evidence labels)
+| Item | Status |
+| --- | --- |
+| Backend workstreams A–D, G–I | Implemented and verified locally (API 200/200; mutations killed) |
+| Web workstreams E–F | Implemented and verified locally (E2E HTTP 41/41, embedded 30/30, embedded-staging 8/8) |
+| Load profiles small/medium/large | Measured locally (one container); stress optional |
+| Hosted CI on the PR #6 head | See the PR (run after push) |
+| Deployment / hosted staging | Not done (DEC-011 open; $0 constraint) |
+| Real data, alert channels beyond in-app/browser | Blocked (DEC-015/017, DEC-012) |

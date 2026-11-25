@@ -72,6 +72,44 @@ The intended future authority is necessary venue-account/trading reads plus perm
   - alerts: 20/hour per user;
   - `/internal/pipeline` requires the CRON_SECRET bearer, is rate-limited and returns counts only.
 
+## Build 3 — multi-market platform (PR #6, stacked on #5)
+
+Full table: [multi-market-platform.md §7](multi-market-platform.md).
+
+**Frozen reports:**
+- A Trade Decision Report made from a signal shows and exports its signal-derived fields only under
+  CURRENT rights:
+  - view: DISPLAY;
+  - export: DISPLAY + EXPORT;
+  - evaluation fails closed.
+- The stored snapshot is immutable and its hash still verifies.
+- Export redaction is audited.
+
+**Jobs:**
+- Runtime DELETE on `jobs` is limited by trigger to SUCCEEDED rows past retention.
+- TRUNCATE is refused.
+- Lockdown R4 accepts only this guarded grant.
+- Runtime-negative proves the guard with four real-row probes.
+
+**Operator surface:**
+- `admin:jobs` CLI only: validated input, idempotent, audited, no payloads printed.
+- No HTTP retry endpoint.
+- `/internal/ops/status` requires `CRON_SECRET`; user routes carry no job, lease or worker data.
+
+**Cursors:** opaque, bound to the filter hash; forged or replayed cursors return 400. Every user-owned
+list is scoped by `user_id`, with cross-tenant tests.
+
+**PWA ([ADR-017](adr/017-pwa-and-offline-policy.md)):**
+- The service worker caches static build assets only and never intercepts `/api`, pages, non-GET or
+  cross-origin requests.
+- Caches are cleared on sign-in and sign-out.
+- Offline paper actions are refused before any request exists, and nothing is queued.
+- CSP adds `worker-src 'self'` and `manifest-src 'self'`.
+
+**Alerts:**
+- Deep links accept only `/signals/<uuid>?v=<n>`.
+- Browser notifications only, with permission. No email, SMS or push.
+
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.
