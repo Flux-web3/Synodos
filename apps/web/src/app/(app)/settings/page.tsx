@@ -6,7 +6,7 @@ import { EmptyState, ErrorNotice, Loading, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { RiskPolicy } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
-import { InstallApp } from '@/components/Pwa';
+import { InstallApp, usePwaEnabled } from '@/components/Pwa';
 
 interface Settings {
   profile: { email: string; displayName: string | null; emailVerified: boolean };
@@ -54,6 +54,7 @@ function Saved({ show }: { show: boolean }) {
 }
 
 export default function SettingsPage() {
+  const pwa = usePwaEnabled();
   const router = useRouter();
   const settings = useApi<Settings>('/settings');
   const venues = useApi<{ items: Venue[] }>('/venues');
@@ -368,10 +369,12 @@ export default function SettingsPage() {
           <EmptyState>Loading venues…</EmptyState>
         )}
       </section>
-      <section className="card" aria-labelledby="install-h">
-        <h2 id="install-h">Install on this device</h2>
-        <InstallApp />
-      </section>
+      {pwa && (
+        <section className="card" aria-labelledby="install-h">
+          <h2 id="install-h">Install on this device</h2>
+          <InstallApp />
+        </section>
+      )}
     </>
   );
 }

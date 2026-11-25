@@ -284,3 +284,45 @@ test('internal API routes are not reachable from a browser, even with access', a
     expect(res.status(), path).toBe(404);
   }
 });
+
+test('the installable app is not activated by default: no manifest link, PWA files are absent', async ({
+  request,
+}) => {
+  const cookie = await grantedCookie(request, '203.0.113.77');
+  for (const path of ['/sw.js', '/manifest.webmanifest', '/offline.html'])
+    expect((await request.get(path, { headers: { cookie } })).status(), path).toBe(404);
+  const html = await (await request.get('/login', { headers: { cookie } })).text();
+  expect(html).not.toContain('rel="manifest"');
+  expect(html).toContain('data-pwa="off"');
+});
+
+test('kill switch: with the PWA not activated, a worker left by an earlier activated build is retired', async ({
+  page,
+  context,
+}) => {
+  await context.setExtraHTTPHeaders({ 'x-forwarded-for': '203.0.113.151' });
+  await page.goto('/dashboard');
+  await page.getByLabel('Staging access key').fill(SECRET);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  // Simulate a previously activated deployment: serve an old worker script and register it by hand.
+  await context.route('**/sw.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: "self.addEventListener('install', () => caches.open('synodos-static-v0'));",
+    }),
+  );
+  const registered = await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await (await caches.open('synodos-static-v0')).put('/x', new Response('old'));
+    return (await navigator.serviceWorker.getRegistrations()).length;
+  });
+  expect(registered).toBe(1);
+  await page.reload(); // the layout (PWA off) retires it
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+    )
+    .toBe(0);
+  expect(await page.evaluate(() => caches.keys())).not.toContain('synodos-static-v0');
+});

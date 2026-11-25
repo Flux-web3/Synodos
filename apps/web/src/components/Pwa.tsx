@@ -1,14 +1,22 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { registerServiceWorker } from '@/lib/pwa';
+import { registerServiceWorker, retireServiceWorkers } from '@/lib/pwa';
 import { useOnline } from '@/lib/online';
 
-export function PwaRegister() {
+/** Registers the service worker when the PWA is activated; otherwise retires any earlier one. */
+export function PwaRegister({ enabled }: { enabled: boolean }) {
   useEffect(() => {
-    void registerServiceWorker();
-  }, []);
+    void (enabled ? registerServiceWorker() : retireServiceWorkers());
+  }, [enabled]);
   return null;
+}
+
+/** Whether the installable app is activated for this deployment (set on <html> by the root layout). */
+export function usePwaEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => setOn(document.documentElement.dataset.pwa === 'on'), []);
+  return on;
 }
 
 /** App-wide connectivity banner. Data on screen is labelled as not current; paper actions are off. */

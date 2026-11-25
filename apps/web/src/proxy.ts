@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { PWA_ONLY_FILES, pwaEnabled } from '@/lib/pwaFlag';
 import {
   clearAccessCookieHeader,
   gateConfig,
@@ -72,6 +73,12 @@ export async function proxy(request: NextRequest) {
   if (isPrefetch) return NextResponse.next();
 
   // Static PWA files: no session needed and no CSP nonce (they are not HTML documents with scripts).
+  // When the installable app is not activated they do not exist (lib/pwaFlag.ts).
+  if (PWA_ONLY_FILES.includes(pathname) && !pwaEnabled())
+    return new NextResponse('Not found', {
+      status: 404,
+      headers: { 'cache-control': 'no-store', 'content-type': 'text/plain' },
+    });
   if (PWA_PUBLIC.includes(pathname)) return NextResponse.next();
 
   const isPublic =
