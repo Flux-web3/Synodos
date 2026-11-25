@@ -2,6 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config';
 import { AppError } from '../errors';
+import type { Db } from '../db/pool';
+import { opsStatus } from '../intel/ops';
 import type { PipelineTrigger } from '../intel/pipeline';
 import type { ReconcileTrigger } from '../runtime';
 
@@ -20,6 +22,7 @@ export function registerInternalRoutes(
   config: AppConfig,
   reconcile: ReconcileTrigger,
   intel?: PipelineTrigger,
+  db?: Db,
 ): void {
   if (!config.CRON_SECRET) return;
   const expected = digest(`Bearer ${config.CRON_SECRET}`);
@@ -41,7 +44,7 @@ export function registerInternalRoutes(
   app.get('/internal/reconcile', opts, handler);
   app.post('/internal/reconcile', opts, handler);
 
-  if (!intel) return;
+  if (!intel || !db) return;
   // Signal pipeline backstop for idle periods (same authentication); returns job counts only.
   const pipeline = async (req: FastifyRequest) => {
     if (!authorized(req)) throw new AppError('UNAUTHENTICATED', 401, 'Not authorized');
@@ -51,4 +54,11 @@ export function registerInternalRoutes(
   };
   app.get('/internal/pipeline', opts, pipeline);
   app.post('/internal/pipeline', opts, pipeline);
+
+  // Operator metrics (counts, ages, durations, error categories only). Same bearer secret; never exposed
+  // to ordinary users (the user-facing /intel/status carries no queue information).
+  app.get('/internal/ops/status', opts, async (req: FastifyRequest) => {
+    if (!authorized(req)) throw new AppError('UNAUTHENTICATED', 401, 'Not authorized');
+    return opsStatus(db!);
+  });
 }

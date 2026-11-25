@@ -174,6 +174,43 @@ Resolution of manual-review orders is an engineering task with owner sign-off. N
   refuses production and writes REPLAY rows only.
 - **Details:** `docs/signal-to-paper-mvp.md` §13.
 
+## 9b. Background worker and job queue (Build 3, ADR-016)
+
+**Run modes**
+- `INTEL_PIPELINE_MODE=inline`: the API process drains jobs (single service or serverless).
+- `worker`:
+  - the API only schedules, and `pnpm --filter @synodos/api worker` runs `dist/worker.js`;
+  - several workers are safe;
+  - health is served on loopback at `WORKER_HEALTH_PORT` (`/live`, `/ready`).
+
+**Status**
+- `pnpm --filter @synodos/api admin:jobs status` shows queue depth, kinds, error categories, workers,
+  checkpoints and freshness.
+- `/internal/ops/status` gives the same with a `CRON_SECRET` bearer token.
+
+**Dead letters**
+1. Inspect: `admin:jobs dead [--kind K]` (error category and a redacted message; no payloads).
+2. Fix the cause.
+3. Retry: `admin:jobs retry <id…>` or `admin:jobs retry-dead --kind K`.
+- Retries are idempotent and audited (`ops.jobs_requeued`). Record the printed correlation id with your
+  name.
+
+**Shutdown:** SIGTERM drains:
+1. stop claiming;
+2. wait up to `WORKER_SHUTDOWN_GRACE_MS`;
+3. release held jobs without consuming the attempt.
+
+**Crash:** a killed worker's jobs are reclaimed when their lease expires (`WORKER_LEASE_MS`). Its writes
+after expiry are fenced out.
+
+**Backpressure:** `eval-plan` checkpoint `details.backpressure=true` means `INTEL_MAX_QUEUED_EVALUATIONS`
+was reached. It clears as evaluations finish; raise the ceiling only with capacity.
+
+**Retention:** `PURGE_JOBS` deletes SUCCEEDED jobs older than `JOB_RETENTION_HOURS`. Nothing else is
+deleted.
+
+**Load test:** see docs/perf/README.md (local only, disposable `*_load_test` database).
+
 ## 10. Secret rotation
 
 | Secret | Procedure | Impact |

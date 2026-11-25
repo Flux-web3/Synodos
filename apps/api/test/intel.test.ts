@@ -141,7 +141,7 @@ describe('signal pipeline (synthetic)', () => {
     const z = await signalRow('prop-synz-gte-25-2027-03-31', 'PROBABILITY_VALUE', 'yes');
     expect(z?.state).toBe('NO_TRADE');
     const { client } = await registeredClient(t.app);
-    const list = (await client.get('/signals')).json();
+    const list = (await client.get('/signals?limit=100')).json();
     expect(list.label).toBe('SYNTHETIC / PAPER');
     const zItem = list.items.find((i: { signalId: string }) => i.signalId === z!.signal_id);
     expect(zItem.withheld).toBe(true);

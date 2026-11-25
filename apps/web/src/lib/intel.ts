@@ -166,3 +166,48 @@ export function timeLeft(iso: string, now = Date.now()): string {
   const h = Math.floor(m / 60);
   return h < 48 ? `${h} h ${m % 60} min left` : `${Math.floor(h / 24)} days left`;
 }
+
+// ---------------------------------------------------------------- discovery (Build 3)
+export interface CatalogListing {
+  listingId: string;
+  venueId: string;
+  marketId: string;
+  wording: string;
+  status: string;
+  version: number;
+  grade: string | null;
+  actionable: boolean | null;
+}
+export interface CatalogItem {
+  propositionId: string;
+  kind: 'THRESHOLD' | 'BINARY_EVENT';
+  title: string;
+  category: string;
+  assetId: string | null;
+  observeAt: string;
+  status: string;
+  watched: boolean;
+  resolution: string | null;
+  liveSignals: number;
+  entryTriggered: number;
+  listings: CatalogListing[];
+}
+export const CATEGORIES = ['Crypto', 'Economics', 'Technology', 'Sports', 'Politics', 'Culture'];
+export const GRADES = ['EXACT', 'EQUIVALENT', 'RELATED', 'UNVERIFIED'];
+export const HORIZONS = ['<7d', '7-30d', '30-90d', '>90d'];
+export const PROPOSITION_STATUSES = ['ACTIVE', 'EXPIRED', 'RESOLVED', 'DISPUTED', 'STALE', 'ALL'];
+
+/** Build a query string from non-empty filter values (stable order, so equal filters give equal URLs). */
+export function qs(filters: Record<string, string | undefined>): string {
+  const p = new URLSearchParams();
+  for (const k of Object.keys(filters).sort()) {
+    const v = filters[k];
+    if (v) p.set(k, v);
+  }
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+/** Only same-origin app paths of the expected shape are followed from an alert (never external URLs). */
+export const safeAlertLink = (p: string) =>
+  /^\/signals\/[0-9a-f-]{36}\?v=\d{1,6}$/.test(p) ? p : '/alerts';

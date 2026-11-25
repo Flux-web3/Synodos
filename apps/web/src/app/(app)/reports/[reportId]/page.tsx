@@ -169,6 +169,8 @@ interface ReportView {
     narrativeStatus: string;
   };
   integrity: { status: string; storedHash: string; recomputedHash: string; schemaVersion: string };
+  /** Current rights for signal-derived content (null for workspace trades). */
+  signalRights?: { allowed: boolean; uses: string[]; reasonCodes: string[] } | null;
   preTrade: Snapshot;
   execution: {
     orders: {
@@ -284,6 +286,14 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           </button>
         </div>
       </div>
+      {data.signalRights && !data.signalRights.allowed && (
+        <div className="notice notice-warn" role="status" data-testid="signal-rights-withheld">
+          Details derived from the signal’s data sources (model probability, expected value, entry
+          and exit conditions, the venue plan) are withheld because current data rights do not
+          permit showing them. Your simulated orders, fills and results are unaffected, and the
+          stored report is unchanged and still verifiable.
+        </div>
+      )}
       {integrity.status !== 'VERIFIED' && (
         <div className="notice notice-error" role="alert">
           The stored snapshot does not match its recorded hash. Treat this report as compromised and

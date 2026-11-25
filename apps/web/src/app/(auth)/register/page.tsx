@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ErrorNotice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { clearClientCaches } from '@/lib/pwa';
 
 export default function RegisterPage() {
   const [error, setError] = useState<unknown>(null);
@@ -30,6 +31,7 @@ export default function RegisterPage() {
           displayName: displayName || null,
         },
       });
+      await clearClientCaches(); // a new session never inherits another account's client state
       window.location.assign('/dashboard');
     } catch (err) {
       setError(err);

@@ -20,6 +20,7 @@ import { fmt, isDecimalInput } from '@/lib/format';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
 import { useApi } from '@/lib/useApi';
 import type { MarketDetail, Preview, TradeResult } from '@/lib/types';
+import { useOnline } from '@/lib/online';
 
 const SCALP_TYPES = [
   ['SCALP_MOMENTUM', 'Momentum'],
@@ -30,6 +31,7 @@ const SCALP_TYPES = [
 ] as const;
 
 function ScalpWorkspace() {
+  const online = useOnline();
   const router = useRouter();
   const params = useSearchParams();
   const [marketId, setMarketId] = useState(params.get('marketId') ?? '');
@@ -353,7 +355,7 @@ function ScalpWorkspace() {
       <RationaleEditor value={rationale} onChange={setRationale} />
       <section className="card no-print">
         <h2>Submit paper scalp</h2>
-        <button type="button" className="btn" onClick={submit} disabled={!canSubmit}>
+        <button type="button" className="btn" onClick={submit} disabled={!canSubmit || !online}>
           {busy ? 'Working…' : 'Submit paper trade'}
         </button>
       </section>

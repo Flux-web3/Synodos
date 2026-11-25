@@ -20,6 +20,7 @@ import type { Queryable } from '../db/pool';
  * force NOW for every source the content derives from:
  *   - DISPLAY      signal content / venue plans returned by the API
  *   - ALERT        immediately before an alert is inserted
+ *   - EXPORT       signal content frozen in a Trade Decision Report, when the report is exported
  *   - PAPER_ENTRY  inside the paper-entry transaction (Transaction A)
  *
  * Fail closed: a missing, malformed, expired, revoked, not-yet-effective, ambiguous (two different
@@ -37,7 +38,7 @@ import type { Queryable } from '../db/pool';
  *     was authorized against are the same snapshot.
  */
 
-export type RightsUse = 'DISPLAY' | 'ALERT' | 'PAPER_ENTRY';
+export type RightsUse = 'DISPLAY' | 'ALERT' | 'PAPER_ENTRY' | 'EXPORT';
 export interface SourceRef {
   kind: 'UNDERLYING' | 'VENUE';
   id: string;
@@ -57,12 +58,21 @@ const UNDERLYING_PURPOSES: Record<RightsUse, Parameters<typeof evaluateSourceRig
   DISPLAY: ['CUSTOMER_DISPLAY'],
   ALERT: ['CUSTOMER_DISPLAY', 'ALERT_DELIVERY'],
   PAPER_ENTRY: ['SIGNAL_GENERATION', 'CUSTOMER_DISPLAY'],
+  EXPORT: ['EXPORT'],
 };
 // Venue policies have no alert purpose: an alert is a customer display of derived venue data.
-const VENUE_USES = [
+type VenueUse = Pick<Parameters<typeof evaluateDataRights>[1], 'category' | 'purpose' | 'form'>;
+const VENUE_USES: readonly VenueUse[] = [
   { category: 'ORDER_BOOKS', purpose: 'CUSTOMER_DISPLAY', form: 'NORMALIZED' },
   { category: 'ORDER_BOOKS', purpose: 'DERIVED_ANALYTICS', form: 'DERIVED' },
-] as const;
+];
+// Export of venue-derived content needs the venue's own EXPORT permission (as report export does).
+const VENUE_USES_FOR: Record<RightsUse, readonly VenueUse[]> = {
+  DISPLAY: VENUE_USES,
+  ALERT: VENUE_USES,
+  PAPER_ENTRY: VENUE_USES,
+  EXPORT: [{ category: 'ORDER_BOOKS', purpose: 'EXPORT', form: 'NORMALIZED' }],
+};
 
 const lockKey = (s: SourceRef) => `rights:${s.kind}:${s.id}`;
 
@@ -179,7 +189,7 @@ export class RightsEvaluator {
             policyHash: null,
           };
         const d = combineRightsDecisions(
-          VENUE_USES.map((u) =>
+          VENUE_USES_FOR[use].map((u) =>
             evaluateDataRights(l.policy, { venue: s.id as VenueId, ...u, at: this.at }),
           ),
         );

@@ -13,6 +13,7 @@ import type { Db } from '../db/pool';
 import { AppError } from '../errors';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { toCsv } from './csv';
+import { currentSignalRights, redactSignalDerived, type SignalRights } from './signalRedaction';
 
 const REPORT_STATUSES = [
   'PENDING_EXECUTION',
@@ -120,7 +121,11 @@ export class ReportService {
   }
 
   /** Full report: frozen pre-trade snapshot, execution records, post-trade facts. Tenant-scoped. */
-  async get(userId: string, reportId: string, opts: { mark: boolean } = { mark: true }) {
+  async get(
+    userId: string,
+    reportId: string,
+    opts: { mark: boolean; signalUses?: ('DISPLAY' | 'EXPORT')[] } = { mark: true },
+  ) {
     const { rows } = await this.db.query(
       `SELECT r.*, v.snapshot, v.snapshot_hash AS version_hash, v.schema_version
          FROM trade_reports r JOIN trade_report_versions v ON v.report_id = r.id AND v.version = 1
@@ -151,7 +156,17 @@ export class ReportService {
         },
       );
     }
-    const snapshot = parsed.data;
+    // Signal-derived content is shown (or exported) only under the rights in force now (Workstream I).
+    const signalRights: SignalRights | null = parsed.data.signal
+      ? await currentSignalRights(
+          this.db,
+          this.now(),
+          parsed.data.signal,
+          opts.signalUses ?? ['DISPLAY'],
+        )
+      : null;
+    const snapshot =
+      signalRights && !signalRights.allowed ? redactSignalDerived(parsed.data) : parsed.data;
 
     const [orders, orderEvents, fills, events, posRows] = await Promise.all([
       this.db.query(
@@ -274,6 +289,7 @@ export class ReportService {
         narrativeStatus: r.narrative_status,
       },
       integrity,
+      signalRights,
       preTrade: snapshot,
       execution: {
         orders: orders.rows.map((o) => ({
@@ -357,9 +373,22 @@ export class ReportService {
   }
 
   async exportJson(userId: string, reportId: string) {
-    const view = await this.get(userId, reportId, { mark: false });
+    const view = await this.get(userId, reportId, {
+      mark: false,
+      signalUses: ['DISPLAY', 'EXPORT'],
+    });
     await this.assertExportRights(userId, view.report.marketId);
     await this.recordExport(userId, reportId, 'JSON', 'REPORT');
+    if (view.signalRights && !view.signalRights.allowed)
+      await audit(this.db, {
+        actorType: 'USER',
+        actorId: userId,
+        subjectUserId: userId,
+        action: 'report.export_signal_redacted',
+        entityType: 'trade_report',
+        entityId: reportId,
+        metadata: { reasonCodes: view.signalRights.reasonCodes.slice(0, 20) },
+      });
     // Redaction: internal user id is replaced; no secrets exist in reports by construction.
     const preTrade = {
       ...view.preTrade,

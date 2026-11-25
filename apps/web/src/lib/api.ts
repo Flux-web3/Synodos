@@ -1,5 +1,8 @@
 'use client';
 
+import { offlineRefusal } from './offlineGuard';
+import { isOnline } from './online';
+
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown; requestId?: string };
 }
@@ -25,6 +28,10 @@ export async function api<T>(
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const method = init.method ?? 'GET';
+  // Offline: a paper action is refused here, before any request exists. It is never queued, stored or
+  // replayed on reconnect (the service worker does not intercept /api at all).
+  const refusal = offlineRefusal(method, path, isOnline());
+  if (refusal) throw new ApiError(0, { error: { ...refusal } });
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',

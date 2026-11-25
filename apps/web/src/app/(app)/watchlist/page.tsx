@@ -1,61 +1,58 @@
 'use client';
 
-import { ErrorNotice, Loading } from '@/components/ui';
-import { ExperimentalNotice, ReasonList, Tag, WatchToggle } from '@/components/Signals';
+import Link from 'next/link';
+import { EmptyState, ErrorNotice } from '@/components/ui';
+import { LoadMore, SkeletonList } from '@/components/Paging';
+import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
-import { VENUE_LABEL } from '@/lib/intel';
-import { useApi } from '@/lib/useApi';
-
-interface Proposition {
-  proposition_id: string;
-  title: string;
-  observe_at: string;
-  watched: boolean;
-  resolution: string | null;
-  listings: {
-    listingId: string;
-    venueId: string;
-    wording: string;
-    grade: string;
-    actionable: boolean;
-    reasons: string[] | null;
-  }[];
-}
+import { VENUE_LABEL, type CatalogItem } from '@/lib/intel';
+import { usePaged } from '@/lib/usePaged';
 
 export default function WatchlistPage() {
-  const props = useApi<{ items: Proposition[] }>('/propositions');
+  const list = usePaged<CatalogItem>(
+    '/propositions?watched=true&status=ALL&limit=20',
+    (p) => p.propositionId,
+  );
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Watchlist &amp; venue comparison</h1>
           <p className="muted">
-            Watch a proposition to receive alerts for its signals (once alerts are enabled). Each
-            venue listing is matched against the canonical terms; only EXACT or reviewed EQUIVALENT
-            listings can ever be actionable.
+            Propositions you watch. Alerts (once enabled) are only sent for these. Each venue
+            listing is matched against the canonical terms; only EXACT or reviewed EQUIVALENT
+            listings can ever be actionable. Find more in <Link href="/discover">Discover</Link>.
           </p>
         </div>
       </div>
       <ExperimentalNotice />
-      <ErrorNotice error={props.error} />
-      {props.loading && !props.data ? (
-        <Loading />
+      <ErrorNotice error={list.error} />
+      {list.loading && list.items.length === 0 ? (
+        <SkeletonList rows={3} label="Loading watchlist" />
+      ) : list.items.length === 0 ? (
+        <EmptyState>
+          You are not watching anything yet. <Link href="/discover">Discover propositions</Link> and
+          choose ☆ Watch.
+        </EmptyState>
       ) : (
-        props.data?.items.map((p) => (
+        list.items.map((p) => (
           <article
-            key={p.proposition_id}
+            key={p.propositionId}
             className="card"
-            data-testid={`proposition-${p.proposition_id}`}
+            data-testid={`proposition-${p.propositionId}`}
           >
             <div className="signal-head">
               <div>
-                <h2>{p.title}</h2>
+                <h2>
+                  <Link href={`/discover/${encodeURIComponent(p.propositionId)}`}>{p.title}</Link>
+                </h2>
                 <p className="small muted">
-                  Observed {dateTime(p.observe_at)}
-                  {p.resolution ? ` · resolved ${p.resolution} (synthetic)` : ''}
+                  {p.kind === 'BINARY_EVENT' ? 'Resolves' : 'Observed'} {dateTime(p.observeAt)}
+                  {p.resolution ? ` · resolved ${p.resolution} (synthetic)` : ''} · {p.liveSignals}{' '}
+                  live signal(s)
                 </p>
               </div>
-              <WatchToggle propositionId={p.proposition_id} watched={p.watched} />
+              <WatchToggle propositionId={p.propositionId} watched={p.watched} />
             </div>
             <div className="table-wrap">
               <table>
@@ -64,23 +61,20 @@ export default function WatchlistPage() {
                     <th scope="col">Venue</th>
                     <th scope="col">Listing wording</th>
                     <th scope="col">Match</th>
-                    <th scope="col">Why</th>
                   </tr>
                 </thead>
                 <tbody>
                   {p.listings.map((l) => (
                     <tr key={l.listingId}>
                       <td>{VENUE_LABEL[l.venueId] ?? l.venueId}</td>
-                      <td>{l.wording}</td>
                       <td>
-                        <Tag value={l.grade} />
+                        {l.wording}
+                        {l.status === 'DELISTED' && (
+                          <span className="small muted"> (delisted)</span>
+                        )}
                       </td>
                       <td>
-                        {l.reasons?.length ? (
-                          <ReasonList codes={l.reasons} max={3} />
-                        ) : (
-                          <span className="muted">—</span>
-                        )}
+                        {l.grade ? <Tag value={l.grade} /> : <span className="muted">—</span>}
                       </td>
                     </tr>
                   ))}
@@ -89,6 +83,14 @@ export default function WatchlistPage() {
             </div>
           </article>
         ))
+      )}
+      {list.items.length > 0 && (
+        <LoadMore
+          hasMore={list.hasMore}
+          loading={list.loading}
+          onMore={list.loadMore}
+          count={list.items.length}
+        />
       )}
     </>
   );

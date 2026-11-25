@@ -35,6 +35,7 @@ EOF
 cat > "$WORK/pgbouncer.ini" <<EOF
 [databases]
 $db = host=$pg_host port=$pg_port dbname=$db
+* = host=$pg_host port=$pg_port
 [pgbouncer]
 listen_addr = 127.0.0.1
 listen_port = $POOL_PORT

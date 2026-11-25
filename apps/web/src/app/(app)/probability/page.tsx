@@ -18,8 +18,10 @@ import { isDecimalInput } from '@/lib/format';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
 import { useApi } from '@/lib/useApi';
 import type { MarketDetail, Preview, TradeResult } from '@/lib/types';
+import { useOnline } from '@/lib/online';
 
 function ProbabilityWorkspace() {
+  const online = useOnline();
   const router = useRouter();
   const params = useSearchParams();
   const [marketId, setMarketId] = useState(params.get('marketId') ?? '');
@@ -281,7 +283,7 @@ function ProbabilityWorkspace() {
         {!rationaleComplete(rationale) && (
           <p className="small">Complete the required rationale fields to submit.</p>
         )}
-        <button type="button" className="btn" onClick={submit} disabled={!canSubmit}>
+        <button type="button" className="btn" onClick={submit} disabled={!canSubmit || !online}>
           {busy ? 'Working…' : 'Submit paper trade'}
         </button>
       </section>

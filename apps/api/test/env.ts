@@ -10,6 +10,18 @@ export const TEST_ADMIN_DATABASE_URL =
   process.env.TEST_ADMIN_DATABASE_URL ??
   'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
 
+/**
+ * A per-file clone of the migrated test database (globalSetup copies it before any test runs). Use it for
+ * files whose assertions depend on pipeline state that other files change by moving the injected clock
+ * (the shared database is not monotonic in time across files). Names keep the `_test` suffix guard.
+ */
+export const ISOLATED_DATABASES = ['rights', 'platform'] as const;
+export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
+  const u = new URL(url);
+  u.pathname = u.pathname.replace(/_test$/, `_${name}_test`);
+  return u.toString();
+}
+
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return loadConfig({
     APP_ENV: 'test',

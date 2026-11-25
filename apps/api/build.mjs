@@ -14,6 +14,8 @@ await build({
     'src/admin/stagingGateResetCli.ts',
     'src/admin/killSwitchCli.ts',
     'src/admin/replayCli.ts',
+    'src/admin/jobsCli.ts',
+    'src/worker.ts',
   ],
   outdir: 'dist',
   bundle: true,

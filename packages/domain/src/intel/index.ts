@@ -5,3 +5,4 @@ export * from './strategies';
 export * from './venueAction';
 export * from './publication';
 export * from './exits';
+export * from './binaryEvents';

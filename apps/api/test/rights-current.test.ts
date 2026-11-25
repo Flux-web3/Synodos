@@ -5,6 +5,7 @@ import type { SourceRightsPolicy, VenueDataRightsPolicy } from '@synodos/domain'
 import { withTransaction } from '../src/db/pool';
 import { deliverAlert } from '../src/intel/alerts';
 import { RightsEvaluator, recordSourcePolicy, recordVenuePolicy } from '../src/intel/currentRights';
+import { TEST_DATABASE_URL, isolatedUrl } from './env';
 import { count, makeApp, registeredClient, type TestContext } from './helpers';
 
 /**
@@ -48,7 +49,11 @@ let altActionId: string;
 let version: number;
 
 beforeAll(async () => {
-  t = await makeApp({ now: () => now });
+  // Own database clone: other files move the clock to 2030+ and resolve this proposition (env.ts).
+  t = await makeApp({
+    now: () => now,
+    env: { DATABASE_URL: isolatedUrl(TEST_DATABASE_URL, 'rights') },
+  });
   await t.app.intel.runNow();
   const { rows } = await t.db.query(
     `SELECT s.signal_id, s.current_version FROM signals s JOIN signal_versions v ON v.signal_id = s.signal_id AND v.version = s.current_version
@@ -73,7 +78,7 @@ afterAll(async () => {
 });
 
 const item = async (client: Awaited<ReturnType<typeof registeredClient>>['client']) =>
-  (await client.get('/signals?live=true&limit=200'))
+  (await client.get('/signals?live=true&limit=100'))
     .json()
     .items.find((i: { signalId: string }) => i.signalId === signalId);
 const enter = (client: Awaited<ReturnType<typeof registeredClient>>['client'], actionId: string) =>
@@ -266,5 +271,111 @@ describe('R1 — current rights, not the stored decision', () => {
     expect(
       (await deliverAlert(t.db, { signalId, version, kind: 'ENTRY_TRIGGERED' }, now)).suppressed,
     ).toBeNull();
+  });
+});
+
+describe('Workstream I — reports frozen from a signal follow CURRENT rights for view and export', () => {
+  let client: Awaited<ReturnType<typeof registeredClient>>['client'];
+  let userId: string;
+  let reportId: string;
+  const view = async () => (await client.get(`/reports/${reportId}`)).json();
+  const exported = async () => client.get(`/reports/${reportId}/export.json`);
+
+  beforeAll(async () => {
+    ({ client, userId } = await registeredClient(t.app));
+    const r = await enter(client, altActionId);
+    expect(r.statusCode).toBe(201);
+    reportId = r.json().reportId;
+  });
+
+  it('baseline: the frozen signal content and model probability are visible and exportable', async () => {
+    const v = await view();
+    expect(v.signalRights).toMatchObject({ allowed: true });
+    expect(v.integrity.status).toBe('VERIFIED');
+    expect(v.preTrade.signal.signalContent.modelProbability).toBeDefined();
+    expect(v.preTrade.estimatedProbability.value).not.toBeNull();
+    const e = await exported();
+    expect(e.statusCode).toBe(200);
+    expect(e.json().preTrade.signal.signalContent.modelProbability).toBeDefined();
+  });
+
+  it('display revoked: every signal-derived field is withheld; trade facts and integrity remain', async () => {
+    const { rows: before } = await t.db.query(
+      `SELECT snapshot_hash FROM trade_report_versions WHERE report_id = $1`,
+      [reportId],
+    );
+    await sourcePolicy({ status: 'BLOCKED_BY_TERMS', purposes: [] });
+    try {
+      const v = await view();
+      expect(v.signalRights.allowed).toBe(false);
+      expect(v.signalRights.reasonCodes.join(' ')).toMatch(
+        /DISPLAY:CURRENT:UNDERLYING:synthetic-fix/,
+      );
+      const s = v.preTrade;
+      expect(s.signal.signalContent).toEqual({ withheld: true });
+      expect(s.signal.plan).toEqual({ withheld: true });
+      expect(s.signal.contentHash).toMatch(/^[a-f0-9]{64}$/); // provenance kept
+      expect(s.estimatedProbability).toMatchObject({
+        value: null,
+        uncertaintyLow: null,
+        uncertaintyHigh: null,
+      });
+      expect(s.expectedValue).toMatchObject({ grossEv: null, netEv: null, grossEdgePerUnit: null });
+      expect(s.conditions.entry).toMatch(/withheld/);
+      expect(JSON.stringify(s)).not.toMatch(/modelProbability|pYes/);
+      expect(v.execution.fills.length).toBeGreaterThan(0); // the user's own simulated trade stays visible
+      expect(v.integrity.status).toBe('VERIFIED'); // redaction is response-only
+      const ex = (await exported()).json();
+      expect(JSON.stringify(ex.preTrade)).not.toMatch(/modelProbability|pYes/);
+      // The stored, hashed snapshot is never rewritten.
+      const { rows: after } = await t.db.query(
+        `SELECT snapshot_hash FROM trade_report_versions WHERE report_id = $1`,
+        [reportId],
+      );
+      expect(after).toEqual(before);
+    } finally {
+      await restoreFix();
+    }
+    expect((await view()).preTrade.signal.signalContent.modelProbability).toBeDefined();
+  });
+
+  it('export purpose removed: the view still shows the content but the export withholds it (audited)', async () => {
+    await sourcePolicy({ purposes: FIX.purposes.filter((p) => p !== 'EXPORT') });
+    try {
+      expect((await view()).preTrade.signal.signalContent.modelProbability).toBeDefined();
+      const e = await exported();
+      expect(e.statusCode).toBe(200);
+      const body = e.json();
+      expect(body.signalRights.allowed).toBe(false);
+      expect(body.signalRights.reasonCodes.join(' ')).toMatch(
+        /EXPORT:.*SOURCE_PURPOSE_EXPORT_NOT_GRANTED/,
+      );
+      expect(body.preTrade.signal.signalContent).toEqual({ withheld: true });
+      expect(
+        await count(
+          t.db,
+          `SELECT count(*) AS n FROM audit_events WHERE action = 'report.export_signal_redacted' AND subject_user_id = $1`,
+          [userId],
+        ),
+      ).toBeGreaterThan(0);
+    } finally {
+      await restoreFix();
+    }
+  });
+
+  it('a malformed current policy fails closed for the report view', async () => {
+    await withTransaction(t.db, (tx) =>
+      tx.query(
+        `INSERT INTO data_source_policies (source_id, version, status, policy) VALUES ('synthetic-fix', $1, 'GRANTED', '{"nonsense":true}')`,
+        [`r1-bad-${randomUUID().slice(0, 6)}`],
+      ),
+    );
+    try {
+      const v = await view();
+      expect(v.signalRights.allowed).toBe(false);
+      expect(v.preTrade.signal.signalContent).toEqual({ withheld: true });
+    } finally {
+      await restoreFix();
+    }
   });
 });
