@@ -1,0 +1,439 @@
+{
+  "profile": "medium",
+  "propositions": 500,
+  "reads": 1000,
+  "clock": "2026-12-03T09:00:30.000Z",
+  "machine": {
+    "node": "v22.23.5",
+    "cpus": 4
+  },
+  "dataClass": "SYNTHETIC",
+  "api": {
+    "requests": 1000,
+    "concurrency": 16,
+    "wallMs": 2111,
+    "requestsPerSecond": 474,
+    "status": {
+      "200": 1000
+    },
+    "overall": {
+      "p50": 27.4,
+      "p95": 66.8,
+      "p99": 85.9,
+      "max": 203.3
+    },
+    "byEndpoint": {
+      "propositions:page": {
+        "n": 167,
+        "p50": 18.6,
+        "p95": 34,
+        "p99": 41.7
+      },
+      "propositions:search": {
+        "n": 166,
+        "p50": 18.5,
+        "p95": 32.5,
+        "p99": 40.4
+      },
+      "propositions:category": {
+        "n": 167,
+        "p50": 17.9,
+        "p95": 29.8,
+        "p99": 50.3
+      },
+      "signals:history-page": {
+        "n": 167,
+        "p50": 46.4,
+        "p95": 71.3,
+        "p99": 93.6
+      },
+      "signals:live": {
+        "n": 166,
+        "p50": 46,
+        "p95": 76,
+        "p99": 91.4
+      },
+      "propositions:detail": {
+        "n": 167,
+        "p50": 45,
+        "p95": 76.3,
+        "p99": 100.8
+      }
+    }
+  },
+  "indexes": [
+    {
+      "index": "propositions_discovery_idx",
+      "purpose": "Discover first page (keyset order)",
+      "with": {
+        "executionMs": 0.04,
+        "sharedHit": 25,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Index Only Scan(propositions_discovery_idx)"]
+      },
+      "without": {
+        "executionMs": 0.25,
+        "sharedHit": 51,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Sort", "Seq Scan"]
+      }
+    },
+    {
+      "index": "propositions_category_idx",
+      "purpose": "Discover filtered by category",
+      "with": {
+        "executionMs": 0.04,
+        "sharedHit": 26,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Index Only Scan(propositions_category_idx)"]
+      },
+      "without": {
+        "executionMs": 0.21,
+        "sharedHit": 51,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Sort", "Seq Scan"]
+      }
+    },
+    {
+      "index": null,
+      "purpose": "Full-text search as the API runs it (no dedicated index: filtered keyset scan)",
+      "with": {
+        "executionMs": 0.28,
+        "sharedHit": 51,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Sort", "Seq Scan"]
+      },
+      "without": null
+    },
+    {
+      "index": "signals_feed_idx",
+      "purpose": "Signal feed keyset order",
+      "with": {
+        "executionMs": 0.04,
+        "sharedHit": 27,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Index Scan(signals_feed_idx)"]
+      },
+      "without": {
+        "executionMs": 0.3,
+        "sharedHit": 36,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Sort", "Seq Scan"]
+      }
+    },
+    {
+      "index": "jobs_claim_idx",
+      "purpose": "Job claim candidates (20,000 queued jobs inserted for the measurement, rolled back)",
+      "with": {
+        "executionMs": 0.08,
+        "sharedHit": 16,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Index Only Scan(jobs_claim_idx)"]
+      },
+      "without": {
+        "executionMs": 4.54,
+        "sharedHit": 432,
+        "sharedRead": 0,
+        "nodes": ["Limit", "Sort", "Seq Scan"]
+      }
+    },
+    {
+      "index": "venue_listings_proposition_idx",
+      "purpose": "Listings of one proposition",
+      "with": {
+        "executionMs": 0.04,
+        "sharedHit": 6,
+        "sharedRead": 0,
+        "nodes": [
+          "Bitmap Heap Scan",
+          "Limit",
+          "Index Only Scan(propositions_pkey)",
+          "Bitmap Index Scan(venue_listings_proposition_idx)"
+        ]
+      },
+      "without": {
+        "executionMs": 0.18,
+        "sharedHit": 73,
+        "sharedRead": 0,
+        "nodes": ["Seq Scan", "Limit", "Index Only Scan(propositions_pkey)"]
+      }
+    },
+    {
+      "index": "contract_matches_listing_idx",
+      "purpose": "Latest contract match for a listing version (oldest listing: worst case for a pkey scan)",
+      "with": {
+        "executionMs": 0.03,
+        "sharedHit": 6,
+        "sharedRead": 0,
+        "nodes": [
+          "Limit",
+          "Sort",
+          "Nested Loop",
+          "Limit",
+          "Index Scan(venue_listings_pkey)",
+          "Index Scan(contract_matches_listing_idx)"
+        ]
+      },
+      "without": {
+        "executionMs": 0.02,
+        "sharedHit": 6,
+        "sharedRead": 0,
+        "nodes": [
+          "Limit",
+          "Sort",
+          "Nested Loop",
+          "Limit",
+          "Index Scan(venue_listings_pkey)",
+          "Index Scan(contract_matches_listing_id_matcher_version_listing_terms_h_key)"
+        ]
+      }
+    },
+    {
+      "index": null,
+      "purpose": "Latest feature snapshot per instrument (served by the primary key, scanned backward)",
+      "with": {
+        "executionMs": 0.03,
+        "sharedHit": 4,
+        "sharedRead": 0,
+        "nodes": [
+          "Limit",
+          "Limit",
+          "Index Only Scan(instruments_pkey)",
+          "Sort",
+          "Index Only Scan(feature_snapshots_pkey)"
+        ]
+      },
+      "without": null
+    }
+  ],
+  "pipeline": [
+    {
+      "variant": "baseline",
+      "concurrency": 1,
+      "ingest": "row-by-row",
+      "wallMs": 17101,
+      "jobs": {
+        "claimed": 733,
+        "succeeded": 723,
+        "failed": 0,
+        "deferred": 10,
+        "stale": 0
+      },
+      "jobsPerSecond": 42.9,
+      "counts": {
+        "propositions": 501,
+        "listings": 870,
+        "listing_versions": 870,
+        "instruments": 65,
+        "observations": 17225,
+        "feature_snapshots": 65,
+        "signals": 1041,
+        "signal_versions": 1041,
+        "jobs": 723,
+        "dead_jobs": 0,
+        "unfinished_jobs": 0,
+        "db_bytes": "35519511"
+      },
+      "kinds": [
+        {
+          "kind": "INGEST_INSTRUMENT",
+          "runs": 65,
+          "failures": 0,
+          "total_ms": 7799,
+          "max_ms": 200
+        },
+        {
+          "kind": "EVALUATE_PROPOSITION",
+          "runs": 479,
+          "failures": 0,
+          "total_ms": 5195,
+          "max_ms": 282
+        },
+        {
+          "kind": "COMPUTE_FEATURES",
+          "runs": 65,
+          "failures": 0,
+          "total_ms": 1662,
+          "max_ms": 44
+        },
+        {
+          "kind": "SYNC_CATALOG",
+          "runs": 7,
+          "failures": 0,
+          "total_ms": 1406,
+          "max_ms": 247
+        },
+        {
+          "kind": "SETTLE_PROPOSITIONS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 165,
+          "max_ms": 165
+        },
+        {
+          "kind": "DELIVER_ALERTS",
+          "runs": 100,
+          "failures": 0,
+          "total_ms": 150,
+          "max_ms": 3
+        },
+        {
+          "kind": "PLAN_EVALUATION",
+          "runs": 11,
+          "failures": 0,
+          "total_ms": 17,
+          "max_ms": 14
+        },
+        {
+          "kind": "INGEST_OBSERVATIONS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 5,
+          "max_ms": 5
+        },
+        {
+          "kind": "SCORE_SIGNALS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 3,
+          "max_ms": 3
+        },
+        {
+          "kind": "MONITOR_PAPER_EXITS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 2,
+          "max_ms": 2
+        },
+        {
+          "kind": "PURGE_JOBS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        },
+        {
+          "kind": "LIFECYCLE_CHECK",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        }
+      ]
+    },
+    {
+      "variant": "optimized",
+      "concurrency": 8,
+      "ingest": "batched",
+      "wallMs": 7995,
+      "jobs": {
+        "claimed": 733,
+        "succeeded": 723,
+        "failed": 0,
+        "deferred": 10,
+        "stale": 0
+      },
+      "jobsPerSecond": 91.7,
+      "counts": {
+        "propositions": 501,
+        "listings": 870,
+        "listing_versions": 870,
+        "instruments": 65,
+        "observations": 17225,
+        "feature_snapshots": 65,
+        "signals": 1041,
+        "signal_versions": 1041,
+        "jobs": 723,
+        "dead_jobs": 0,
+        "unfinished_jobs": 0,
+        "db_bytes": "36477975"
+      },
+      "kinds": [
+        {
+          "kind": "INGEST_INSTRUMENT",
+          "runs": 65,
+          "failures": 0,
+          "total_ms": 18327,
+          "max_ms": 567
+        },
+        {
+          "kind": "EVALUATE_PROPOSITION",
+          "runs": 479,
+          "failures": 0,
+          "total_ms": 17370,
+          "max_ms": 108
+        },
+        {
+          "kind": "COMPUTE_FEATURES",
+          "runs": 65,
+          "failures": 0,
+          "total_ms": 10164,
+          "max_ms": 191
+        },
+        {
+          "kind": "SYNC_CATALOG",
+          "runs": 7,
+          "failures": 0,
+          "total_ms": 1209,
+          "max_ms": 216
+        },
+        {
+          "kind": "DELIVER_ALERTS",
+          "runs": 100,
+          "failures": 0,
+          "total_ms": 290,
+          "max_ms": 11
+        },
+        {
+          "kind": "SETTLE_PROPOSITIONS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 14,
+          "max_ms": 14
+        },
+        {
+          "kind": "PLAN_EVALUATION",
+          "runs": 11,
+          "failures": 0,
+          "total_ms": 14,
+          "max_ms": 11
+        },
+        {
+          "kind": "SCORE_SIGNALS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 2,
+          "max_ms": 2
+        },
+        {
+          "kind": "INGEST_OBSERVATIONS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        },
+        {
+          "kind": "PURGE_JOBS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        },
+        {
+          "kind": "MONITOR_PAPER_EXITS",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        },
+        {
+          "kind": "LIFECYCLE_CHECK",
+          "runs": 1,
+          "failures": 0,
+          "total_ms": 1,
+          "max_ms": 1
+        }
+      ]
+    }
+  ]
+}

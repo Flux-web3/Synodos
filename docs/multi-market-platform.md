@@ -200,13 +200,13 @@ synthetic data and an experimental model.
 | Offline | No queued trades | Offline paper actions are refused before any request; the service worker never caches `/api` |
 | Lockdown | New tables and the jobs DELETE grant | R4 allows only the guarded jobs purge; R5/R6 updated; runtime-negative has 51 refusal checks, including four real-row probes of the purge guard |
 
-## 8. Verification (local, this branch)
+## 8. Verification (local, final branch head)
 
 | Suite | Result |
 | --- | --- |
 | API integration (PostgreSQL, runtime role) | 200/200 (14 files; `platform.test.ts` 23, `rights-current.test.ts` 12) |
-| API through PgBouncer transaction mode | 173/173 at the batch 2–3 head; to be re-run on the final head with CI |
-| Supabase- and Neon-shaped emulations | PASS (batch 2–3 head) |
+| API through PgBouncer transaction mode | 200/200 |
+| Supabase- and Neon-shaped emulations | PASS, 200/200 each |
 | Lockdown / runtime-negative | PASS / 51 of 51 |
 | Domain / venues unit | 149 / 14 |
 | Web unit (`node --test`) | 26 |

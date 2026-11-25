@@ -30,7 +30,8 @@ CREATE TABLE venue_listing_versions (
 CREATE TRIGGER venue_listing_versions_append_only BEFORE UPDATE OR DELETE ON venue_listing_versions
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 CREATE INDEX venue_listings_proposition_idx ON venue_listings (proposition_id, listing_id);
-CREATE INDEX contract_matches_listing_idx ON contract_matches (listing_id, listing_terms_hash, id DESC);
+-- Latest-match lookups use the existing UNIQUE (listing_id, matcher_version, listing_terms_hash, …) key: one
+-- row per listing version, so a dedicated index showed no benefit even in the worst case (docs/perf).
 -- Backfill version 1 for listings catalogued before 0013.
 INSERT INTO venue_listing_versions (listing_id, version, wording, terms, terms_hash, status, content_hash, recorded_at)
 SELECT listing_id, 1, wording, terms, terms_hash, 'ACTIVE',

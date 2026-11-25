@@ -315,9 +315,9 @@ async function indexEvidence() {
       sql: `SELECT listing_id FROM venue_listings WHERE proposition_id = (SELECT proposition_id FROM propositions ORDER BY proposition_id DESC LIMIT 1)`,
     },
     {
-      index: 'contract_matches_listing_idx',
+      index: null,
       purpose:
-        'Latest contract match for a listing version (oldest listing: worst case for a pkey scan)',
+        'Latest contract match for a listing version (served by the UNIQUE listing/matcher/terms key)',
       sql: `SELECT cm.result FROM contract_matches cm JOIN (SELECT listing_id, terms_hash FROM venue_listings ORDER BY listing_id LIMIT 1) l ON cm.listing_id = l.listing_id AND cm.listing_terms_hash = l.terms_hash ORDER BY cm.id DESC LIMIT 1`,
     },
     {
