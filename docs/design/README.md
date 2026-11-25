@@ -1,7 +1,6 @@
 # SYNODOS product design package (WP2)
 
-**Status:** delivered for owner review on 22 Nov 2026. **Not approved.** No design-driven frontend
-implementation starts before approval (WP4).
+**Design status:** delivered for owner review on 22 Nov 2026; **not approved** as a complete design package. The WP2 prototype and specifications are design references, not proof that every screen or capability is implemented. PR #5 has since delivered the core synthetic Signal-to-Paper screens. Current MVP scope is responsive web only; PWA installation/offline and Web Push are deferred outside MVP.
 
 ## How to review
 

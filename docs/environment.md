@@ -23,8 +23,8 @@ The single-host launcher (`scripts/staging/start-single-service.mjs`) is used fo
 | `APP_ENV` | yes | — | `local`, `test`, `staging`, `production` |
 | `HOST` / `PORT` | no | `127.0.0.1` / `4000` | Set by the single-service launcher in staging (loopback API) |
 | `LOG_LEVEL` | no | `info` | `silent` disables logging (tests) |
-| `DATABASE_URL` | yes | — | **Secret.** Runtime connection as the least-privilege role `synodos_app` (never the owner; startup aborts when deployed). Staging: Neon, `sslmode=verify-full`, role created with SQL (never the Neon console). Supabase fallback: Supavisor **session** pooler, port 5432 |
-| `DATABASE_MIGRATION_URL` | owner workstation only | falls back to `DATABASE_URL` locally | **Secret.** Owner credential used only by `db:migrate` / `db:migrate:deploy`. Must differ from `DATABASE_URL` when deployed. **Never set on the staging host** (the launcher refuses to start) |
+| `DATABASE_URL` | yes | — | **Secret.** Runtime connection as the least-privilege role `synodos_app` (never the owner; startup aborts when deployed). Current hosted target: Supabase Supavisor **transaction** pooler (`:6543`), `DATABASE_POOL_MODE=transaction`, `sslmode=verify-full`; role created with SQL, including role-level `statement_timeout`. No real Supabase connection has been verified. Local uses PostgreSQL directly. |
+| `DATABASE_MIGRATION_URL` | owner workstation only | falls back to `DATABASE_URL` locally | **Secret.** Owner credential used only by `db:migrate` / `db:migrate:deploy`. For Supabase, use a direct or Supavisor **session-mode** connection (`:5432`) from the owner's workstation; never use the transaction pooler for migrations. Must differ from `DATABASE_URL` when deployed. **Never set on the staging host** (the launcher refuses to start) |
 | `DATABASE_SSL` | no | `disable` | `disable` rejected in staging/production; `require` (encrypts, does not authenticate the server) allowed in staging only; **production requires `verify-full`** |
 | `DATABASE_SSL_CA_FILE` | no | — | PEM path of the provider CA for `verify-full`. Only valid with `verify-full`; a missing/unreadable file aborts startup |
 | `DATABASE_POOL_MAX` | no | `10` | Size against the pooler's connection limit |
@@ -57,7 +57,7 @@ the reset scripts refuse any other name.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Platform header holding the end-user IP, set **only** where the platform overwrites it at its edge. On Render it is **unset** until the forgery test in the staging runbook §5 passes. The proxy then sends `x-synodos-client-ip`. Unset means no assertion (safe default) |
+| `TRUSTED_CLIENT_IP_HEADER` | optional | Server-only. Set only to a platform header that the selected hosting edge is verified to overwrite with the actual client IP. The current target is Vercel, but no SYNODOS Vercel deployment exists and the edge behaviour is not yet verified in a real project. Keep it unset until the deployed-host spoofing/forgery test in the staging runbook §5 passes. When configured, the proxy validates the value and sends `x-synodos-client-ip`; unset means no assertion (safe default) |
 | `INTERNAL_PROXY_SECRET` | staging/production | **Secret.** Same value as the API's; added server-side by the `/api/*` proxy and the session check |
 | `API_ORIGIN` | yes (production); forced by the staging launcher | Server-side only. Read **at runtime** by the `/api/*` route handler and the session check, so one build can be promoted across environments. Defaults to `http://127.0.0.1:4000` only in `next dev` |
 | `API_EMBEDDED_MODULE` | embedded mode | Path to `apps/api/dist/serverless.js`: the API is dispatched in-process (`src/lib/apiTransport.ts`) instead of over HTTP; `API_ORIGIN` unused |

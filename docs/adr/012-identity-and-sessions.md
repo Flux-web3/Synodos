@@ -5,7 +5,7 @@
 ## Context
 This ADR governs identity for the **SYNODOS application account only**. Users register and sign in to SYNODOS to access their workspace; this must not be confused with authentication to a prediction-market venue. SYNODOS does not request venue website usernames/passwords and does not automate venue website login. Venue-account authorization is a separate future integration contract described in [venue-account-authorization.md](../venue-account-authorization.md).
 
-Docs recommend Supabase Auth but SYN-8's identity-provider dependency is explicitly unresolved, DEC-011 is open and nothing can be provisioned. The app must run locally with working SYNODOS-account auth.
+Earlier architecture research considered Supabase Auth. The current implementation uses SYNODOS-owned sessions; Supabase Auth is not adopted. SYN-8's provider choice and DEC-011 hosting decision remain open, and nothing may be provisioned without approval. The app must continue to run locally with working SYNODOS-account auth.
 
 ## Decision
 App-owned identity in the API, behind `IdentityService`:

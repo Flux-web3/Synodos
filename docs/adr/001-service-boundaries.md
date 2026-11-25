@@ -19,4 +19,4 @@ The intelligence plane (research/LLM) does not exist yet; when added it emits ev
 
 ## Consequences
 * Business logic is shared by both engines through `domain` (EV, fees, fills, risk) — no duplication between Probability and Scalp.
-* The paper engine can move to a Render worker without changing domain code (ADR-005).
+* The paper engine's pure domain logic can be placed behind a separate worker in a future deployment only if a new ADR and explicit hosting approval justify that split. A Render worker is not part of the current Vercel + Supabase target.

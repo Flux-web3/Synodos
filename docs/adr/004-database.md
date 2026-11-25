@@ -3,7 +3,7 @@
 **Status:** Proposed · **Depends on:** DEC-011 (Open) · **Traceability:** SYN-9; Notion 07; Supabase Workload Fit §6
 
 ## Context
-Docs recommend Supabase PostgreSQL/Auth/RLS; the brief named Render PostgreSQL; DEC-011 is open. Nothing may be provisioned without approval.
+Earlier architecture research mentioned Supabase Auth/RLS; the current proposed hosted system of record is Supabase PostgreSQL, while SYNODOS-owned sessions remain the implemented application identity model (Supabase Auth is not adopted). The brief also named Render PostgreSQL; DEC-011 remains open. Nothing may be provisioned without approval.
 
 ## Decision
 * Target **PostgreSQL 16**, standard SQL only. No `auth.*` schema, no Supabase-only extensions. `pgcrypto` is not required (UUIDs via `gen_random_uuid()`, core since PG13).
@@ -33,10 +33,10 @@ Docs recommend Supabase PostgreSQL/Auth/RLS; the brief named Render PostgreSQL; 
 * Executable verification: `scripts/db/verify-lockdown.sql` (owner) and `scripts/db/verify-runtime-negative.sql` (runtime). See docs/ops/supabase-security-verification.md.
 
 ## Connection guidance
-Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). Do not use the shared transaction pooler for persistent workers.
+Historical Render-worker connection guidance: Render → Supabase may use Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=verify-full` with the Supabase CA in `DATABASE_SSL_CA_FILE`). This is not the current staging topology; the current proposed in-process API runtime uses Supavisor transaction mode (:6543).
 
-## Amendment — 23 Nov 2026 (zero-cost staging, ADR-014)
-* Internal staging targets **Neon Free** (PostgreSQL 16). Its owner is not a superuser: it is a member of
+## Historical interim amendment — 23 Nov 2026 (Neon Free proposal; superseded later the same day by the revised ADR-014)
+* The interim zero-cost proposal for internal staging used **Neon Free** (PostgreSQL 16); it was superseded by the later same-day decision to target Supabase PostgreSQL. No Neon project was provisioned for SYNODOS. The emulation and role-safety observations below are retained as engineering history. Its owner is not a superuser: it is a member of
   `neon_superuser` and holds CREATEROLE/CREATEDB directly. Verified in emulation by
   `scripts/db/neon-emulation-test.sh` (now `provider-emulation-test.sh PROVIDER=neon`), which runs in CI: migrations, lockdown and the full integration
   suite.
@@ -56,7 +56,7 @@ Render → Supabase: Supavisor **session** mode, port 5432, TLS (`DATABASE_SSL=v
   CI (`scripts/db/provider-emulation-test.sh`). The integration suite also runs through PgBouncer in
   transaction mode as a Supavisor stand-in. **Neither is a real-project verification.**
 * Migration 0011: shared rate-limit slots (serverless) and an index for the reconciler's candidate query.
-* The Data API is disabled in the Supabase dashboard; 0007–0011 lock it out independently.
+* The Data API is intended to remain disabled in the Supabase dashboard; migrations 0007–0012 apply database lockdown/grant controls independently. Real-project verification remains outstanding.
 
 ## Consequences
 Switching between Neon, Supabase and a paid PostgreSQL is a connection-string change plus RLS work. Supabase Storage/backups policy is out of scope until provisioning.
