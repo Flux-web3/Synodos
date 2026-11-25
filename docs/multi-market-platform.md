@@ -1,6 +1,6 @@
 # Build 3 — Multi-market intelligence, scalable processing and installable PWA
 
-**Branch:** `feat/multi-market-platform` · **PR:** #6, stacked on #5 (`feat/signal-to-paper-mvp`), which is
+**Branch:** `feat/multi-market-platform` · **PR:** #7, stacked on #5 (`feat/signal-to-paper-mvp`), which is
 stacked on #4.
 
 **Scope boundaries:**

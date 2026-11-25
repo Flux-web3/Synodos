@@ -72,7 +72,7 @@ The intended future authority is necessary venue-account/trading reads plus perm
   - alerts: 20/hour per user;
   - `/internal/pipeline` requires the CRON_SECRET bearer, is rate-limited and returns counts only.
 
-## Build 3 — multi-market platform (PR #6, stacked on #5)
+## Build 3 — multi-market platform (PR #7, stacked on #5)
 
 Full table: [multi-market-platform.md §7](multi-market-platform.md).
 

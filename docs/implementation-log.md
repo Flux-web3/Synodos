@@ -378,7 +378,8 @@ All test market data is synthetic; model outputs are experimental and uncalibrat
 
 ## Build 3 — multi-market intelligence, scalable processing and installable PWA (24–25 Nov 2026)
 
-**Chain:** PR #6 (`feat/multi-market-platform`) → PR #5 (`feat/signal-to-paper-mvp`) → PR #4. Nothing was
+**Chain:** PR #7 (`feat/multi-market-platform`) → PR #5 (`feat/signal-to-paper-mvp`) → PR #4. PR #6 is the owner's
+separate docs-reconciliation PR, also stacked on #5. Nothing was
 merged, deployed or purchased.
 
 **Scope:** Observe + Paper only; SYNTHETIC data only.
@@ -428,7 +429,7 @@ Defects found by the new tests and fixed:
 - Reports frozen from a signal now follow CURRENT rights for view and export.
 - Data classes are never mixed in performance.
 
-### Batch 8 — load harness, docs, PR #6
+### Batch 8 — load harness, docs, PR #7
 - `pnpm --filter @synodos/api load -- --profile small|medium|large|stress`, results under
   `docs/perf/`.
 
@@ -438,6 +439,6 @@ Defects found by the new tests and fixed:
 | Backend workstreams A–D, G–I | Implemented and verified locally (API 200/200; mutations killed) |
 | Web workstreams E–F | Implemented and verified locally (E2E HTTP 41/41, embedded 30/30, embedded-staging 8/8) |
 | Load profiles small/medium/large | Measured locally (one container); stress optional |
-| Hosted CI on the PR #6 head | See the PR (run after push) |
+| Hosted CI on the PR #7 head | Reported on PR #7 |
 | Deployment / hosted staging | Not done (DEC-011 open; $0 constraint) |
 | Real data, alert channels beyond in-app/browser | Blocked (DEC-015/017, DEC-012) |
