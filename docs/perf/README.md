@@ -95,9 +95,149 @@ Each plan is measured with the index, then with it dropped inside a rolled-back 
 
 ## Not measured / limits
 - **Not measured:**
-  - the stress profile (10,000 propositions; optional);
-  - hosted database latency, connection-pooler overhead under load and multi-process workers.
+  - ~~the stress profile (10,000 propositions)~~ and ~~multi-process workers~~: measured in Build 4 (below);
+  - hosted database latency and connection-pooler overhead under load.
 - **Where to measure those:**
   - the pooler and emulation suites cover correctness, not throughput;
   - the worker crash and drain behaviour is covered by tests, not by this harness.
 - **Raw results:** `docs/perf/results/<profile>.json`.
+
+## Build 4 stress profile (26 Nov 2026) — multi-process, faults injected
+
+**Harness:** `apps/api/scripts/load/stress.ts`; tables: `scripts/load/stress-summary.ts`;
+raw results: `docs/perf/results/stress-<N>-run<k>.json` (every sample is kept).
+
+**Environment (recorded in each file):**
+- one container: 4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16;
+- **3 worker processes** (`src/worker.ts`, the production binary), each with concurrency 4, lease 15 s and
+  poll 250 ms;
+- shared per-queue limit `'*' = 4`, so 12 slots against a limit of 4 and fairness binds;
+- 20 synthetic users with 50-item watchlists and alerts on;
+- 16 concurrent in-process API readers walking cursors (propositions, signals, search, detail, alerts,
+  watchlist);
+- a duplicate scheduler re-enqueueing 20 random existing dedupe keys every second;
+- the commit-time fairness detector from `fairness.test.ts`.
+
+**Faults injected in every run:**
+1. SIGKILL a worker at 30 % of the window (it is restarted at 45 %).
+2. Terminate every runtime connection at 55 % (as the local `postgres` superuser).
+3. A real `service postgresql restart` at 75 %.
+
+**Seeds and runs:** 2,500 × 3 (seeds 41–43), 5,000 × 2 (51–52) and 10,000 × 2 (61–62). Identical configuration
+within each stage. Work arrives on wall-clock 60 s evaluation buckets, so **jobs/s measures the demand that fell
+inside the window, not capacity**. Backlog and queue wait are the capacity signals.
+
+**Caveat:** runs 2,500 #2–#3 and 5,000 #1 overlapped with a CPU-heavy domain mutation sweep; the higher 2,500
+CV (28 %) partly reflects that.
+
+#### Per run
+| Propositions | Run (seed) | Catalogue s | Jobs/s | Max backlog | End backlog | Succeeded | Dead | Retried | Queue wait p50 / p95 / p99 ms | API req/s | API p50 / p95 / p99 ms | API 5xx | Worker RSS MB | Worker CPU % | PG RSS MB | PG CPU % | Max conns |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2500 | 1 (41) | 12 | 26 | 2303 | 276 | 3781 | 0 | 17 | 6173 / 27347 / 30465 | 755 | 13.2 / 56.7 / 89.7 | 21 | 516 | 272 | 3019 | 286 | 34 |
+| 2500 | 2 (42) | 9.5 | 42 | 2252 | 435 | 5667 | 0 | 15 | 5359 / 19771 / 24695 | 693 | 13.8 / 61 / 93 | 21 | 511 | 256 | 2911 | 251 | 34 |
+| 2500 | 3 (43) | 16.6 | 45.9 | 2333 | 0 | 6153 | 0 | 9 | 10153 / 32235 / 37749 | 408 | 29.8 / 86.3 / 128.8 | 21 | 576 | 194 | 3088 | 238 | 33 |
+| 5000 | 1 (51) | 21.3 | 67.1 | 5090 | 4152 | 13183 | 0 | 5 | 19272 / 59831 / 68481 | 502 | 22 / 78.3 / 109.9 | 19 | 697 | 198 | 4634 | 270 | 35 |
+| 5000 | 2 (52) | 18.7 | 61.7 | 4714 | 0 | 11859 | 0 | 11 | 24659 / 53035 / 76505 | 505 | 26.2 / 68.7 / 96 | 17 | 581 | 255 | 4219 | 326 | 34 |
+| 10000 | 1 (61) | 19.6 | 53.6 | 19970 | 17936 | 13725 | 0 | 8 | 46101 / 148811 / 171249 | 474 | 24.8 / 82.1 / 114.5 | 19 | 662 | 281 | 5080 | 337 | 35 |
+| 10000 | 2 (62) | 20.1 | 56.8 | 19953 | 16781 | 14473 | 0 | 9 | 45382 / 152222 / 178824 | 429 | 31.5 / 82.3 / 110.8 | 24 | 636 | 288 | 5269 | 358 | 36 |
+
+#### Variance across repeated runs (coefficient of variation)
+| Propositions | Runs | Jobs/s mean (CV) | API p95 mean ms (CV) | Queue wait p95 mean ms (CV) |
+| --- | --- | --- | --- | --- |
+| 2500 | 3 | 38 (28%) | 68 (24%) | 26451 (24%) |
+| 5000 | 2 | 64.4 (6%) | 74 (9%) | 56433 (9%) |
+| 10000 | 2 | 55.2 (4%) | 82 (0%) | 150517 (2%) |
+
+#### Integrity and fairness (every run)
+| Propositions | Run | Fairness violations | Max running/queue (limit 4) | Duplicate dedupe keys | Duplicate enqueues accepted / attempted | Identical consecutive signal versions | Duplicate alerts | RUNNING after drain | Worker exit codes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2500 | 1 | 0 | 4 | 0 | 0 / 2220 | 0 | 0 | 0 | 0,0,0 |
+| 2500 | 2 | 0 | 4 | 0 | 0 / 2200 | 0 | 0 | 0 | 0,0,0 |
+| 2500 | 3 | 0 | 4 | 0 | 0 / 2180 | 0 | 0 | 0 | 0,0,0 |
+| 5000 | 1 | 0 | 4 | 0 | 0 / 3340 | 0 | 0 | 0 | 0,0,0 |
+| 5000 | 2 | 0 | 4 | 0 | 0 / 3360 | 0 | 0 | 0 | 0,0,0 |
+| 10000 | 1 | 0 | 4 | 0 | 0 / 4500 | 0 | 0 | 0 | 0,0,0 |
+| 10000 | 2 | 0 | 4 | 0 | 0 / 4500 | 0 | 0 | 0 | 0,0,0 |
+
+#### Fault recovery
+| Propositions | Run | SIGKILL worker: held jobs → freed after s | Terminate all conns: DB back / probe job done / all workers heartbeating (s) | PostgreSQL restart: restart s / probe job done / all workers heartbeating (s) | API 5xx |
+| --- | --- | --- | --- | --- | --- |
+| 2500 | 1 | 0 → 0 | 0.5 / 0.7 / 3.9 | 7.1 / 7.7 / 7.7 | 21 |
+| 2500 | 2 | 1 → 15.2 | 0.4 / 0.7 / 3.9 | 7.2 / 7.7 / 7.7 | 21 |
+| 2500 | 3 | 4 → 15.4 | 0.4 / 0.7 / 4.2 | 7.2 / 7.7 / 7.7 | 21 |
+| 5000 | 1 | 1 → 0.5 | 0.1 / 0.3 / 2.9 | 7.1 / 7.7 / 7.7 | 19 |
+| 5000 | 2 | 1 → 15.2 | 0.3 / 12.6 / 12.6 | 7.1 / 7.6 / 7.6 | 17 |
+| 10000 | 1 | 3 → 16.4 | 0.5 / 0.7 / 3.6 | 7.2 / 7.8 / 7.8 | 19 |
+| 10000 | 2 | 3 → 15.3 | 0.4 / 0.7 / 3.3 | 7.1 / 7.7 / 7.7 | 24 |
+
+#### Job kinds at the largest stage (last run)
+| Kind | Completed | Queue wait p50 / p95 ms | Run time p95 / max ms |
+| --- | --- | --- | --- |
+| EVALUATE_PROPOSITION | 10903 | 69721 / 160577 | 91 / 369 |
+| DELIVER_ALERTS | 1957 | 47 / 104 | 27 / 183 |
+| INGEST_INSTRUMENT | 730 | 4617 / 10126 | 300 / 527 |
+| COMPUTE_FEATURES | 720 | 8239 / 11434 | 138 / 342 |
+| SYNC_CATALOG | 138 | 2 / 9 | 750 / 4340 |
+| LIFECYCLE_CHECK | 8 | 16 / 139 | 196 / 227 |
+| MONITOR_PAPER_EXITS | 6 | 189 / 6231 | 76 / 99 |
+| PLAN_EVALUATION | 5 | 67 / 214 | 819 / 844 |
+| SETTLE_PROPOSITIONS | 2 | 5449 / 8681 | 5384 / 5648 |
+| INGEST_OBSERVATIONS | 2 | 0 / 0 | 23 / 24 |
+| PURGE_JOBS | 1 | 5596 / 5596 | 4 / 4 |
+| SCORE_SIGNALS | 1 | 5405 / 5405 | 9 / 9 |
+
+#### Hot-query plans at the largest stage
+- `claimCandidates`: 5.6 ms — Limit → Sort → Aggregate → Seq Scan
+- `runningPerQueue`: 0.02 ms — Aggregate → Index Scan(jobs_queue_running_idx)
+- `signalFeed`: 0.03 ms — Limit → Index Scan(signals_feed_idx)
+- Active statements over 250 ms sampled: 13; worst: 2535 ms `autovacuum: VACUUM ANALYZE public.markets`; 2196 ms `autovacuum: VACUUM ANALYZE public.markets`; 1644 ms `autovacuum: VACUUM ANALYZE public.markets`
+
+
+### Findings
+- **Integrity held in every run:**
+  - 0 fairness violations (sampled maximum running per queue = the limit, 4);
+  - 0 duplicate jobs from 22,300 duplicate enqueue attempts;
+  - 0 identical consecutive signal versions and 0 duplicate alerts;
+  - 0 dead letters;
+  - nothing left RUNNING after a graceful drain, and every worker exited 0.
+- **Reliability defect found and fixed (`ebc8f49`):** before the fix, a connection termination or PostgreSQL
+  restart crashed the API and worker processes (unhandled pg `error` event). See
+  [build4-hardening.md §E](../build4-hardening.md).
+- **Recovery after the fix:**
+  - **Worker SIGKILL:** held jobs are freed at lease expiry (15.2–16.4 s with a 15 s lease; production
+    default 60 s).
+  - **Terminating every connection:** the database is back within 0.5 s, and a probe job completes in
+    0.3–0.7 s in 6 of 7 runs. 5,000 #2 took 12.6 s, during an evaluation burst. The cause is *inferred, not
+    verified*: either the `default` queue was at its limit, or an acknowledgement was lost and held its slot
+    until lease expiry.
+  - **Real PostgreSQL restart:** about 7.1 s restart, probe job done at 7.6–7.8 s, all workers heartbeating.
+  - **API 5xx:** 17–24 per run, every one inside the second of a fault; none outside the fault windows.
+- **Capacity on this configuration:**
+  - **2,500:** keeps up. The backlog drains between buckets (end backlog 0–435).
+  - **5,000:** roughly at its limit. One run ended with 0, the other with 4,152 queued.
+  - **10,000:** **does not keep up**:
+    - the backlog grows to about 19,960, where the 20,000 queued-evaluation ceiling holds it (backpressure
+      working as designed);
+    - queue wait p95 is about 150 s against a 60 s cycle.
+
+  10,000 was reached and run safely, **but it is beyond sustained capacity for 3 workers × 4 with a
+  per-queue limit of 4.** Category queues (for example `category:Crypto`) dominate queue wait, because the
+  hard limit is doing its job. Per-queue limits and worker counts must be sized before real volumes; this
+  is a tuning decision, not a defect.
+- **API reads during processing:** p95 57–86 ms, p99 90–129 ms and max about 7.3 s (the restart window), with
+  16 readers sharing the container with the workers. Per-endpoint tables are in each JSON file.
+- **Resources (peak):** workers 3 × about 200 MB (total RSS 511–697 MB, CPU up to 288 %); PostgreSQL up to
+  5.3 GB RSS and 358 % CPU at 10,000; at most 36 connections (31 runtime).
+- **Plans at 10,000 with about 17,000 queued:**
+  - the claim-candidates aggregate is a sequential scan, 5.6 ms per claim. At this backlog a partial index
+    on due QUEUED rows by queue is a candidate, *not added*, because it has not been measured against write
+    cost;
+  - the running-count check is an index scan (0.02 ms);
+  - the feed is an index scan (0.03 ms).
+- **Slow statements:** the only statements sampled over 250 ms were autovacuum on `markets`.
+
+### Not measured
+- hosted database latency;
+- PgBouncer/Supavisor overhead under this load (the pooler suite proves correctness, not throughput);
+- more than 3 worker processes;
+- a 60 s production lease (the stress lease was 15 s).

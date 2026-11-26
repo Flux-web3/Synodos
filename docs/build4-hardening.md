@@ -106,10 +106,119 @@ The second path was found by tracing listener history on the failing client.
 Stress results are in [perf/README.md](perf/README.md) (Build 4 section).
 
 ## F. PWA/offline security regression
-See [pwa.md](pwa.md) and `apps/web/e2e/pwa-security.spec.ts`.
+**Suite:** `apps/web/e2e/pwa-security.spec.ts`, 6 tests, run against the PWA-activated test server. It complements Build 3 journeys 10–16 (static-only cache, offline page, sign-out clearing, two accounts).
+
+| Risk | Test | Result |
+| --- | --- | --- |
+| Previous session's caches survive sign-**in** | planted cache removed on sign-in | Tested and passed |
+| Several tabs keep account data after sign-out | tab B ends on sign-in after tab A signs out; offline shows static page; no page or API entry cached | Tested and passed |
+| Back button restores the previous account (bfcache) | Back after sign-out ends on sign-in with no account text | Tested and passed |
+| Upgrade leaves old caches | new worker version activates and deletes `v1`; still static-only | Tested and passed |
+| Interrupted update (HTTP 500, connection reset) breaks the app | old worker stays active, no waiting/installing worker, cache intact, fallback works | Tested and passed |
+| Client-state manipulation creates, queues or replays a paper action | race (connectivity lost before React sees it): api() refuses before any request. DOM-enabled disabled button: React refuses. Lying `navigator.onLine`: network failure, no queue. After reconnect: no replay, no Background Sync tags, no IndexedDB, no queued keys, no server report | Tested and passed |
+
+**Mutations:** MF1–MF3 killed. MF3 initially survived; see the log.
+
+**Stability:** 6 tests × 3 repeats, all passed.
+
+**Not tested:**
+- Safari/Firefox service-worker behaviour;
+- iOS home-screen installs;
+- a true offline toggle once the context routes service-worker traffic, because Playwright does not apply `setOffline` to worker fetches after routing. That path is covered without routing by Build 3 journey 13.
 
 ## G. Security/integrity regression
-See the matrix in [security.md](security.md) (Build 4 section) and the mutation log below.
+| Control | Evidence (tests) | Mutation evidence |
+| --- | --- | --- |
+| Current rights at display, alert, paper entry and report | rights-current (13), alerts-browser (rights revoked) | M1–M3, MI1–MI2 (Build 3), MC1 |
+| Fail closed: unknown fees, capability, instrument, stale data, closed or halted markets | domain risk + intel (new single-gate tests) | 28/28 risk gates; **8 survived before Build 4** |
+| Immutable snapshots / report integrity | reports (tamper detection), db invariants | MG7 |
+| Append-only history (listing versions, signal versions) — trigger layer for every role | platform, intel (owner-level checks added) | MG5, MG9 (survived before) |
+| Lease tokens, stale workers | platform, fairness 3–5 | M5, M5b, M6 (Build 3); MB1–MB3 |
+| Dead-letter audit | platform (operator CLI) | MG8 |
+| Retention | platform, runtime-negative | Build 3 (runtime-negative 4 FAIL) |
+| Cursors bound to filters | platform | M8 (Build 3), MG6 |
+| Listing history / malformed items | platform catalogue | MG4 |
+| Report before entry | trading "must be persisted before submission" | Sprint 0 + Build 2 (mutation-checked) |
+| No hidden or dormant live path | **new** `no-live-path.test.ts`: pinned 17 mutating routes; no live/broker/wallet/signing route names; only the paper ExecutionPort; no signing/exchange libraries; no live config | MG11, MG12 |
+| User isolation | trading, reports, platform, alerts-browser cross-tenant | M14 (Build 3), MG10 |
+| Process survives DB loss | db-resilience (3) | ME1, ME2 |
+
+**Gaps found and closed in Build 4:**
+- unknown-fee and 8 other fail-closed risk gates had no detecting test;
+- append-only triggers were only exercised through the privilege layer;
+- the offline guard's integration was untested end to end.
 
 ## Mutation log (Build 4)
 Each mutant was applied to a copy, the relevant tests were run, and the original was restored from a backup copy, never from git.
+
+### B queue fairness (fairness.test.ts)
+- MB1 per-queue claim lock removed (back to snapshot race): 2 failed (multi-process tests #1, #2) — repeated 3/3 runs
+- MB2 shared DB limit ignored (process cap only): 8 failed
+- MB3 running jobs not counted: 6 failed
+### C alerts (alerts-browser.test.ts / alerts-permissions.spec.ts)
+- MC1 rights not re-checked at display: 1 failed
+- MC2 expiry not re-checked: 1 failed
+- MC3 claim not exclusive: 1 failed (10-way race)
+- MC4 in-app opt-out overridden: 1 failed (first attempt produced no result line; rerun with `false` guard)
+- MC5 DB forward-only guard disabled: 1 failed (first attempt broke the migration itself; redone)
+- WC1 client sends 'granted' without reading permission: 6 failed (E2E)
+- WC2 client ignores server claim: 1 failed (two-tab test)
+- WC3 automatic permission prompt on load: 1 failed
+- WC4 permission state never refreshed after mount: 2 failed
+- MA1 (web) PwaRegister no longer retires workers when flag off → kill-switch E2E FAILED (killed).
+### D accessibility (accessibility.spec.ts) — all KILLED
+- MD1 skip link hidden: 1 failed (keyboard journey)
+- MD2 table regions never focusable: 1 failed (scrollable tables)
+- MD3 offline content faded with opacity again: 1 failed (offline axe colour-contrast)
+- MD4 route titles removed: 2 failed
+- MD5 focus not moved to paper result: 2 failed
+- MD6 inline links not underlined: 1 failed (link-in-text-block)
+- MD7 auth main landmark removed: 1 failed
+### E reliability (db-resilience.test.ts)
+- ME1 checkout error listener removed (pre-fix pool.ts): unhandled 57P01 errors, run fails (killed)
+- ME2 permanent per-client error listener removed: handoff test fails (killed)
+### G security/integrity
+- GAP FOUND: unknown-fee fail-closed had no test. Before Build 4, MG1 and MG2 SURVIVED the whole domain suite (149/149 passed).
+- MG1 venue action ignores unknown fee schedule: killed by new intel test (1 failed)
+- MG2 entry risk assumes fees known: killed by new risk test (1 failed)
+- MG3 exit risk assumes fees known: killed by strengthened exit test (1 failed)
+- Systematic risk-gate sweep (every add('CODE', cond) forced to true, one at a time, domain suite):
+  BEFORE: 20 killed / 8 SURVIVED — entry MARKET_TRADABLE, INSTRUMENT_SUPPORTED, MARKET_NOT_PAST_CLOSE,
+  ORDER_CAPABILITY, scalp EXIT_PLAN_DEFINED; exit MODE_PAPER_ONLY, QUOTE_FRESH (stale-present), ORDER_CAPABILITY
+  (FEE_SCHEDULE_KNOWN entry/exit also survived before the fee tests).
+  AFTER new single-gate tests: 28/28 KILLED. Script: `scripts/mutation/risk-gate-sweep.py`.
+- MG4 malformed catalogue item not isolated: platform 8 failed (killed)
+- MG5 listing-version append-only trigger disabled: SURVIVED at first (tests ran as the runtime role; the privilege layer alone rejected). Owner-level trigger check added → 1 failed (killed)
+- MG6 cursor accepted under other filters: 1 failed (killed)
+- MG7 tampered report snapshot reported VERIFIED: reports 1 failed (killed)
+- MG8 dead-letter retry not audited as ops.jobs_requeued: 1 failed (killed)
+- MG9 signal_versions append-only trigger disabled: SURVIVED at first (same reason as MG5). Owner-level check added → 1 failed (killed)
+- MG10 report read not tenant-scoped: 1 failed (killed)
+- MG11 hidden POST /orders/live route: no-live-path 2 failed (killed)
+- MG12 unreviewed mutating route: no-live-path 1 failed (killed)
+### F PWA security (pwa-security.spec.ts)
+- MF1 worker activation keeps old caches: upgrade test 1 failed (killed)
+- MF2 sign-in no longer clears caches: 1 failed (killed)
+- MF3 api() offline guard removed: SURVIVED the first version of the test (React already blocks clicks on disabled
+  controls, and Playwright emits no request event for offline-blocked requests). Added the realistic race
+  (navigator.onLine false before React sees 'offline'; network reachable) → killed.
+
+## Verification evidence (local, 26 Nov 2026)
+| Gate | Result |
+| --- | --- |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | Passed |
+| Domain unit tests | 159/159 (14 files) |
+| Venues tests | 14/14 |
+| API integration (runtime role `synodos_app`) | 231/231 (18 files) |
+| Script tests (`node --test`) | 26/26 |
+| `pnpm build` | Passed |
+| DB lockdown (`verify-lockdown.sql`) | OVERALL: PASS |
+| Runtime negative (`verify-runtime-negative.sql`) | 58/58 PASS |
+| Supabase-shaped emulation (non-superuser owner) | PASS: lockdown, 58/58, API 231/231, negative control rejected |
+| Neon-shaped emulation | PASS: lockdown, 58/58, API 231/231, negative control rejected |
+| API suite through PgBouncer (transaction mode) | 231/231 (caught a session-only startup parameter in a new test; fixed) |
+| E2E HTTP mode | 70/70 |
+| E2E embedded mode | 57 passed, 1 skipped (pre-existing: no API listener in that mode) |
+| E2E embedded-staging (TLS verify-full, gate, two instances) | 8/8 (the expired throwaway TLS fixture was fixed to regenerate) |
+
+Hosted CI on the exact PR head is recorded on the PR.

@@ -84,3 +84,14 @@ Code:
 | 16 | Phone and tablet layouts |
 
 The `api()` guard is unit-tested in `apps/web/test/offlineGuard.test.mjs`.
+
+**Build 4** adds `apps/web/e2e/pwa-security.spec.ts`, covering:
+- sign-in clearing;
+- several tabs;
+- Back after sign-out;
+- worker upgrade with old-cache deletion;
+- an interrupted update (500 or reset);
+- client-state manipulation: the connectivity race, a DOM-enabled button and a lying `navigator.onLine`,
+  with no queue or replay afterwards.
+
+`staging-gate.spec.ts` covers the default-off mode and the kill switch. Mutations MA1 and MF1–MF3 are killed.

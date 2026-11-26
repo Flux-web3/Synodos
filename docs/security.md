@@ -110,6 +110,29 @@ list is scoped by `user_id`, with cross-tenant tests.
 - Deep links accept only `/signals/<uuid>?v=<n>`.
 - Browser notifications only, with permission. No email, SMS or push.
 
+## Build 4 — hardening (stacked on PR #7)
+
+Full matrix and mutation log: [build4-hardening.md](build4-hardening.md) §F–G.
+
+**New guarantees:**
+- **No hidden or dormant live path** is now a structural test (`no-live-path.test.ts`). It checks:
+  - the 17 state-changing routes are pinned;
+  - no route names live trading, brokers, wallets, signing, custody, transfers or credentials;
+  - the paper simulator is the only `ExecutionPort`;
+  - no signing or exchange library is a dependency;
+  - there is no live configuration key.
+- **Fail closed:** every entry and exit risk gate now has a test that detects it being disabled (28/28
+  mutants killed; 8 gates, plus unknown fees, were undetected before).
+- **Append-only history:** the owner-binding trigger layer is tested on its own for listing and signal
+  versions, not only the runtime-role privilege layer.
+- **Database loss:** a terminated connection or PostgreSQL restart no longer crashes the API or worker
+  process (`db-resilience.test.ts`).
+- **Browser alerts:** a server-granted, forward-only attempt per alert. The rights, expiry, opt-out,
+  quiet-hours and superseded checks re-run at display; `API_INVOKED` never means "seen".
+- **PWA:** inactive unless `PWA_ENABLED=true`. When off, a kill switch retires old workers. When on, the
+  PWA security suite covers sign-in clearing, multiple tabs, Back after sign-out, upgrade, interrupted
+  update and offline manipulation.
+
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.

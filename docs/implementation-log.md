@@ -442,3 +442,19 @@ Defects found by the new tests and fixed:
 | Hosted CI on the PR #7 head | Reported on PR #7 |
 | Deployment / hosted staging | Not done (DEC-011 open; $0 constraint) |
 | Real data, alert channels beyond in-app/browser | Blocked (DEC-015/017, DEC-012) |
+
+## Build 4 — reliability, accessibility, product boundary and release readiness (25–26 Nov 2026)
+
+**Branch:** `feat/build4-hardening`, stacked on PR #7 (`1dd873a`). Nothing is merged or deployed; the budget
+is $0 (local PostgreSQL and existing CI). Details: [build4-hardening.md](build4-hardening.md).
+
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| A — PWA boundary (DEC-016 unchanged; capability isolated behind `PWA_ENABLED`, default off; kill switch) | Implemented; tested and passed | staging-gate E2E; MA1 |
+| B — hard per-queue fairness (defect: 11 running against a cap of 4) | Implemented; tested and passed | fairness.test.ts (10 multi-process scenarios); MB1–3; 0 violations in 7 stress runs |
+| C — browser permission lifecycle and honest delivery states | Implemented; tested and passed | 13 API + 14 E2E; MC1–5, WC1–4 |
+| D — accessibility (12 defects fixed) | Implemented; automated tests passed | accessibility.spec.ts (7); MD1–7. **Manual screen-reader matrix: not tested** |
+| E — stress 2,500/5,000/10,000 with faults | Measured locally | 10,000 reached safely but beyond sustained capacity at this configuration. **Process crash on database loss found and fixed** (ME1–2) |
+| F — PWA security regression | Tested and passed | pwa-security.spec.ts (6); MF1–3 |
+| G — security/integrity regression | Tested and passed | no-live-path.test.ts; 28/28 risk-gate mutants (8 survived before); MG4–12 |
+| H — docs and Notion | Updated | this log, ADR-016/017, design 01/07/08/09, perf, security, pwa, accessibility, alerts channel |
