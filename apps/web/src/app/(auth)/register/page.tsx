@@ -76,9 +76,10 @@ export default function RegisterPage() {
           autoComplete="new-password"
           required
           aria-invalid={mismatch}
+          aria-describedby={mismatch ? 'confirm-error' : undefined}
         />
         {mismatch && (
-          <span className="small neg" role="alert">
+          <span className="small neg" role="alert" id="confirm-error">
             Passwords do not match.
           </span>
         )}

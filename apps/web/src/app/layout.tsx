@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
+import { RouteTitle } from '@/components/RouteTitle';
 import { PwaRegister } from '@/components/Pwa';
 import { pwaEnabled } from '@/lib/pwaFlag';
 import './globals.css';
 
 const BASE_METADATA: Metadata = {
-  title: { default: 'SYNODOS', template: '%s · SYNODOS' },
+  // No metadata title: <RouteTitle /> renders one descriptive <title> per route (WCAG 2.4.2).
   description:
     'Prediction-market research and paper trading. Paper mode only — no real-money execution.',
   robots: { index: false, follow: false },
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" data-pwa={pwa ? 'on' : 'off'}>
       <body>
         <PwaRegister enabled={pwa} />
+        <RouteTitle />
         {children}
       </body>
     </html>

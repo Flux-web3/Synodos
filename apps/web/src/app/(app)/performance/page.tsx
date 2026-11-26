@@ -1,6 +1,6 @@
 'use client';
 
-import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
+import { EmptyState, ErrorNotice, Loading, TableScroll } from '@/components/ui';
 import { fmt, money, pct, signClass } from '@/lib/format';
 import { STRATEGY_LABEL } from '@/lib/intel';
 import { useState } from 'react';
@@ -96,7 +96,7 @@ function CohortTable({
   return (
     <>
       <h3>{title}</h3>
-      <div className="table-wrap">
+      <TableScroll label={title}>
         <table data-testid={testId}>
           <thead>
             <tr>
@@ -133,7 +133,7 @@ function CohortTable({
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </>
   );
 }
@@ -190,7 +190,9 @@ export default function PerformancePage() {
                 <EmptyState>No resolved forecasts yet.</EmptyState>
               ) : (
                 <>
-                  <div className="table-wrap">
+                  <TableScroll
+                    label={`Forecast scores — ${m.mode === 'REPLAY' ? 'replay' : 'live synthetic'}`}
+                  >
                     <table>
                       <thead>
                         <tr>
@@ -213,9 +215,11 @@ export default function PerformancePage() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableScroll>
                   <h3>Reliability (calibration diagnostic)</h3>
-                  <div className="table-wrap">
+                  <TableScroll
+                    label={`Reliability — ${m.mode === 'REPLAY' ? 'replay' : 'live synthetic'}`}
+                  >
                     <table>
                       <thead>
                         <tr>
@@ -243,7 +247,7 @@ export default function PerformancePage() {
                           ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableScroll>
                 </>
               )}
             </section>
@@ -362,7 +366,7 @@ export default function PerformancePage() {
             {d.paper.length === 0 ? (
               <EmptyState>No paper positions opened from signals yet.</EmptyState>
             ) : (
-              <div className="table-wrap">
+              <TableScroll label="Your paper results on signals">
                 <table>
                   <thead>
                     <tr>
@@ -385,7 +389,7 @@ export default function PerformancePage() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             )}
           </section>
         </>

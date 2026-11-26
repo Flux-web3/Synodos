@@ -190,7 +190,13 @@ function ProbabilityWorkspace() {
               onChange={(e) => setProbability(e.target.value)}
               placeholder="e.g. 0.55"
               aria-invalid={!!probability && !isDecimalInput(probability)}
+              aria-describedby={probability && !isDecimalInput(probability) ? 'p-error' : undefined}
             />
+            {probability && !isDecimalInput(probability) && (
+              <span className="small neg" id="p-error">
+                Enter the probability as a decimal number, for example 0.55.
+              </span>
+            )}
           </div>
           <div className="field">
             <label htmlFor="low">

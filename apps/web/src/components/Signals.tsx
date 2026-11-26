@@ -13,6 +13,7 @@ import {
   type Publication,
   type SignalListItem,
 } from '@/lib/intel';
+import { TableScroll } from './ui';
 
 const STATE_TONE: Record<string, string> = {
   ENTRY_TRIGGERED: 'badge-ok',
@@ -131,13 +132,15 @@ export function WatchToggle({
 export function VenueActions({
   actions,
   compact = false,
+  label = 'Venue comparison',
 }: {
   actions: ActionItem[];
   compact?: boolean;
+  label?: string;
 }) {
   if (!actions.length) return <p className="muted small">No venue listing could be evaluated.</p>;
   return (
-    <div className="table-wrap">
+    <TableScroll label={label}>
       <table className="venue-table">
         <thead>
           <tr>
@@ -179,7 +182,7 @@ export function VenueActions({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -192,7 +195,7 @@ export function Gates({ publication }: { publication: Publication }) {
     ['Strategy', g.strategy.state, g.strategy.reasonCodes],
   ];
   return (
-    <div className="table-wrap">
+    <TableScroll label="Publication gates">
       <table>
         <thead>
           <tr>
@@ -238,7 +241,7 @@ export function Gates({ publication }: { publication: Publication }) {
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -272,7 +275,11 @@ export function SignalCard({ s }: { s: SignalListItem }) {
           <p className="small muted">
             {actionable} of {s.actions.length} venue listing(s) actionable
           </p>
-          <VenueActions actions={s.actions} compact />
+          <VenueActions
+            actions={s.actions}
+            compact
+            label={`Venues for ${s.title}, ${STRATEGY_LABEL[s.strategy] ?? s.strategy}, buy ${s.outcomeId}, v${s.version}`}
+          />
         </>
       )}
       {s.myReportIds.length > 0 && (

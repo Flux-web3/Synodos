@@ -8,6 +8,7 @@ import {
   Loading,
   StatusBadge,
   SyntheticDataNotice,
+  TableScroll,
 } from '@/components/ui';
 import { dateTime, fmt } from '@/lib/format';
 import type { MarketListItem } from '@/lib/types';
@@ -85,7 +86,7 @@ export default function MarketsPage() {
         {loading && !data ? (
           <Loading />
         ) : data?.items.length ? (
-          <div className="table-wrap">
+          <TableScroll label="Markets">
             <table aria-label="Markets">
               <thead>
                 <tr>
@@ -135,7 +136,7 @@ export default function MarketsPage() {
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <EmptyState>No markets match these filters.</EmptyState>
         )}

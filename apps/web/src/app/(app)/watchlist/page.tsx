@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { EmptyState, ErrorNotice } from '@/components/ui';
+import { EmptyState, ErrorNotice, TableScroll } from '@/components/ui';
 import { LoadMore, SkeletonList } from '@/components/Paging';
 import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
@@ -54,7 +54,7 @@ export default function WatchlistPage() {
               </div>
               <WatchToggle propositionId={p.propositionId} watched={p.watched} />
             </div>
-            <div className="table-wrap">
+            <TableScroll label={`Listings for ${p.title}`}>
               <table>
                 <thead>
                   <tr>
@@ -80,7 +80,7 @@ export default function WatchlistPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           </article>
         ))
       )}

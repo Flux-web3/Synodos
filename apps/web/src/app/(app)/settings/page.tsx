@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { EmptyState, ErrorNotice, Loading, StatusBadge } from '@/components/ui';
+import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { RiskPolicy } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
@@ -107,9 +107,20 @@ export default function SettingsPage() {
     });
   }
 
-  if (settings.loading && !settings.data) return <Loading />;
+  if (settings.loading && !settings.data)
+    return (
+      <>
+        <h1>Settings</h1>
+        <Loading />
+      </>
+    );
   if (settings.error || !settings.data || !prefs || !policy)
-    return <ErrorNotice error={settings.error} />;
+    return (
+      <>
+        <h1>Settings</h1>
+        <ErrorNotice error={settings.error} />
+      </>
+    );
   const s = settings.data;
 
   return (
@@ -328,7 +339,7 @@ export default function SettingsPage() {
         </p>
         <ErrorNotice error={venues.error} />
         {venues.data?.items.length ? (
-          <div className="table-wrap">
+          <TableScroll label="Venue permissions">
             <table>
               <thead>
                 <tr>
@@ -364,7 +375,7 @@ export default function SettingsPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <EmptyState>Loading venues…</EmptyState>
         )}

@@ -2,7 +2,6 @@ import { notFound } from 'next/navigation';
 import { gateConfig, MAX_SECRET_INPUT, STAGING_ACCESS_SESSION_ROUTE } from '@/lib/stagingGate';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Staging access' };
 
 const NOTICES: Record<string, string> = {
   denied: 'Access was not granted.',

@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
 import type { ReportListItem } from '@/lib/types';
-import { StatusBadge } from './ui';
+import { StatusBadge, TableScroll } from './ui';
 
 export function ReportTable({ items }: { items: ReportListItem[] }) {
   return (
-    <div className="table-wrap">
+    <TableScroll label="Trade reports">
       <table aria-label="Trade reports">
         <thead>
           <tr>
@@ -52,6 +52,6 @@ export function ReportTable({ items }: { items: ReportListItem[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
