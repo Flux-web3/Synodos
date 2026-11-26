@@ -60,12 +60,49 @@ export function createPool(
   pool.on('error', (err) => {
     console.error(`[db] idle client error (connection discarded): ${err.message}`);
   });
+  // Every client keeps an 'error' listener for its whole life. pg-pool removes its idle listener when it
+  // hands a released client straight to a caller waiting in pool.connect(); that caller only attaches its
+  // own handling a microtask later. A FATAL message already in the same socket read (the server sends one
+  // to every session when it shuts down) is emitted in that gap, and with no listener Node kills the
+  // process. Reproduced in Build 4 stress testing with a real PostgreSQL restart. The client is still
+  // marked unqueryable by pg, so its next query rejects and pg-pool discards it on release.
+  pool.on('connect', (client) => {
+    client.on('error', (err) => {
+      console.error(`[db] client connection error (client will be discarded): ${err.message}`);
+    });
+  });
   return pool;
+}
+
+/**
+ * Check a client out of the pool with an 'error' listener attached for as long as it is held.
+ *
+ * pg emits 'error' on a CHECKED-OUT client when the server ends its connection between statements
+ * (database restart or failover, a pooler recycling connections, an administrator terminating the backend).
+ * The pool's own listener covers idle clients only, so without this an unhandled 'error' event crashes the
+ * whole process (reproduced in Build 4 stress testing). With it the error is contained: the next statement
+ * on that client rejects, the transaction fails like any other error, and the broken client is destroyed
+ * on release instead of being returned to the pool.
+ */
+async function checkout(db: Db): Promise<{ client: pg.PoolClient; release: () => void }> {
+  const client = await db.connect();
+  let broken: Error | undefined;
+  const onError = (err: Error) => {
+    broken = err; // logged once by the pool-wide client listener; here it only marks the client for disposal
+  };
+  client.on('error', onError);
+  return {
+    client,
+    release: () => {
+      client.off('error', onError);
+      client.release(broken);
+    },
+  };
 }
 
 /** Run fn in a transaction; rolls back on any error. No implicit retries. */
 export async function withTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  const client = await db.connect();
+  const { client, release } = await checkout(db);
   try {
     await client.query('BEGIN');
     const result = await fn(client);
@@ -75,7 +112,7 @@ export async function withTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Pr
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
-    client.release();
+    release();
   }
 }
 
@@ -84,7 +121,7 @@ export async function withTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Pr
  * authorization inputs read alongside it (e.g. current rights policies) cannot interleave with writes.
  */
 export async function withSnapshot<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  const client = await db.connect();
+  const { client, release } = await checkout(db);
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await fn(client);
@@ -94,6 +131,6 @@ export async function withSnapshot<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promi
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
-    client.release();
+    release();
   }
 }
