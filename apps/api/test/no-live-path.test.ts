@@ -10,6 +10,12 @@ import { makeApp, type TestContext } from './helpers';
  * fails here and needs an explicit, reviewed change (and, for live execution, a new ADR superseding ADR-010).
  */
 
+const BASE = {
+  APP_ENV: 'test',
+  DATABASE_URL: 'postgres://x@localhost/y',
+  WEB_ORIGIN: 'http://localhost:3000',
+  PUBLIC_WEB_URL: 'http://localhost:3000',
+};
 const ROOT = join(__dirname, '..', '..', '..');
 let t: TestContext;
 beforeAll(async () => {
@@ -45,25 +51,22 @@ const LIVE_WORDS =
 // The complete set of state-changing endpoints in this release. Adding one is a deliberate act: extend
 // this list in the same change, after checking it cannot reach a venue or move real money.
 const MUTATING_ALLOWLIST = [
-  'DELETE /watchlist/:propositionId',
-  'PATCH /settings/preferences',
   'POST /alerts/:id/browser-attempt',
   'POST /alerts/:id/browser-status',
   'POST /alerts/:id/read',
-  'POST /auth/change-password',
-  'POST /auth/forgot-password',
   'POST /auth/login',
   'POST /auth/logout',
+  'POST /auth/password-reset/confirm',
+  'POST /auth/password-reset/request',
+  'POST /auth/password/change',
   'POST /auth/register',
-  'POST /auth/reset-password',
-  'POST /paper/exits',
-  'POST /paper/orders',
+  'POST /paper/entries',
   'POST /paper/preview',
-  'POST /reports/:reportId/export',
-  'POST /settings/risk-policy',
-  'POST /signals/:signalId/actions/:actionId/paper-entry',
+  'POST /paper/reports/:reportId/exit',
+  'POST /signals/:id/actions/:actionId/paper-entry',
   'PUT /alerts/preferences',
-  'PUT /settings/venues/:venueId',
+  'PUT /settings/preferences',
+  'PUT /settings/risk-policy',
   'PUT /watchlist/:propositionId',
 ];
 
@@ -129,15 +132,12 @@ describe('no hidden or dormant live-trading path', () => {
   });
 
   it('configuration has no live switch, and live-sounding environment variables change nothing', async () => {
-    const keys = Object.keys(
-      loadConfig({ APP_ENV: 'test', DATABASE_URL: 'postgres://x@localhost/y' }),
-    );
+    const keys = Object.keys(loadConfig(BASE));
     expect(
       keys.filter((k) => /LIVE|EXECUTION_MODE|SIGNER|WALLET|PRIVATE_KEY|BROKER/i.test(k)),
     ).toEqual([]);
     const c = loadConfig({
-      APP_ENV: 'test',
-      DATABASE_URL: 'postgres://x@localhost/y',
+      ...BASE,
       LIVE_TRADING: 'true',
       EXECUTION_MODE: 'LIVE',
       ENABLE_LIVE: '1',

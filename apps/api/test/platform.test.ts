@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -27,7 +28,7 @@ import { KeyedLimiter, mapBounded } from '../src/intel/limit';
 import { retryDeadJobs } from '../src/intel/ops';
 import { createIntelUniverse } from '../src/intel/universe';
 import { JobWorker } from '../src/intel/worker';
-import { TEST_DATABASE_URL, isolatedUrl } from './env';
+import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl } from './env';
 import { count, makeApp, registeredClient, type TestContext } from './helpers';
 
 /**
@@ -215,6 +216,20 @@ describe('catalogue discovery (incremental, resumable, versioned)', () => {
         gone.listingId,
       ]),
     ).rejects.toMatchObject({ code: '42501' });
+    // Build 4 G: the append-only trigger binds the owner too (the second layer, tested on its own).
+    const owner = new pg.Pool({
+      connectionString: isolatedUrl(TEST_ADMIN_DATABASE_URL, 'platform'),
+      max: 1,
+    });
+    try {
+      for (const q of [
+        `UPDATE venue_listing_versions SET wording = 'x' WHERE listing_id = $1`,
+        `DELETE FROM venue_listing_versions WHERE listing_id = $1`,
+      ])
+        await expect(owner.query(q, [gone.listingId])).rejects.toMatchObject({ code: '23001' });
+    } finally {
+      await owner.end();
+    }
   });
 });
 
