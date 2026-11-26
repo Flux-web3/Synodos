@@ -221,4 +221,14 @@ Each mutant was applied to a copy, the relevant tests were run, and the original
 | E2E embedded mode | 57 passed, 1 skipped (pre-existing: no API listener in that mode) |
 | E2E embedded-staging (TLS verify-full, gate, two instances) | 8/8 (the expired throwaway TLS fixture was fixed to regenerate) |
 
-Hosted CI on the exact PR head is recorded on the PR.
+**First hosted CI run** on head `ecb3c14`: [45883813110](https://github.com/Flux-web3/Synodos/actions/runs/45883813110).
+- **Failed:** 2 E2E tests that depended on CI's headless-shell Chromium.
+  - That build keeps `Notification.permission` at "denied" whatever is granted.
+  - It throws "Background Sync is disabled".
+- **Reproduced locally** with the pre-installed headless shell.
+- **Fixed:**
+  - the permission test now asserts the UI mirrors the browser's real state;
+  - a disabled Background Sync counts as "nothing queued";
+  - the upgrade test runs from the static offline page, which removes a hydration race.
+- **Re-verified on the headless shell:** HTTP 70/70, embedded 57 (+1 pre-existing skip), PWA upgrade 6/6. MF1 was re-checked and is still killed.
+- Hosted CI on the final head is recorded on the PR.

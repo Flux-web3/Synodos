@@ -149,6 +149,9 @@ test('upgrade: a new worker version takes over and deletes the old cache; still 
   await c.route('**/sw.js?v=2', (r) =>
     r.fulfill({ status: 200, contentType: 'text/javascript', body: v2 }),
   );
+  // Run the update from the static offline page (no app JavaScript): the app's own register('/sw.js')
+  // effect could otherwise run after hydration and race this update.
+  await page.goto('/offline.html');
   const installed = await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.register('/sw.js?v=2', { scope: '/' });
     const w = reg.installing ?? reg.waiting ?? reg.active;
@@ -288,7 +291,8 @@ test('client-state manipulation offline cannot create, queue or replay a paper a
     const periodic = (reg as unknown as { periodicSync?: { getTags(): Promise<string[]> } })
       ?.periodicSync;
     return {
-      sync: sync ? await sync.getTags() : [],
+      // A browser with Background Sync disabled (CI's headless shell) throws here: nothing can be queued.
+      sync: sync ? await sync.getTags().catch(() => []) : [],
       periodic: periodic ? await periodic.getTags().catch(() => []) : [],
       idb: (await indexedDB.databases?.())?.map((d) => d.name) ?? [],
       storage: Object.keys(localStorage).filter((k) => /paper|order|queue/i.test(k)),
