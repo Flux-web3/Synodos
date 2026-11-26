@@ -21,7 +21,11 @@ DIR="${E2E_TLS_DIR:?E2E_TLS_DIR is required}"
 mkdir -p "$DIR"
 cd "$DIR"
 
-if [[ ! -f ca.crt || ! -f server.crt || ! -f server.key ]]; then
+# (Re)generate when missing or within an hour of expiry (the throwaway certificates live 2 days, so a
+# long-lived local checkout would otherwise fail later with "certificate has expired").
+if [[ ! -f ca.crt || ! -f server.crt || ! -f server.key ]] ||
+  ! openssl x509 -in ca.crt -noout -checkend 3600 >/dev/null 2>&1 ||
+  ! openssl x509 -in server.crt -noout -checkend 3600 >/dev/null 2>&1; then
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=SYNODOS E2E test CA (throwaway)" \
     -keyout ca.key -out ca.crt >/dev/null 2>&1
   openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout server.key -out server.csr >/dev/null 2>&1
