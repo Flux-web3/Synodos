@@ -130,6 +130,9 @@ test('Back after sign-out does not show the previous account (back/forward cache
   await c.close();
 });
 
+// Chromium fetches registration.update() outside Playwright's request routing, so updates are driven
+// through a re-registration with a new script URL (a page-initiated fetch the test can intercept); the
+// browser installs it as the next version of the same scope's worker, exactly like a deployed update.
 test('upgrade: a new worker version takes over and deletes the old cache; still static-only', async ({
   browser,
 }) => {
@@ -143,10 +146,25 @@ test('upgrade: a new worker version takes over and deletes the old cache; still 
     "const VERSION = 'synodos-static-v2';",
   );
   expect(v2).not.toBe(original);
-  await c.route('**/sw.js', (r) =>
+  await c.route('**/sw.js?v=2', (r) =>
     r.fulfill({ status: 200, contentType: 'text/javascript', body: v2 }),
   );
-  await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+  const installed = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.register('/sw.js?v=2', { scope: '/' });
+    const w = reg.installing ?? reg.waiting ?? reg.active;
+    if (!w) return 'no-worker';
+    if (w.state === 'activated') return w.scriptURL;
+    return new Promise<string>((resolve) => {
+      const t = setTimeout(() => resolve(`timeout:${w.state}`), 15_000);
+      w.addEventListener('statechange', () => {
+        if (w.state === 'activated' || w.state === 'redundant') {
+          clearTimeout(t);
+          resolve(`${w.state}:${w.scriptURL}`);
+        }
+      });
+    });
+  });
+  expect(installed).toMatch(/activated:.*sw\.js\?v=2$|sw\.js\?v=2$/);
   await expect(async () => {
     const names = await cacheNames(page);
     expect(names).toContain('synodos-static-v2');
@@ -156,7 +174,6 @@ test('upgrade: a new worker version takes over and deletes the old cache; still 
   await page.waitForLoadState('networkidle');
   for (const p of await cachedPaths(page))
     expect(p).toMatch(/^\/(_next\/static\/|icons\/|offline\.(html|css)$|manifest\.webmanifest$)/);
-  await c.unroute('**/sw.js');
   await c.close();
 });
 
@@ -170,19 +187,19 @@ test('interrupted update (server error, then a dropped connection) keeps the wor
     async () => (await navigator.serviceWorker.getRegistration())!.active!.scriptURL,
   );
   for (const fail of ['500', 'abort'] as const) {
-    await c.route('**/sw.js', (r) =>
+    const url = `/sw.js?v=broken-${fail}`;
+    await c.route(`**${url}`, (r) =>
       fail === '500' ? r.fulfill({ status: 500, body: 'boom' }) : r.abort('connectionreset'),
     );
-    const outcome = await page.evaluate(async () => {
+    const outcome = await page.evaluate(async (u) => {
       try {
-        await (await navigator.serviceWorker.getRegistration())!.update();
+        await navigator.serviceWorker.register(u, { scope: '/' });
         return 'updated';
       } catch {
         return 'rejected';
       }
-    });
+    }, url);
     expect(outcome).toBe('rejected');
-    await c.unroute('**/sw.js');
   }
   const after = await page.evaluate(async () => {
     const r = (await navigator.serviceWorker.getRegistration())!;
@@ -194,11 +211,13 @@ test('interrupted update (server error, then a dropped connection) keeps the wor
   });
   expect(after).toEqual({ active: before, waiting: false, installing: false });
   expect(await cacheNames(page)).toContain('synodos-static-v1');
-  // The app still works and offline navigation still has its page.
-  await c.setOffline(true);
-  await page.goto('/dashboard').catch(() => undefined);
+  // The surviving worker still serves its fallback when a navigation fails. (Once the context routes
+  // service-worker traffic, Playwright does not apply setOffline to the worker's own fetches, so the
+  // failure is injected by routing instead; build3 journey 13 covers true offline without routing.)
+  await c.route('**/portfolio', (r) => r.abort('internetdisconnected'));
+  await page.goto('/portfolio').catch(() => undefined);
   await expect(page.getByTestId('offline-page')).toBeVisible();
-  await c.setOffline(false);
+  await expect(page.getByTestId('current-user')).toHaveCount(0);
   await c.close();
 });
 
@@ -215,10 +234,33 @@ test('client-state manipulation offline cannot create, queue or replay a paper a
   const posts: string[] = [];
   page.on('request', (r) => r.method() !== 'GET' && posts.push(`${r.method()} ${r.url()}`));
 
-  // 1. Offline, the button is disabled; force it enabled in the DOM and click: the api() guard refuses
-  //    before any request exists.
-  await c.setOffline(true);
+  const setOnLine = (v: boolean) =>
+    page.evaluate(
+      (value) =>
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => value }),
+      v,
+    );
   const open = entry.getByRole('button', { name: 'Open paper position' });
+
+  // 0. Race: connectivity drops between render and click. navigator.onLine is already false, React has not
+  //    yet seen an 'offline' event so the button is still enabled, and the network is in fact reachable:
+  //    without the api() guard this click WOULD create a position. The guard reads connectivity at call
+  //    time and refuses before any request exists.
+  await expect(open).toBeEnabled();
+  await setOnLine(false);
+  await open.click();
+  await expect(entry.getByRole('alert')).toContainText(
+    'You are offline. Paper actions are disabled',
+  );
+  await page.waitForTimeout(500);
+  expect(posts.filter((p) => /paper/.test(p))).toEqual([]);
+  expect(await paperReports(address)).toBe(0);
+  // Restore the browser's own connectivity reporting (remove the override).
+  await page.evaluate(() => delete (navigator as unknown as { onLine?: boolean }).onLine);
+
+  // 1. Offline, the button is disabled; force it enabled in the DOM and click: React refuses clicks on a
+  //    control whose disabled prop is set, so nothing is sent.
+  await c.setOffline(true);
   await expect(open).toBeDisabled();
   await open.evaluate((b) => b.removeAttribute('disabled'));
   await open.click({ force: true });
@@ -227,7 +269,7 @@ test('client-state manipulation offline cannot create, queue or replay a paper a
 
   // 2. Lie about connectivity (navigator.onLine = true) while the network is down: the request fails at
   //    the network, an error is shown, and nothing is stored for later.
-  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => true }));
+  await setOnLine(true);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(open).toBeEnabled();
   await open.click();
