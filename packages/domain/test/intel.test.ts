@@ -589,6 +589,14 @@ describe('SignalVenueAction', () => {
       'NOT_AVAILABLE_IN_MVP',
     ]);
   });
+  it('fails closed on an unknown fee schedule (Build 4 G): never ACTIONABLE, fees never assumed zero', () => {
+    const a = buildSignalVenueAction({
+      ...args,
+      feeSchedule: { ...feeBps100, status: 'UNKNOWN' } as typeof feeBps100,
+    });
+    expect(a.status).toBe('NO_TRADE');
+    expect(a.reasonCodes).toContain('FEE_SCHEDULE_UNKNOWN');
+  });
   it('never accepts another venue’s book, fees, profile or rights', () => {
     expect(() =>
       buildSignalVenueAction({ ...args, book: book(feeBps100.venue, 'other-market') }),
