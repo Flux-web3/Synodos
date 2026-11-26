@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { withSnapshot, withTransaction } from '../src/db/pool';
-import { TEST_DATABASE_URL } from './env';
+import { TEST_DATABASE_URL, testConfig } from './env';
 
 /**
  * Build 4 Workstream E finding: when the server ended a connection while it was checked out inside a
@@ -44,15 +44,8 @@ describe.each([
 describe('a client handed from one caller to a waiting caller always has an error listener', () => {
   it('no window exists in which a server error would be unhandled (createPool)', async () => {
     const { createPool } = await import('../src/db/pool');
-    const p = createPool({
-      DATABASE_URL: TEST_DATABASE_URL,
-      DATABASE_POOL_MAX: 1,
-      DATABASE_SSL: 'disable',
-      DATABASE_SSL_CA_FILE: undefined,
-      DATABASE_STATEMENT_TIMEOUT_MS: 15_000,
-      DATABASE_POOL_MODE: 'session',
-      APP_ENV: 'test',
-    } as never);
+    // The suite's own config, so the pool mode follows the environment (session or transaction pooler).
+    const p = createPool(testConfig({ DATABASE_URL: TEST_DATABASE_URL, DATABASE_POOL_MAX: '1' }));
     try {
       const a = await p.connect();
       const waiting = p.connect(); // queued: the pool is full
