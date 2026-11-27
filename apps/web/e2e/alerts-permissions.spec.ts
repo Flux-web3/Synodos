@@ -373,3 +373,291 @@ test('14 real Chromium permission API: granted and cleared states are reflected'
   await expect(shownPermission(page)).toHaveAttribute('data-permission', cleared);
   await ctx.close();
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Build 5 — retry safety. A transient failure of the claim request must not lose a new alert, a lost
+// response after the server committed must never yield a notification, and a failed outcome report must
+// never cause a second Notification API call. Time is controlled with Playwright's clock (the client's
+// minimum retry interval is the 30 s poll); progress is observed through the notifier's own
+// 'synodos:alerts-updated' event and route counters, not sleeps.
+// ---------------------------------------------------------------------------------------------------------
+
+const LIST = '/api/alerts?limit=20&unread=true';
+const CLAIM = '**/api/alerts/*/browser-attempt';
+const REPORT = '**/api/alerts/*/browser-status';
+
+/** Register with the fake Notification API and a controllable clock (installed before any page script). */
+async function clockSetup(browser: Browser, cfg: FakeConfig, ctx?: BrowserContext) {
+  const c = ctx ?? (await browser.newContext());
+  if (!ctx) await installFake(c, cfg);
+  const page = await c.newPage();
+  await page.clock.install();
+  if (!ctx) {
+    const address = email();
+    await page.goto('/register');
+    await page.getByLabel('Email').fill(address);
+    await page.getByLabel(/^Password/).fill(PASSWORD);
+    await page.getByLabel('Confirm password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    return { ctx: c, page, address };
+  }
+  return { ctx: c, page, address: '' };
+}
+
+/** Load an app page so the notifier takes its baseline, then count its completed checks. */
+async function baseline(page: Page, path = '/dashboard') {
+  const first = page.waitForResponse((r) => r.url().endsWith(LIST));
+  await page.goto(path);
+  await first;
+  await page.evaluate(() => {
+    const w = window as unknown as { __updates: number };
+    w.__updates = 0;
+    window.addEventListener('synodos:alerts-updated', () => (w.__updates += 1));
+  });
+  await settledCheck(page); // a full check after the baseline: the baseline is certainly in place
+}
+const updates = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __updates: number }).__updates ?? 0);
+/** Run one check to completion (the notifier announces every completed check). */
+async function settledCheck(page: Page, via: 'event' | 'visibility' = 'event') {
+  const before = await updates(page);
+  // A trigger that lands while another check is still running is dropped by design, so trigger again
+  // until a check has actually completed.
+  await expect(async () => {
+    await page.evaluate((v) => {
+      if (v === 'event') window.dispatchEvent(new Event('synodos:check-alerts'));
+      else document.dispatchEvent(new Event('visibilitychange'));
+    }, via);
+    await expect.poll(() => updates(page), { timeout: 1_500 }).toBeGreaterThan(before);
+  }).toPass({ timeout: 20_000 });
+}
+/** Count claim requests for one alert; `plan` decides each one in order (default: let it through). */
+async function claimRoute(
+  page: Page,
+  plan: ('abort' | 'lose-response' | 'pass')[],
+): Promise<{ calls: () => number }> {
+  let n = 0;
+  await page.route(CLAIM, async (route) => {
+    const step = plan[n] ?? 'pass';
+    n += 1;
+    if (step === 'abort') return route.abort('connectionreset'); // never reaches the API
+    if (step === 'lose-response') {
+      await route.fetch(); // the API ran and committed…
+      return route.abort('connectionreset'); // …but the browser never sees the answer
+    }
+    return route.continue();
+  });
+  return { calls: () => n };
+}
+const RETRY = 31_000; // just past the 30 s minimum retry interval
+
+test.describe('Build 5: browser alert retry safety', () => {
+  test('A claim fails before the server commits: a later check retries and notifies exactly once', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    await baseline(page);
+    const claim = await claimRoute(page, ['abort']);
+    const id = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(claim.calls).toBe(1);
+    expect(await browserStatus(id)).toBe('NOT_ATTEMPTED');
+    expect(await notifs(page)).toBe(0);
+    // Before the retry interval, neither events nor visibility may bypass the per-alert guard.
+    await settledCheck(page);
+    await settledCheck(page, 'visibility');
+    expect(claim.calls()).toBe(1);
+    // After the interval the same idempotent claim endpoint is used again and succeeds.
+    await page.clock.fastForward(RETRY);
+    await expect.poll(() => browserStatus(id), { timeout: 15_000 }).toBe('API_INVOKED');
+    expect(await notifs(page)).toBe(1);
+    expect(claim.calls()).toBe(2);
+    // Later polling and visibility changes never notify again.
+    await page.clock.fastForward(RETRY);
+    await settledCheck(page);
+    await settledCheck(page, 'visibility');
+    await page.clock.fastForward(RETRY);
+    await settledCheck(page);
+    expect(await notifs(page)).toBe(1);
+    expect(await browserStatus(id)).toBe('API_INVOKED');
+    await ctx.close();
+  });
+
+  test('B the server commits but the claim response is lost: never notified, ATTEMPTING stays "outcome unknown"', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    await baseline(page);
+    const claim = await claimRoute(page, ['lose-response']);
+    const id = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(claim.calls).toBe(1);
+    await expect.poll(() => browserStatus(id)).toBe('ATTEMPTING'); // the commit happened
+    expect(await notifs(page)).toBe(0); // the client never received invoke: true
+    // The retry goes through the same claim endpoint; the server answers with the existing attempt.
+    const retried = page.waitForResponse((r) =>
+      r.url().endsWith(`/api/alerts/${id}/browser-attempt`),
+    );
+    await page.clock.fastForward(RETRY);
+    const r = await retried;
+    expect(await r.json()).toMatchObject({ invoke: false, status: 'ATTEMPTING' });
+    for (let i = 0; i < 3; i += 1) {
+      await page.clock.fastForward(RETRY);
+      await settledCheck(page);
+    }
+    expect(claim.calls()).toBe(2); // ATTEMPTING is never retried again
+    expect(await notifs(page)).toBe(0);
+    expect(await browserStatus(id)).toBe('ATTEMPTING'); // not reopened, not reset
+    await page.goto('/alerts');
+    const shown = page.getByTestId('alert-browser-status').first();
+    await expect(shown).toHaveAttribute('data-status', 'ATTEMPTING');
+    await expect(shown).toContainText('outcome unknown');
+    await expect(page.getByText(/\bseen\b|\bdelivered to your screen\b/i)).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('C the Notification API succeeds but the outcome report fails: never invoked a second time', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    await baseline(page);
+    let reports = 0;
+    await page.route(REPORT, (route) => {
+      reports += 1;
+      return route.abort('connectionreset');
+    });
+    const id = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(() => reports).toBeGreaterThanOrEqual(1);
+    expect(await notifs(page)).toBe(1);
+    expect(await browserStatus(id)).toBe('ATTEMPTING');
+    for (let i = 0; i < 3; i += 1) {
+      await page.clock.fastForward(RETRY);
+      await settledCheck(page);
+      await settledCheck(page, 'visibility');
+    }
+    expect(await notifs(page)).toBe(1);
+    expect(await browserStatus(id)).toBe('ATTEMPTING');
+    await page.unroute(REPORT);
+    // A fresh page load sees ATTEMPTING ("outcome unknown") and never invokes again either.
+    await baseline(page, '/alerts');
+    await expect(page.getByTestId('alert-browser-status').first()).toContainText('outcome unknown');
+    await page.clock.fastForward(RETRY);
+    await settledCheck(page);
+    expect(await notifs(page)).toBe(0); // counter is per page load; nothing new was shown here
+    await ctx.close();
+  });
+
+  test('D permission is revoked before the retry: the retry records PERMISSION_DENIED and stops', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    await baseline(page);
+    const claim = await claimRoute(page, ['abort']);
+    const id = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(claim.calls).toBe(1);
+    await page.evaluate(() =>
+      (window as unknown as { __setPerm: (p: string) => void }).__setPerm('denied'),
+    );
+    await page.clock.fastForward(RETRY);
+    await expect.poll(() => browserStatus(id), { timeout: 15_000 }).toBe('PERMISSION_DENIED');
+    expect(await notifs(page)).toBe(0);
+    for (let i = 0; i < 3; i += 1) {
+      await page.clock.fastForward(RETRY);
+      await settledCheck(page);
+    }
+    expect(claim.calls()).toBe(2); // a terminal state is never retried
+    await ctx.close();
+  });
+
+  test('E two tabs, one with a transient failure: the server claim stays authoritative, one notification', async ({
+    browser,
+  }) => {
+    const { ctx, page: tab1, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(tab1);
+    await baseline(tab1);
+    const { page: tab2 } = await clockSetup(browser, { initial: 'granted' }, ctx);
+    await baseline(tab2, '/signals');
+    const claim1 = await claimRoute(tab1, ['abort']);
+    const id = await insertAlert(address);
+    await checkAlerts(tab1);
+    await expect.poll(claim1.calls).toBe(1);
+    expect(await browserStatus(id)).toBe('NOT_ATTEMPTED');
+    await checkAlerts(tab2);
+    await expect.poll(() => browserStatus(id), { timeout: 15_000 }).toBe('API_INVOKED');
+    expect(await notifs(tab2)).toBe(1);
+    // Tab 1 retries through the claim endpoint and is told the attempt is already decided.
+    const retried = tab1.waitForResponse((r) =>
+      r.url().endsWith(`/api/alerts/${id}/browser-attempt`),
+    );
+    await tab1.clock.fastForward(RETRY);
+    expect(await (await retried).json()).toMatchObject({ invoke: false, status: 'API_INVOKED' });
+    for (let i = 0; i < 2; i += 1) {
+      await tab1.clock.fastForward(RETRY);
+      await tab2.clock.fastForward(RETRY);
+      await Promise.all([settledCheck(tab1), settledCheck(tab2)]);
+    }
+    expect((await notifs(tab1)) + (await notifs(tab2))).toBe(1);
+    expect(await browserStatus(id)).toBe('API_INVOKED');
+    await ctx.close();
+  });
+
+  test('F alerts present at the page baseline are not notified; later alerts get their first attempt', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    const before = await insertAlert(address); // exists before the page loads
+    await baseline(page);
+    for (let i = 0; i < 2; i += 1) {
+      await page.clock.fastForward(RETRY);
+      await settledCheck(page);
+    }
+    expect(await browserStatus(before)).toBe('NOT_ATTEMPTED');
+    expect(await notifs(page)).toBe(0);
+    const after = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(() => browserStatus(after), { timeout: 15_000 }).toBe('API_INVOKED');
+    expect(await notifs(page)).toBe(1);
+    expect(await browserStatus(before)).toBe('NOT_ATTEMPTED'); // baseline alert still untouched
+    await ctx.close();
+  });
+
+  test('G one claim in flight per alert per page: overlapping checks never send a second claim', async ({
+    browser,
+  }) => {
+    const { ctx, page, address } = await clockSetup(browser, { initial: 'granted' });
+    await prefs(page);
+    await baseline(page);
+    let calls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    await page.route(CLAIM, async (route) => {
+      calls += 1;
+      await gate; // hold the first claim in flight
+      return route.continue();
+    });
+    const id = await insertAlert(address);
+    await checkAlerts(page);
+    await expect.poll(() => calls).toBe(1);
+    // While that claim is in flight, more checks run and see the same alert.
+    for (let i = 0; i < 3; i += 1) {
+      const listed = page.waitForResponse((r) => r.url().endsWith(LIST));
+      await checkAlerts(page);
+      await listed;
+    }
+    await page.clock.fastForward(RETRY);
+    expect(calls).toBe(1);
+    release();
+    await expect.poll(() => browserStatus(id), { timeout: 15_000 }).toBe('API_INVOKED');
+    expect(await notifs(page)).toBe(1);
+    expect(calls).toBe(1);
+    await ctx.close();
+  });
+});
