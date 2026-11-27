@@ -234,9 +234,9 @@ Each mutant was applied to a copy, the relevant tests were run, and the original
 - Hosted CI on the final head is recorded on the PR.
 
 
-## Exact-head hosted CI and post-build review — 27 November 2026
+## Original Build 4 implementation-head CI — 26 November 2026
 
-PR #8 remains open and unmerged on `feat/build4-hardening` at `24643e95b66b9a288baa99c0cb90ee79dd937478`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Exact-head hosted CI [run 45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/security/lockdown/emulation/pooler; E2E (HTTP 70/70, embedded 57 passed plus one pre-existing skip, embedded-staging 8/8); and full-history secret scan. No merge, deployment, provisioning or spend occurred.
+The final Build 4 implementation head before the 27 November documentation-only reconciliation was `24643e95b66b9a288baa99c0cb90ee79dd937478` on `feat/build4-hardening`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Its exact-head hosted CI [run 45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/security/lockdown/emulation/pooler; E2E (HTTP 70/70, embedded 57 passed plus one pre-existing skip, embedded-staging 8/8); and full-history secret scan. This is historical evidence for the implementation head, not for later documentation commits. PR #8 remains open and unmerged; its current head and latest exact-head CI are maintained on the [PR page](https://github.com/Flux-web3/Synodos/pull/8). No merge, deployment, provisioning or spend occurred.
 
 ### Known browser-alert retry gap — not fixed by Build 4
 
