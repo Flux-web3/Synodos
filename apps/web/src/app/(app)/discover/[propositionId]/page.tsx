@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { EmptyState, ErrorNotice, KV, Loading } from '@/components/ui';
+import { EmptyState, ErrorNotice, KV, Loading, TableScroll } from '@/components/ui';
 import { ExperimentalNotice, ReasonList, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime, fmt } from '@/lib/format';
 import { useOnline } from '@/lib/online';
@@ -86,8 +86,20 @@ export default function PropositionPage() {
   const id = decodeURIComponent(propositionId);
   const d = useApi<Detail>(`/propositions/${encodeURIComponent(id)}`);
   const online = useOnline();
-  if (d.loading && !d.data) return <Loading />;
-  if (d.error) return <ErrorNotice error={d.error} />;
+  if (d.loading && !d.data)
+    return (
+      <>
+        <h1>Proposition</h1>
+        <Loading />
+      </>
+    );
+  if (d.error)
+    return (
+      <>
+        <h1>Proposition</h1>
+        <ErrorNotice error={d.error} />
+      </>
+    );
   if (!d.data) return null;
   const { proposition: p, listings, underlying, signals } = d.data;
   const terms = p.terms;
@@ -156,7 +168,7 @@ export default function PropositionPage() {
         {listings.length === 0 ? (
           <EmptyState>No venue lists this proposition.</EmptyState>
         ) : (
-          <div className="table-wrap">
+          <TableScroll label="Venue comparison">
             <table>
               <thead>
                 <tr>
@@ -205,7 +217,7 @@ export default function PropositionPage() {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </section>
 
@@ -239,7 +251,7 @@ export default function PropositionPage() {
       {underlying.length > 0 && (
         <section className="card" aria-labelledby="und-h">
           <h2 id="und-h">Underlying market context</h2>
-          <div className="table-wrap">
+          <TableScroll label="Underlying market context">
             <table>
               <thead>
                 <tr>
@@ -284,7 +296,7 @@ export default function PropositionPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         </section>
       )}
     </>

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="auth-wrap">
+    <main className="auth-wrap">
       <div className="auth-card stack">
         <div>
           <div className="auth-brand">SYNODOS</div>
@@ -14,6 +14,6 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           are sent to any venue.
         </p>
       </div>
-    </div>
+    </main>
   );
 }

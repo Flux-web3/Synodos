@@ -22,7 +22,7 @@ implementation starts before approval (WP4).
 | 04 | [Principles & visual direction](04-principles-and-visual-direction.md) | Ranked principles, trust vocabulary |
 | 05 | [Design system](05-design-system.md) + [`tokens.json`](tokens.json) | Tokens with measured contrast, 20 components, interaction specs |
 | 06 | [Screen specifications](06-screen-specifications.md) | 24 screens: questions answered, hierarchy, states, mobile behaviour, copy standards |
-| 07 | [Responsive, accessibility, PWA](07-responsive-accessibility-pwa.md) | Breakpoint behaviour, WCAG 2.2 AA plan, PWA and push |
+| 07 | [Responsive, accessibility, deferred PWA concept](07-responsive-accessibility-pwa.md) | Breakpoint behaviour, WCAG 2.2 AA plan; PWA and push (future scope) |
 | 08 | [Engineering handoff](08-engineering-handoff.md) | Screen → API map, required backend capabilities, WP4 order |
 | 09 | [Traceability](09-traceability.md) | FR/decision → design → component → API → implementation → tests |
 

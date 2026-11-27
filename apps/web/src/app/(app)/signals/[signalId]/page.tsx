@@ -3,8 +3,8 @@
 import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
-import { EmptyState, ErrorNotice, KV, Loading } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { EmptyState, ErrorNotice, KV, Loading, TableScroll } from '@/components/ui';
 import {
   ExperimentalNotice,
   Gates,
@@ -107,6 +107,12 @@ function PaperEntry({
   const bodyFor = useIdempotentBody<{ idempotencyKey: string; quantity: string }>();
   const valid = isDecimalInput(quantity) && quantity !== '0';
   const online = useOnline();
+  const resultRef = useRef<HTMLDivElement>(null);
+  const qtyId = `qty-${action.actionId}`;
+  // The form is replaced by the result: move focus there so keyboard and screen-reader users keep their place.
+  useEffect(() => {
+    if (result) resultRef.current?.focus();
+  }, [result]);
   async function submit() {
     setBusy(true);
     setError(null);
@@ -130,7 +136,13 @@ function PaperEntry({
   }
   if (result)
     return (
-      <div className="notice notice-info" role="status" data-testid="paper-entry-result">
+      <div
+        className="notice notice-info"
+        role="status"
+        data-testid="paper-entry-result"
+        ref={resultRef}
+        tabIndex={-1}
+      >
         Paper order {result.order.status.replaceAll('_', ' ').toLowerCase()} — filled{' '}
         {result.order.filledQuantity} at {fmt(result.order.averageFillPrice)} (simulated).{' '}
         <Link href={`/reports/${result.reportId}`}>Open the Trade Decision Report</Link>
@@ -145,8 +157,14 @@ function PaperEntry({
           value={quantity}
           onChange={(e) => setQuantity(e.target.value.trim())}
           aria-invalid={!valid}
+          aria-describedby={valid ? undefined : `${qtyId}-error`}
         />
       </label>
+      {!valid && (
+        <p className="small neg" id={`${qtyId}-error`}>
+          Enter a quantity greater than zero, using digits and an optional decimal point.
+        </p>
+      )}
       <p className="small muted">
         Limit {fmt(action.plan.entry?.limitPrice ?? null)} on{' '}
         {VENUE_LABEL[action.venueId] ?? action.venueId}, IOC. Max cost before fees{' '}
@@ -187,8 +205,20 @@ export default function SignalDetailPage() {
   const [venue, setVenue] = useState<string | null>(null);
   const requested = Number(useSearchParams().get('v') ?? '0');
   const online = useOnline();
-  if (d.loading && !d.data) return <Loading />;
-  if (d.error) return <ErrorNotice error={d.error} />;
+  if (d.loading && !d.data)
+    return (
+      <>
+        <h1>Signal</h1>
+        <Loading />
+      </>
+    );
+  if (d.error)
+    return (
+      <>
+        <h1>Signal</h1>
+        <ErrorNotice error={d.error} />
+      </>
+    );
   if (!d.data) return null;
   const { signal, versions, actions, events, myPaper } = d.data;
   const current = versions.find((v) => v.version === signal.current_version) ?? versions[0]!;
@@ -358,7 +388,7 @@ export default function SignalDetailPage() {
 
       <section className="card">
         <h2>History</h2>
-        <div className="table-wrap">
+        <TableScroll label="Signal history">
           <table>
             <thead>
               <tr>
@@ -382,7 +412,7 @@ export default function SignalDetailPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       </section>
     </>
   );

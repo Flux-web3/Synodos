@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Db, Queryable } from '../db/pool';
+import { withTransaction, type Db, type Queryable } from '../db/pool';
 import { createLimiter } from './limit';
 
 /**
@@ -161,27 +161,52 @@ export async function enqueueMany(
 
 export interface ClaimOptions {
   leaseMs?: number;
-  /** Soft cap of concurrently RUNNING jobs per queue (fairness across sources/categories). */
+  /**
+   * Per-process upper bound on RUNNING jobs per queue. The shared limit lives in `queue_limits` (the queue's
+   * own row, else '*'); a process may only be stricter, never looser.
+   */
   perQueueRunning?: number;
   /** Only these kinds (e.g. a dedicated worker pool). */
   kinds?: JobKind[];
+  /** Queues considered per claim (bounded work per call). */
+  maxQueues?: number;
 }
 
+/** Why a candidate queue did or did not receive work in one claim (observability; ADR-016 amendment). */
+export type QueueClaimReason =
+  'CLAIMED' | 'QUEUE_AT_CAPACITY' | 'QUEUE_BUSY' | 'BATCH_FULL' | 'NO_DUE_JOBS';
+export interface QueueClaimDiagnostic {
+  queue: string;
+  limit: number | null;
+  running: number | null;
+  claimed: number;
+  reason: QueueClaimReason;
+}
+
+const CLAIMABLE = `((status = 'QUEUED' AND run_after <= $1) OR (status = 'RUNNING' AND locked_until < $1))
+  AND attempts < max_attempts AND ($2::text[] IS NULL OR kind = ANY ($2))`;
+
 /**
- * Claim up to `limit` due jobs: QUEUED and due, or RUNNING with an expired lease (crashed worker).
- * Fairness: candidates are ranked per queue and interleaved round-robin within each priority level, and
- * a queue already running `perQueueRunning` jobs receives no more (soft cap: two concurrent claimers may
- * briefly exceed it by their batch size).
+ * Claim up to `limit` due jobs (QUEUED and due, or RUNNING with an expired lease: a crashed worker).
+ *
+ * Hard per-queue invariant: RUNNING jobs with a live lease in a queue never exceed that queue's limit,
+ * however many workers claim at once. Each queue's capacity decision runs inside one transaction holding
+ * that queue's advisory lock (`pg_try_advisory_xact_lock`): the running count is re-read under the lock and
+ * the claim commits before the lock is released, so the next claimer sees it. A queue another claimer is
+ * deciding on right now is skipped (QUEUE_BUSY), never waited on, so claimers cannot deadlock. Capacity held
+ * by a crashed worker returns when its lease expires; a stale worker can neither finish nor release a newer
+ * claim (token-checked). Fairness: free capacity is handed out round-robin across queues in priority order.
  */
-export async function claimJobs(
+export async function claimJobsDetailed(
   db: Db,
   workerId: string,
   limit: number,
   now: Date,
   opts: ClaimOptions = {},
-): Promise<JobRow[]> {
+): Promise<{ jobs: JobRow[]; queues: QueueClaimDiagnostic[] }> {
   const leaseMs = opts.leaseMs ?? JOB_LEASE_MS;
-  const cap = opts.perQueueRunning ?? 1_000_000;
+  const processCap = opts.perQueueRunning ?? Number.MAX_SAFE_INTEGER;
+  const kinds = opts.kinds ?? null;
   // A job whose worker crashed on its LAST attempt is terminal: dead-letter it instead of leaving it RUNNING.
   await db.query(
     `UPDATE jobs SET status = 'DEAD', last_error_category = COALESCE(last_error_category, 'LEASE_EXPIRED'),
@@ -189,38 +214,100 @@ export async function claimJobs(
       WHERE status = 'RUNNING' AND locked_until < $1 AND attempts >= max_attempts`,
     [iso(now)],
   );
-  const { rows } = await db.query<JobRow>(
-    `WITH running AS (
-       SELECT queue, count(*)::int AS n FROM jobs WHERE status = 'RUNNING' AND locked_until >= $3 GROUP BY queue
-     ), ranked AS (
-       SELECT j.id, j.queue, j.priority, j.run_after,
-              row_number() OVER (PARTITION BY j.queue ORDER BY j.priority, j.run_after, j.id) AS rn
-         FROM jobs j
-        WHERE ((j.status = 'QUEUED' AND j.run_after <= $3) OR (j.status = 'RUNNING' AND j.locked_until < $3))
-          AND j.attempts < j.max_attempts
-          AND ($6::text[] IS NULL OR j.kind = ANY ($6))
-     ), picked AS (
-       SELECT r.id FROM ranked r LEFT JOIN running c ON c.queue = r.queue
-        WHERE r.rn <= GREATEST(0, $5::int - COALESCE(c.n, 0))
-        ORDER BY r.priority, r.rn, r.run_after, r.id
-        LIMIT $1
-     ), locked AS (
-       SELECT id FROM jobs WHERE id IN (SELECT id FROM picked)
-          AND ((status = 'QUEUED' AND run_after <= $3) OR (status = 'RUNNING' AND locked_until < $3))
-          AND attempts < max_attempts
-        FOR UPDATE SKIP LOCKED
-     )
-     UPDATE jobs j SET status = 'RUNNING', attempts = j.attempts + 1, locked_by = $2, lease_token = gen_random_uuid(),
-            locked_until = $3::timestamptz + make_interval(secs => $4::double precision / 1000),
-            heartbeat_at = $3, started_at = $3, updated_at = now()
-       FROM locked WHERE j.id = locked.id
-     RETURNING j.id::text, j.kind, j.payload, j.attempts, j.max_attempts, j.lease_token::text, j.queue, j.priority,
-               j.correlation_id, j.defer_count`,
-    [limit, workerId, iso(now), leaseMs, cap, opts.kinds ?? null],
+  if (limit <= 0) return { jobs: [], queues: [] };
+  // Candidate queues with their due backlog (capped: allocation never needs more than `limit` per queue).
+  const { rows: candidates } = await db.query<{ queue: string; due: number }>(
+    `SELECT queue, LEAST(count(*), $4)::int AS due FROM jobs WHERE ${CLAIMABLE}
+      GROUP BY queue ORDER BY min(priority), min(run_after), queue LIMIT $3`,
+    [iso(now), kinds, opts.maxQueues ?? 64, limit],
   );
-  // UPDATE … RETURNING has no guaranteed order: process by priority, then enqueue order, so a tick's
-  // INGEST always runs before its GENERATE/EVALUATE work.
-  return rows.sort((a, b) => a.priority - b.priority || Number(a.id) - Number(b.id));
+  if (candidates.length === 0) return { jobs: [], queues: [] };
+  return withTransaction(db, async (tx) => {
+    const diag = new Map<string, QueueClaimDiagnostic>();
+    const held: string[] = [];
+    for (const { queue } of candidates) {
+      const { rows } = await tx.query<{ ok: boolean }>(
+        `SELECT pg_try_advisory_xact_lock(hashtextextended('jobq:' || $1, 0)) AS ok`,
+        [queue],
+      );
+      if (rows[0]!.ok) held.push(queue);
+      else diag.set(queue, { queue, limit: null, running: null, claimed: 0, reason: 'QUEUE_BUSY' });
+    }
+    if (held.length === 0) return { jobs: [], queues: [...diag.values()] };
+    const { rows: lim } = await tx.query<{ queue: string; max_running: number }>(
+      `SELECT queue, max_running FROM queue_limits WHERE queue = ANY ($1) OR queue = '*'`,
+      [held],
+    );
+    const fallback = lim.find((l) => l.queue === '*')?.max_running ?? 0; // no default row: fail closed
+    const { rows: run } = await tx.query<{ queue: string; n: number }>(
+      `SELECT queue, count(*)::int AS n FROM jobs
+        WHERE status = 'RUNNING' AND locked_until >= $1 AND queue = ANY ($2) GROUP BY queue`,
+      [iso(now), held],
+    );
+    const free = new Map<string, number>();
+    for (const q of held) {
+      const shared = lim.find((l) => l.queue === q)?.max_running ?? fallback;
+      const max = Math.min(shared, processCap);
+      const running = run.find((r) => r.queue === q)?.n ?? 0;
+      const due = candidates.find((c) => c.queue === q)?.due ?? 0;
+      free.set(q, Math.max(0, Math.min(max - running, due)));
+      diag.set(q, {
+        queue: q,
+        limit: max,
+        running,
+        claimed: 0,
+        reason: max - running > 0 ? 'BATCH_FULL' : 'QUEUE_AT_CAPACITY',
+      });
+    }
+    // Round-robin allocation of this batch across queues with free capacity (in priority order).
+    const alloc = new Map<string, number>();
+    let remaining = limit;
+    while (remaining > 0) {
+      let gave = false;
+      for (const q of held) {
+        if (remaining === 0) break;
+        if ((free.get(q) ?? 0) > (alloc.get(q) ?? 0)) {
+          alloc.set(q, (alloc.get(q) ?? 0) + 1);
+          remaining -= 1;
+          gave = true;
+        }
+      }
+      if (!gave) break;
+    }
+    const jobs: JobRow[] = [];
+    for (const q of held) {
+      const n = alloc.get(q) ?? 0;
+      if (n === 0) continue;
+      const { rows } = await tx.query<JobRow>(
+        `UPDATE jobs j SET status = 'RUNNING', attempts = j.attempts + 1, locked_by = $4, lease_token = gen_random_uuid(),
+                locked_until = $1::timestamptz + make_interval(secs => $5::double precision / 1000),
+                heartbeat_at = $1, started_at = $1, updated_at = now()
+          WHERE j.id IN (SELECT id FROM jobs WHERE queue = $3 AND ${CLAIMABLE}
+                          ORDER BY priority, run_after, id LIMIT $6 FOR UPDATE SKIP LOCKED)
+         RETURNING j.id::text, j.kind, j.payload, j.attempts, j.max_attempts, j.lease_token::text, j.queue, j.priority,
+                   j.correlation_id, j.defer_count`,
+        [iso(now), kinds, q, workerId, leaseMs, n],
+      );
+      jobs.push(...rows);
+      const d = diag.get(q)!;
+      d.claimed = rows.length;
+      d.reason = rows.length > 0 ? 'CLAIMED' : 'NO_DUE_JOBS';
+    }
+    // UPDATE … RETURNING has no guaranteed order: process by priority, then enqueue order, so a tick's
+    // INGEST always runs before its GENERATE/EVALUATE work.
+    jobs.sort((a, b) => a.priority - b.priority || Number(a.id) - Number(b.id));
+    return { jobs, queues: [...diag.values()] };
+  });
+}
+
+export async function claimJobs(
+  db: Db,
+  workerId: string,
+  limit: number,
+  now: Date,
+  opts: ClaimOptions = {},
+): Promise<JobRow[]> {
+  return (await claimJobsDetailed(db, workerId, limit, now, opts)).jobs;
 }
 
 /** Renew a lease this worker still owns. false ⇒ the lease was lost: abort the handler. */

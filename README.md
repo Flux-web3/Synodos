@@ -2,14 +2,15 @@
 
 Prediction-market research, intelligence and **paper** trading platform.
 
-> **Release status: Sprint 0 foundation, paper trading only.** There is no real-money execution path,
-> no live trading switch and no approved venue integration. All market data comes from a deterministic
-> mock adapter describing **fictional** markets. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md)
-> and [docs/implementation-log.md](docs/implementation-log.md) for exactly what is verified and what is not.
+> **Default-branch baseline: Sprint 0 foundation, paper trading only.** The default branch has no real-money execution path, live-trading switch or approved venue integration. Its market data comes from a deterministic mock adapter describing **fictional** markets. The later Signal-to-Paper, multi-market and Build 4 changes remain in open, unmerged PRs below; they are not part of `main`. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md) and [docs/implementation-log.md](docs/implementation-log.md) for implementation and evidence boundaries.
 
-> **Current delivery boundary (24 November 2026):** The default branch still contains the Sprint 0 foundation described below. Signal-to-Paper implementation is on open, unmerged PR [#5](https://github.com/Flux-web3/Synodos/pull/5), stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4). PR #5 head `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486), but these changes are not in `main` and nothing is deployed. The PR implementation uses synthetic data and paper execution only; models remain experimental and uncalibrated. No commercial data rights or regulatory clearance have been obtained.
+> **Historical delivery snapshot (24 November 2026):** The default branch contained the Sprint 0 foundation. Signal-to-Paper implementation was on open, unmerged PR #5, stacked on open PR #4. The earlier implementation-code checkpoint `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486); that was not the current PR #5 head/CI evidence. These changes were not in `main` and nothing was deployed. The PR implementation used synthetic data and paper execution only; models were experimental and uncalibrated. No commercial data rights or regulatory clearance had been obtained.
 
-## What works today (verified locally)
+> **Current PR stack (27 November 2026):** PR #4 → #5 → #7 → #8 are open and unmerged; PR #6 is an independent documentation PR based on #5 and is also open/unmerged. PR #8 contains the Build 4 implementation plus the 27 November documentation corrections; nothing has been merged, deployed or provisioned. The original Build 4 implementation head `24643e95b66b9a288baa99c0cb90ee79dd937478` passed all three CI jobs in run [45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635); later documentation-only commits require their own exact-head CI. Use [PR #8](https://github.com/Flux-web3/Synodos/pull/8) for the moving current head and latest run. Build 4 keeps PWA install/offline deferred under DEC-016 (`PWA_ENABLED` off by default), makes per-queue limits database-enforced across workers, adds browser-alert state integrity, automated accessibility and PWA-security coverage, and fixes process crashes on database connection loss. Manual assistive-technology testing and hosted capacity remain unverified. A browser-alert retry gap discovered after Build 4 is documented in `docs/alerts-browser-channel.md` and `docs/build4-hardening.md`; it is not claimed fixed.
+>
+> See [docs/build4-hardening.md](docs/build4-hardening.md), [docs/alerts-browser-channel.md](docs/alerts-browser-channel.md) and [docs/implementation-log.md](docs/implementation-log.md).
+
+## Sprint 0 foundation on the default branch (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.

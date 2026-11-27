@@ -27,7 +27,7 @@ Implementation is WP4, after design approval and the merge of PR #1.
 3. **Synthetic resolution + idempotent settlement** (SYN-32): settles positions, closes forecasts and writes SETTLEMENT ledger rows.
 4. **Scoring read model** (SYN-24), reusing `packages/domain/src/scoring/forecast.ts` unchanged.
 5. **Signal registry** (SYN-78) with versioning, then venue matching (SYN-81) and venue actions (SYN-89). All on synthetic fixtures.
-6. **Alerts** (SYN-84): in-app first; PWA push after a security review.
+6. **Alerts** (SYN-84): opt-in in-app and browser Notification API alerts are implemented. Web Push and PWA installation/offline are outside the current MVP.
 7. **Email verification + Resend** (owner identity direction (22 Nov, unnumbered)). The DPA must be reviewed before any real email is sent.
 
 ## 3. Frontend implementation notes

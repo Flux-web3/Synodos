@@ -72,6 +72,9 @@ const web = {
     // header is client-supplied, which is exactly why this is opt-in and off by default.
     TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
     NEXT_TELEMETRY_DISABLED: '1',
+    // The installable app is an implemented but NOT activated capability (DEC-016); these suites test it
+    // as activated. The gated staging tier below keeps the default (off) and asserts it.
+    PWA_ENABLED: 'true',
   },
 };
 
@@ -106,6 +109,7 @@ const embeddedWeb = {
     API_EMBEDDED_MODULE: new URL('../api/dist/serverless.js', import.meta.url).pathname,
     TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
     NEXT_TELEMETRY_DISABLED: '1',
+    PWA_ENABLED: 'true',
   },
 };
 

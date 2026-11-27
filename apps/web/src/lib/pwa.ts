@@ -29,3 +29,22 @@ export async function clearClientCaches(): Promise<void> {
     // Best effort; nothing private is cached in the first place.
   }
 }
+
+/**
+ * Kill switch (PWA not activated): unregister any service worker an earlier activated build installed and
+ * delete its caches, so a deactivated deployment cannot keep serving an old worker or its static cache.
+ */
+export async function retireServiceWorkers(): Promise<void> {
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    if (typeof caches !== 'undefined') {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith('synodos-')).map((k) => caches.delete(k)));
+    }
+  } catch {
+    // Best effort; no private data is ever cached.
+  }
+}

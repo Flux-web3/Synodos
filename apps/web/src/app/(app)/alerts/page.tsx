@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
 import { LoadMore, SkeletonList } from '@/components/Paging';
 import { Tag } from '@/components/Signals';
 import { api } from '@/lib/api';
 import { dateTime } from '@/lib/format';
 import { safeAlertLink } from '@/lib/intel';
+import { BROWSER_STATUS_TEXT, useNotificationPermission } from '@/lib/notificationPermission';
 import { useApi } from '@/lib/useApi';
 import { usePaged } from '@/lib/usePaged';
 
@@ -53,9 +54,6 @@ const fromHHMM = (s: string) => {
   const m = /^(\d{2}):(\d{2})$/.exec(s);
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
-function browserPermission(): Prefs['browserPermission'] | 'unsupported' {
-  return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
-}
 
 export default function AlertsPage() {
   const prefs = useApi<Prefs>('/alerts/preferences');
@@ -63,48 +61,19 @@ export default function AlertsPage() {
   const [draft, setDraft] = useState<Prefs | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const baseline = useRef<Set<string> | null>(null);
   const p = draft ?? prefs.data;
+  const { permission: perm, refresh: refreshPermission } = useNotificationPermission();
 
-  // Poll the in-app inbox (first page) every 30 s.
+  // Poll the in-app inbox (first page) every 30 s, and refresh when the app-wide notifier reports.
   const { reload } = inbox;
   useEffect(() => {
     const id = setInterval(reload, 30_000);
-    return () => clearInterval(id);
+    window.addEventListener('synodos:alerts-updated', reload);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('synodos:alerts-updated', reload);
+    };
   }, [reload]);
-
-  // Browser channel: alerts that arrive while this page is open are shown as a notification only if
-  // the user granted permission, never once expired, and the outcome is reported. Informational only.
-  useEffect(() => {
-    if (!p || inbox.loading) return;
-    if (baseline.current === null) {
-      baseline.current = new Set(inbox.items.map((a) => a.id)); // existing alerts are not re-notified
-      return;
-    }
-    const fresh = inbox.items.filter((a) => !baseline.current!.has(a.id));
-    for (const a of fresh) baseline.current.add(a.id);
-    if (!p.enabled) return;
-    for (const a of fresh) {
-      if (a.read_at || a.status !== 'DELIVERED' || a.browser_status !== 'NOT_ATTEMPTED') continue;
-      const perm = browserPermission();
-      let status: string;
-      if (a.expired) status = 'SKIPPED_EXPIRED';
-      else if (perm === 'unsupported') status = 'UNSUPPORTED';
-      else if (perm !== 'granted') status = 'PERMISSION_DENIED';
-      else {
-        try {
-          const n = new Notification(a.title, { body: a.body, tag: a.id });
-          n.onclick = () => window.location.assign(safeAlertLink(a.link_path));
-          status = 'SHOWN';
-        } catch {
-          status = 'FAILED';
-        }
-      }
-      void api(`/alerts/${a.id}/browser-status`, { method: 'POST', body: { status } }).catch(
-        () => undefined,
-      );
-    }
-  }, [inbox.items, inbox.loading, p]);
 
   async function save(next: Prefs) {
     setError(null);
@@ -116,16 +85,17 @@ export default function AlertsPage() {
       setError(e);
     }
   }
+  // The only place a permission prompt can appear: an explicit click.
   async function askBrowser() {
     if (typeof Notification === 'undefined' || !p) return;
     const r = await Notification.requestPermission();
-    await save({ ...p, browserPermission: r });
+    refreshPermission();
+    await save({ ...p, browserPermission: r === 'granted' || r === 'denied' ? r : 'default' });
   }
   async function markRead(id: string) {
     await api(`/alerts/${id}/read`, { method: 'POST', body: {} });
     inbox.reload();
   }
-  const perm = typeof window === 'undefined' ? 'default' : browserPermission();
   const quiet = p && p.quietStartMinute !== null;
 
   return (
@@ -216,7 +186,13 @@ export default function AlertsPage() {
                 </div>
               )}
             </fieldset>
-            <p className="small" data-testid="browser-permission">
+            <p
+              className="small"
+              data-testid="browser-permission"
+              data-permission={perm}
+              role="status"
+              aria-live="polite"
+            >
               Browser notifications on this device:{' '}
               <strong>{perm === 'unsupported' ? 'not supported' : perm}</strong>{' '}
               {perm === 'default' && (
@@ -278,8 +254,12 @@ export default function AlertsPage() {
                 <div className="small">{a.body}</div>
                 <div className="small muted">
                   {dateTime(a.created_at)} · version {a.version}
-                  {a.browser_status !== 'NOT_ATTEMPTED' &&
-                    ` · browser: ${a.browser_status.replaceAll('_', ' ').toLowerCase()}`}{' '}
+                  {a.browser_status !== 'NOT_ATTEMPTED' && (
+                    <span data-testid="alert-browser-status" data-status={a.browser_status}>
+                      {' · '}
+                      {BROWSER_STATUS_TEXT[a.browser_status] ?? a.browser_status}
+                    </span>
+                  )}{' '}
                   {!a.read_at && (
                     <button type="button" className="btn-link" onClick={() => markRead(a.id)}>
                       Mark read

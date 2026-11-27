@@ -8,6 +8,7 @@ import {
   Loading,
   StatusBadge,
   SyntheticDataNotice,
+  TableScroll,
 } from '@/components/ui';
 import { dateTime, money, signClass } from '@/lib/format';
 import type { DecisionItem, Portfolio, ReportListItem } from '@/lib/types';
@@ -86,7 +87,7 @@ export default function DashboardPage() {
           {reports.loading && !reports.data ? (
             <Loading />
           ) : reports.data?.items.length ? (
-            <div className="table-wrap">
+            <TableScroll label="Recent trade reports">
               <table>
                 <thead>
                   <tr>
@@ -114,7 +115,7 @@ export default function DashboardPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           ) : (
             <EmptyState>
               No paper trades yet. Start in the{' '}

@@ -58,6 +58,14 @@ DECLARE
     'DELETE FROM worker_heartbeats WHERE false',
     'DELETE FROM market_processing_state WHERE false',
     'DELETE FROM job_kind_stats WHERE false',
+    -- 0014: shared queue limits (no deletion, no history rewrite)
+    'DELETE FROM queue_limits WHERE false',
+    'TRUNCATE queue_limits',
+    'UPDATE queue_limits SET queue = queue WHERE false',
+    'UPDATE queue_limit_events SET new_limit = new_limit WHERE false',
+    'DELETE FROM queue_limit_events WHERE false',
+    'INSERT INTO queue_limits (queue, max_running) VALUES (''q:neg'', -1)',
+    'INSERT INTO queue_limits (queue, max_running) VALUES (''q:neg'', 5000)',
     'SET ROLE ' || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.trade_reports'::regclass)
   ];
 BEGIN
@@ -99,6 +107,8 @@ BEGIN
       CASE WHEN code = 'P0001' THEN 'allowed' ELSE code END);
   END LOOP;
 END $$;
+
+-- The 0014 alert browser-status guard needs real alert rows: it is probed in apps/api/test/alerts-browser.test.ts.
 
 SELECT result, sqlstate, attempt FROM neg_results ORDER BY attempt;
 SELECT CASE WHEN count(*) FILTER (WHERE result <> 'PASS') = 0 THEN 'OVERALL: PASS' ELSE 'OVERALL: FAIL' END AS summary,

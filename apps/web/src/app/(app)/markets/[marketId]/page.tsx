@@ -11,8 +11,20 @@ import { useApi } from '@/lib/useApi';
 export default function MarketDetailPage({ params }: { params: Promise<{ marketId: string }> }) {
   const { marketId } = use(params);
   const { data, error, loading } = useApi<MarketDetail>(`/markets/${encodeURIComponent(marketId)}`);
-  if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNotice error={error} />;
+  if (loading && !data)
+    return (
+      <>
+        <h1>Market</h1>
+        <Loading />
+      </>
+    );
+  if (error || !data)
+    return (
+      <>
+        <h1>Market</h1>
+        <ErrorNotice error={error} />
+      </>
+    );
   const m = data.market;
   const tradable = m.status === 'OPEN' && m.instrumentFamily === 'BINARY_OUTCOME';
 
@@ -57,6 +69,7 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
               {b ? (
                 <>
                   <OrderBook
+                    level={2}
                     title={`${o.label} token`}
                     bids={b.bids}
                     asks={b.asks}

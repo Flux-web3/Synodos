@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { ReportTable } from '@/components/ReportTable';
-import { EmptyState, ErrorNotice, Loading, StatusBadge } from '@/components/ui';
+import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime } from '@/lib/format';
 import type { DecisionItem, ReportListItem } from '@/lib/types';
@@ -75,7 +75,7 @@ function Trades() {
           {decisions.loading && !decisions.data ? (
             <Loading />
           ) : decisions.data?.items.length ? (
-            <div className="table-wrap">
+            <TableScroll label="Decision log">
               <table aria-label="Decision log">
                 <thead>
                   <tr>
@@ -113,7 +113,7 @@ function Trades() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           ) : (
             <EmptyState>No decisions yet.</EmptyState>
           )}

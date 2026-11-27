@@ -68,10 +68,43 @@ Three problems follow:
   ON CONFLICT make that true today.
 - A stuck handler that keeps heartbeating keeps its lease. The grace period and the operator CLI are the
   controls; there is no forced kill.
-- The fairness cap is soft. Strict per-queue limits would need a counter table updated in the claim
-  transaction, which is not justified at current volumes.
+- ~~The fairness cap is soft.~~ **Superseded by the Build 4 amendment below:** the cap is a hard,
+  database-enforced invariant.
 - Evidence:
   - `apps/api/test/platform.test.ts`: lease, fence, stale acknowledgement, competing claimers, fairness,
     backoff, DLQ CLI, graceful drain, a SIGKILLed child worker, purge guard, backpressure, concurrent
     evaluation.
   - Mutation checks in `docs/multi-market-platform.md` §9.
+
+## Build 4 amendment (25 Nov 2026) — hard per-queue concurrency limit
+**Defect found.** The Build 3 claim counted RUNNING jobs inside the claiming statement's snapshot. Claimers
+with different kind filters or process caps could each see the same count and together exceed the cap
+(reproduced: 11 running against a cap of 4).
+
+**Decision.** Per-queue concurrency is a hard invariant held in PostgreSQL (no Redis, no new service):
+1. Limits live in `queue_limits` (migration 0014): a row per queue, falling back to `'*'` (seeded at 8).
+   No `'*'` row means limit 0 — **fail closed**. A process's own `perQueueRunning` can only be stricter.
+2. Each claim runs in one transaction per call. For every candidate queue it takes
+   `pg_try_advisory_xact_lock(hashtextextended('jobq:'||queue, 0))`. If another claimer holds it the queue
+   is skipped this round (`QUEUE_BUSY`) — never waited on, so claimers cannot deadlock or convoy.
+3. Under the lock it re-counts **live** RUNNING jobs (`locked_until >= now`); expired leases free their slot
+   (crash recovery) and are re-claimed through the normal lease path with a new token.
+4. Free capacity = `min(limit − running, due)`, allocated round-robin across queues up to the batch size, so
+   a high-volume queue cannot take capacity a low-volume queue can use.
+5. Rows are taken `FOR UPDATE SKIP LOCKED` inside the locked queue; duplicates resolve to one winner.
+6. Every call reports a reason per queue: `CLAIMED`, `QUEUE_AT_CAPACITY`, `QUEUE_BUSY`, `BATCH_FULL`,
+   `NO_DUE_JOBS`. The worker exposes the last reasons in `status()`; `/internal/ops/status` adds running, due,
+   limit and oldest wait per queue.
+7. `setQueueLimit` (CLI `jobs set-limit <queue|*> <n>`, 0–1000) takes the same queue lock, writes an
+   append-only `queue_limit_events` row and an audit event. Lowering a limit never pre-empts running jobs;
+   new claims wait until running falls below it.
+
+**Evidence.** `apps/api/test/fairness.test.ts` runs real child processes (`test/fixtures/claim-loop.ts`)
+against an isolated database with a deferred constraint trigger that records any commit leaving a queue
+over its limit. Ten scenarios: contention on one queue; several queues; crash after reservation and lease
+expiry; stale release; duplicates and retries; saturation; high- vs low-volume; limit change while pending;
+missing default; crash after side effects without duplicate signal versions. Mutations MB1 (lock removed),
+MB2 (shared limit ignored) and MB3 (running not counted) are all killed — see `docs/build4-hardening.md`.
+
+**Trade-off.** One extra transaction and advisory lock per candidate queue per claim. Measured in the
+Build 4 stress profile (`docs/perf/README.md`).

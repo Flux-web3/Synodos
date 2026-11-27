@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { setDisplayTimeZone } from '@/lib/format';
 import { clearClientCaches } from '@/lib/pwa';
+import { AlertNotifier } from './AlertNotifier';
 import { OfflineBanner } from './Pwa';
 import { PaperBadge } from './ui';
 
@@ -61,6 +62,9 @@ export function AppShell({
   }
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
       <nav className="sidebar" aria-label="Main">
         <div className="brand">
           SYNODOS
@@ -99,8 +103,9 @@ export function AppShell({
             </button>
           </div>
         </header>
-        <main className="content" id="main">
+        <main className="content" id="main" tabIndex={-1}>
           <OfflineBanner />
+          <AlertNotifier />
           {children}
         </main>
       </div>

@@ -17,7 +17,8 @@ stacked on #4.
 
 **Related:**
 - [ADR-016](adr/016-job-lease-protocol-and-fan-out.md): leases and fan-out.
-- [ADR-017](adr/017-pwa-and-offline-policy.md): PWA and offline.
+- [ADR-017](adr/017-pwa-and-offline-policy.md): PWA and offline. **Build 4:** PWA install/offline is outside the
+  current MVP (DEC-016); the implementation described here is inactive unless `PWA_ENABLED=true`.
 - [PWA](pwa.md).
 - [Performance](perf/README.md).
 - R1 remediation: [signal-to-paper-mvp.md §5.1](signal-to-paper-mvp.md).
@@ -86,7 +87,7 @@ Fixtures covered:
 | `INTEL_MAX_QUEUED_EVALUATIONS` | 20,000 | backpressure ceiling |
 | `WORKER_CONCURRENCY` / `WORKER_BATCH_SIZE` | 4 / 50 | jobs in flight / claim size |
 | `WORKER_LEASE_MS` / `WORKER_POLL_MS` / `WORKER_SHUTDOWN_GRACE_MS` | 60 s / 1 s / 20 s | lease and loop timing |
-| `WORKER_QUEUE_RUNNING_CAP` | 8 | per-queue running cap (soft) |
+| `WORKER_QUEUE_RUNNING_CAP` | 8 | Per-process stricter ceiling. The effective per-queue maximum is the lower of this value and the shared database `queue_limits` value (migration 0014); the database limit is hard across workers. The `*` shared default is 8, and a missing default fails closed. |
 | `VENUE_CONCURRENCY` / `PROVIDER_GLOBAL_CONCURRENCY` | 4 / 16 | provider call limits |
 | `JOB_RETENTION_HOURS` | 48 | SUCCEEDED-job retention |
 
@@ -200,7 +201,7 @@ synthetic data and an experimental model.
 | Offline | No queued trades | Offline paper actions are refused before any request; the service worker never caches `/api` |
 | Lockdown | New tables and the jobs DELETE grant | R4 allows only the guarded jobs purge; R5/R6 updated; runtime-negative has 51 refusal checks, including four real-row probes of the purge guard |
 
-## 8. Verification (local, final branch head)
+## 8. Build 3 verification snapshot (local, PR #7 baseline before Build 4)
 
 | Suite | Result |
 | --- | --- |
@@ -251,5 +252,5 @@ Two first attempts were invalid and were redone:
 - **Alert channels:** email, SMS and push are not built and need approval. DEC-012 is open.
 - **Load numbers** come from one container ([perf/README.md](perf/README.md)) and say nothing about
   hosted capacity.
-- **Fairness cap** is soft (ADR-016).
-- **Web UX** is not tested with assistive technology beyond the role/label checks in E2E.
+- **Queue fairness:** Build 4 supersedes the earlier soft per-process cap. Migration 0014 and `claimJobsDetailed()` enforce a shared, database-coordinated hard per-queue limit across workers; see [build4-hardening.md](build4-hardening.md) §B. Local capacity still needs sizing, and 10,000 propositions exceed the tested three-worker configuration.
+- **Accessibility:** Build 4 adds automated axe-core and keyboard E2E coverage. Manual screen-reader/assistive-technology testing (NVDA, JAWS, VoiceOver, TalkBack, forced colours and voice control) remains outstanding; see [accessibility.md](accessibility.md).

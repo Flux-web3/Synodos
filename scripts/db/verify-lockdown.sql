@@ -167,7 +167,9 @@ WITH allowed(t, col) AS (
          ('pipeline_checkpoints', 'details'), ('pipeline_checkpoints', 'updated_at'),
          ('market_processing_state', 'last_bucket'), ('market_processing_state', 'last_status'),
          ('market_processing_state', 'consecutive_failures'), ('market_processing_state', 'last_error_category'),
-         ('market_processing_state', 'last_success_at'), ('market_processing_state', 'updated_at')),
+         ('market_processing_state', 'last_success_at'), ('market_processing_state', 'updated_at'),
+         -- 0014: shared per-queue running limits (changed only through the audited admin:jobs set-limit)
+         ('queue_limits', 'max_running'), ('queue_limits', 'updated_at')),
 reference(t) AS (VALUES ('venues'), ('markets'), ('underlying_assets'), ('instruments')),
 granted AS (
   SELECT c.relname AS t, a.attname AS col
@@ -191,7 +193,9 @@ FROM unnest(ARRAY['audit_events', 'trade_decisions', 'trade_report_versions', 't
                   'order_events', 'fills', 'ledger_entries', 'risk_policies', 'market_snapshots',
                   'evidence_items', 'trade_report_exports',
                   -- 0013
-                  'venue_listing_versions', 'feature_snapshots', 'alert_suppressions', 'signal_evaluations']) t
+                  'venue_listing_versions', 'feature_snapshots', 'alert_suppressions', 'signal_evaluations',
+                  -- 0014
+                  'queue_limit_events']) t
 WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));

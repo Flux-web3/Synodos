@@ -442,3 +442,26 @@ Defects found by the new tests and fixed:
 | Hosted CI on the PR #7 head | Reported on PR #7 |
 | Deployment / hosted staging | Not done (DEC-011 open; $0 constraint) |
 | Real data, alert channels beyond in-app/browser | Blocked (DEC-015/017, DEC-012) |
+
+## Build 4 — reliability, accessibility, product boundary and release readiness (25–26 Nov 2026)
+
+**Branch:** `feat/build4-hardening`, stacked on PR #7 (`1dd873a`). Nothing is merged or deployed; the budget
+is $0 (local PostgreSQL and existing CI). Details: [build4-hardening.md](build4-hardening.md).
+
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| A — PWA boundary (DEC-016 unchanged; capability isolated behind `PWA_ENABLED`, default off; kill switch) | Implemented; tested and passed | staging-gate E2E; MA1 |
+| B — hard per-queue fairness (defect: 11 running against a cap of 4) | Implemented; tested and passed | fairness.test.ts (10 multi-process scenarios); MB1–3; 0 violations in 7 stress runs |
+| C — browser permission lifecycle and honest delivery states | Implemented; tested and passed | 13 API + 14 E2E; MC1–5, WC1–4 |
+| D — accessibility (12 defects fixed) | Implemented; automated tests passed | accessibility.spec.ts (7); MD1–7. **Manual screen-reader matrix: not tested** |
+| E — stress 2,500/5,000/10,000 with faults | Measured locally | 10,000 reached safely but beyond sustained capacity at this configuration. **Process crash on database loss found and fixed** (ME1–2) |
+| F — PWA security regression | Tested and passed | pwa-security.spec.ts (6); MF1–3 |
+| G — security/integrity regression | Tested and passed | no-live-path.test.ts; 28/28 risk-gate mutants (8 survived before); MG4–12 |
+| H — docs and Notion | Updated | this log, ADR-016/017, design 01/07/08/09, perf, security, pwa, accessibility, alerts channel |
+
+
+## Build 4 implementation-head CI and documentation-audit follow-up — 27 November 2026
+
+The final Build 4 implementation head before the 27 November documentation-only reconciliation was `24643e95b66b9a288baa99c0cb90ee79dd937478`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Its exact-head hosted CI [45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/lockdown/emulations/PgBouncer; E2E HTTP 70/70, embedded 57 plus one pre-existing skip, embedded-staging 8/8; and full-history secret scan. This is implementation-head evidence, not CI evidence for later documentation-only commits. PR #8 remains open and unmerged; its latest head/CI is maintained on the [PR page](https://github.com/Flux-web3/Synodos/pull/8).
+
+The 27 November documentation audit corrected the Build 3 fairness/accessibility status description: the earlier Build 3 soft per-process cap is superseded by Build 4's shared database-enforced hard per-queue cap, while manual screen-reader testing remains outstanding. It also identified a browser-alert retry gap: `AlertNotifier` marks an alert locally seen before its server claim request succeeds, so a transient pre-commit request failure can suppress later attempts in that page session. Build 4 did not test or fix this case. The server's exclusive database claim remains the duplicate-prevention authority; an ambiguous committed claim must not be automatically reset. See `docs/alerts-browser-channel.md` and `docs/build4-hardening.md`.

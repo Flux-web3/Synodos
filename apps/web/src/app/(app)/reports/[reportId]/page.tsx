@@ -3,7 +3,14 @@
 import { use } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
-import { ErrorNotice, Loading, PaperBadge, RiskChecks, StatusBadge } from '@/components/ui';
+import {
+  ErrorNotice,
+  Loading,
+  PaperBadge,
+  RiskChecks,
+  StatusBadge,
+  TableScroll,
+} from '@/components/ui';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
 import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
@@ -248,8 +255,20 @@ const List = ({ items }: { items: string[] }) =>
 export default function ReportDetailPage({ params }: { params: Promise<{ reportId: string }> }) {
   const { reportId } = use(params);
   const { data, error, loading, reload } = useApi<ReportView>(`/reports/${reportId}`);
-  if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNotice error={error} />;
+  if (loading && !data)
+    return (
+      <>
+        <h1>Trade Decision Report</h1>
+        <Loading />
+      </>
+    );
+  if (error || !data)
+    return (
+      <>
+        <h1>Trade Decision Report</h1>
+        <ErrorNotice error={error} />
+      </>
+    );
   const { report, integrity, preTrade: s, execution: x, postTrade: post } = data;
   const isScalp = s.strategy.engine === 'SCALP';
 
@@ -535,6 +554,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         <section className="card">
           <h3>Liquidity at decision</h3>
           <OrderBook
+            level={4}
             title="Decision-time book (top 5)"
             bids={s.liquidity.bidsTop}
             asks={s.liquidity.asksTop}
@@ -683,7 +703,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
       <h2>Execution (simulated)</h2>
       <section className="card">
         <h3>Orders</h3>
-        <div className="table-wrap">
+        <TableScroll label="Orders">
           <table>
             <thead>
               <tr>
@@ -723,9 +743,9 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
         <h3>Fills</h3>
-        <div className="table-wrap">
+        <TableScroll label="Fills">
           <table>
             <thead>
               <tr>
@@ -765,7 +785,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               )}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       </section>
 
       <h2>Post-trade</h2>
@@ -790,7 +810,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
 
       <section className="card">
         <h3>Timeline (append-only)</h3>
-        <div className="table-wrap">
+        <TableScroll label="Report timeline">
           <table>
             <thead>
               <tr>
@@ -815,7 +835,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
         <p className="small muted">
           Report {report.reportId} · schema {integrity.schemaVersion} · snapshot hash{' '}
           <span className="mono">{integrity.storedHash}</span>

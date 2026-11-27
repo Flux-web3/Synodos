@@ -397,6 +397,13 @@ describe('lifecycle guards in the database', () => {
           s!.signal_id,
         ]),
       ).rejects.toThrow(/invalid signal transition WATCH -> EXIT_TRIGGERED/);
+      // Build 4 G: the append-only trigger binds even the owner (the privilege layer alone was all that
+      // the runtime-role checks above exercised; a disabled trigger survived them).
+      for (const q of [
+        `UPDATE signal_versions SET actionable = NOT actionable WHERE signal_id = $1`,
+        `DELETE FROM signal_versions WHERE signal_id = $1`,
+      ])
+        await expect(owner.query(q, [s!.signal_id])).rejects.toMatchObject({ code: '23001' });
     } finally {
       await owner.end();
     }
