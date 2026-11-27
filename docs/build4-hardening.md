@@ -232,3 +232,14 @@ Each mutant was applied to a copy, the relevant tests were run, and the original
   - the upgrade test runs from the static offline page, which removes a hydration race.
 - **Re-verified on the headless shell:** HTTP 70/70, embedded 57 (+1 pre-existing skip), PWA upgrade 6/6. MF1 was re-checked and is still killed.
 - Hosted CI on the final head is recorded on the PR.
+
+
+## Exact-head hosted CI and post-build review — 27 November 2026
+
+PR #8 remains open and unmerged on `feat/build4-hardening` at `24643e95b66b9a288baa99c0cb90ee79dd937478`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Exact-head hosted CI [run 45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/security/lockdown/emulation/pooler; E2E (HTTP 70/70, embedded 57 passed plus one pre-existing skip, embedded-staging 8/8); and full-history secret scan. No merge, deployment, provisioning or spend occurred.
+
+### Known browser-alert retry gap — not fixed by Build 4
+
+A post-build review found that `apps/web/src/components/AlertNotifier.tsx` adds an alert ID to the local `seen` set before awaiting `/alerts/:id/browser-attempt`. If that request fails before the server commits the claim, the database remains `NOT_ATTEMPTED` but this page session will skip the ID on later checks. A transient pre-commit failure can therefore suppress an otherwise eligible browser notification for that session. Build 4's alert tests did not cover this failure mode; the 13 API and 14 E2E results above must not be read as proving retry recovery.
+
+The database's exclusive claim remains the at-most-once authority. A lost response after a successful commit is ambiguous and must not trigger a second Notification API call; `ATTEMPTING` must not be reset automatically. A successful Notification API invocation followed by a failed outcome-report request must likewise never be invoked again. This is an open follow-up for a separate bounded reliability change, with no schema change or status takeover assumed.
