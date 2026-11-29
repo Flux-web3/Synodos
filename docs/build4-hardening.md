@@ -243,3 +243,42 @@ The final Build 4 implementation head before the 27 November documentation-only 
 A post-build review found that `apps/web/src/components/AlertNotifier.tsx` adds an alert ID to the local `seen` set before awaiting `/alerts/:id/browser-attempt`. If that request fails before the server commits the claim, the database remains `NOT_ATTEMPTED` but this page session will skip the ID on later checks. A transient pre-commit failure can therefore suppress an otherwise eligible browser notification for that session. Build 4's alert tests did not cover this failure mode; the 13 API and 14 E2E results above must not be read as proving retry recovery.
 
 The database's exclusive claim remains the at-most-once authority. A lost response after a successful commit is ambiguous and must not trigger a second Notification API call; `ATTEMPTING` must not be reset automatically. A successful Notification API invocation followed by a failed outcome-report request must likewise never be invoked again. This is an open follow-up for a separate bounded reliability change, with no schema change or status takeover assumed.
+
+## Build 5 follow-up (27–29 Nov 2026): browser alert retry safety
+
+Separate branch `fix/browser-alert-retry-safety` (PR stacked on PR #8 at
+`24643e95b66b9a288baa99c0cb90ee79dd937478`). This section adds to Build 4's record; it does not change what
+Build 4 claimed at the time.
+
+**Defect (in Build 4's AlertNotifier):**
+- a new alert was marked `seen` before its claim request returned;
+- a transient failure left it `NOT_ATTEMPTED` on the server but never retried in that page session.
+
+**Reproduced first:** E2E tests A and D failed at the retry assertion on the unmodified Build 4 code; B and
+E waited for a retry claim that never came. Commit `3ab03ff`.
+
+**Fix:**
+- an explicit per-alert client state (`baseline`, `claiming`, `retry`, `decided`, `invoked`);
+- transient failures are retried through the same idempotent claim endpoint, no sooner than 30 s (then
+  60 s, then 120 s);
+- `invoked` is recorded before the Notification API call;
+- `ATTEMPTING` is never reset.
+
+No migration and no server change. Protocol: [alerts-browser-channel.md](alerts-browser-channel.md).
+
+**Mutation log (Build 5):**
+
+| Mutant | Result |
+| --- | --- |
+| B5-M1: alert treated as processed after a failed claim (the original defect) | 4 E2E failed (killed) |
+| B5-M2: per-alert in-flight guard disabled | 1 failed (G) (killed) |
+| B5-M3: second Notification call after a granted, reported attempt | 2 failed (killed) |
+| B5-M4: client invokes when the server answers `ATTEMPTING` | 1 failed (B) (killed) |
+| B5-M5 (first attempt): relaxing only the server's early return | **invalid, equivalent mutant**: the conditional `UPDATE … WHERE browser_status = 'NOT_ATTEMPTED'` still refused the re-grant, so 13 API and 7 E2E tests passed |
+| B5-M5 (valid): server re-grants an `ATTEMPTING` claim (early return and conditional update both relaxed) | API 2 failed, E2E B failed (killed) |
+| B5-M6: conditional claim update bypassed | API 1 failed (killed) |
+| B5-M7: permission not re-read on retry (stale "granted") | 1 failed (D) (killed) |
+| B5-M8: terminal server status ignored, invokes anyway | 4 failed (Build 4 tests 11–13 + Build 5) (killed) |
+| B5-M9: terminal answer retried indefinitely | 2 failed (killed) |
+| B5-M10: a failed outcome report leads to a second Notification call | 1 failed (C) (killed) |
+| B5-M11 (extra): retry interval bypassed by events | 1 failed (A) (killed) |
