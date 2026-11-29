@@ -459,6 +459,13 @@ is $0 (local PostgreSQL and existing CI). Details: [build4-hardening.md](build4-
 | G — security/integrity regression | Tested and passed | no-live-path.test.ts; 28/28 risk-gate mutants (8 survived before); MG4–12 |
 | H — docs and Notion | Updated | this log, ADR-016/017, design 01/07/08/09, perf, security, pwa, accessibility, alerts channel |
 
+
+## Build 4 implementation-head CI and documentation-audit follow-up — 27 November 2026
+
+The final Build 4 implementation head before the 27 November documentation-only reconciliation was `24643e95b66b9a288baa99c0cb90ee79dd937478`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Its exact-head hosted CI [45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/lockdown/emulations/PgBouncer; E2E HTTP 70/70, embedded 57 plus one pre-existing skip, embedded-staging 8/8; and full-history secret scan. This is implementation-head evidence, not CI evidence for later documentation-only commits. PR #8 remains open and unmerged; its latest head/CI is maintained on the [PR page](https://github.com/Flux-web3/Synodos/pull/8).
+
+The 27 November documentation audit corrected the Build 3 fairness/accessibility status description: the earlier Build 3 soft per-process cap is superseded by Build 4's shared database-enforced hard per-queue cap, while manual screen-reader testing remains outstanding. It also identified a browser-alert retry gap: `AlertNotifier` marks an alert locally seen before its server claim request succeeds, so a transient pre-commit request failure can suppress later attempts in that page session. Build 4 did not test or fix this case. The server's exclusive database claim remains the duplicate-prevention authority; an ambiguous committed claim must not be automatically reset. See `docs/alerts-browser-channel.md` and `docs/build4-hardening.md`.
+
 ## Build 5 — browser alert retry safety (27–29 Nov 2026)
 
 **Branch:** `fix/browser-alert-retry-safety`, stacked on PR #8 (`24643e9`). Nothing is merged or deployed; $0.

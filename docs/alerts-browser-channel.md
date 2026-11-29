@@ -108,6 +108,17 @@ They run in CI in the `web e2e` job.
 ## Not covered (manual)
 Real OS-level suppression (Focus/Do Not Disturb), Safari/Firefox permission UIs, and mobile browsers.
 
+
+## Known reliability follow-up — 27 November 2026
+
+A code review after Build 4 identified a client retry gap that is **not fixed in Build 4**: `AlertNotifier` adds a new alert ID to its in-memory `seen` set before the `/alerts/:id/browser-attempt` request has returned. If that request fails before the server commits `NOT_ATTEMPTED → ATTEMPTING`, later polls in the same page session skip the alert, even though the server still considers it eligible. This can suppress a browser notification after a transient pre-commit failure.
+
+The server-side conditional claim remains the cross-tab/device at-most-once control. A response lost after the server committed `ATTEMPTING` is ambiguous: a retry must not cause a second `Notification` invocation, and `ATTEMPTING` must not be automatically reset. A successful Notification API call followed by a failed status-report request also remains outcome-unknown and must never be invoked a second time. The initial page-load baseline remains intentional.
+
+This gap is tracked for the next bounded reliability change and requires deterministic E2E coverage for pre-commit failure, post-commit response loss, status-report failure, permission change and concurrent tabs. No Web Push, retry queue or automatic `ATTEMPTING` takeover is introduced by this note.
+
+> **Status update (29 November 2026):** the gap described in the note above is fixed in Build 5 (PR #9). See "Protocol (corrected in Build 5)" and "Failure handling" above, and the limitations below.
+
 ## Residual limitations (Build 5)
 - **A lost outcome report leaves `ATTEMPTING` permanently.** The report is not retried; the state is
   honest ("outcome unknown").
