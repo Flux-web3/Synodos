@@ -61,7 +61,10 @@ export function AlertNotifier() {
       let claim: { invoke: boolean; status: string };
       try {
         const permission = readNotificationPermission(); // read for THIS attempt, never cached
-        claim = await api(`/alerts/${a.id}/browser-attempt`, { method: 'POST', body: { permission } });
+        claim = await api(`/alerts/${a.id}/browser-attempt`, {
+          method: 'POST',
+          body: { permission },
+        });
       } catch (err) {
         if (transient(err)) {
           const next = failures + 1;
