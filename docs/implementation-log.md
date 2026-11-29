@@ -458,3 +458,14 @@ is $0 (local PostgreSQL and existing CI). Details: [build4-hardening.md](build4-
 | F — PWA security regression | Tested and passed | pwa-security.spec.ts (6); MF1–3 |
 | G — security/integrity regression | Tested and passed | no-live-path.test.ts; 28/28 risk-gate mutants (8 survived before); MG4–12 |
 | H — docs and Notion | Updated | this log, ADR-016/017, design 01/07/08/09, perf, security, pwa, accessibility, alerts channel |
+
+## Build 5 — browser alert retry safety (27–29 Nov 2026)
+
+**Branch:** `fix/browser-alert-retry-safety`, stacked on PR #8 (`24643e9`). Nothing is merged or deployed; $0.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Missed browser alert after a transient claim failure | Reproduced, then fixed | E2E A and D failed on Build 4; all pass after the fix |
+| No duplicate Notification API call (lost response, failed report, two tabs, overlapping checks) | Tested and passed | E2E B, C, E, G; 63/63 over 3 repeats; 42/42 on CI's headless shell |
+| Page-load baseline and existing permission, expiry, opt-out, quiet-hours, rights and supersession behaviour | Tested and passed | E2E F and Build 4 tests 1–14; API alerts-browser 13 |
+| Mutations | 12 valid mutants killed; 1 invalid (equivalent) mutant documented | [build4-hardening.md](build4-hardening.md) Build 5 section |
