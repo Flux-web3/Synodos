@@ -63,3 +63,71 @@ export async function browserStatus(alertId: string): Promise<string> {
   );
   return r!.browser_status;
 }
+
+// ---- Build 6: run the real operator CLI and the real worker (one-shot) against the E2E database ------
+import { execFileSync } from 'node:child_process';
+
+const RUNTIME_URL =
+  process.env.E2E_DATABASE_URL ??
+  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e';
+const API_DIR = new URL('../../api/', import.meta.url).pathname;
+const apiEnv = () => ({
+  ...process.env,
+  APP_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  DATABASE_URL: RUNTIME_URL,
+  WEB_ORIGIN: 'http://localhost:3100',
+  PUBLIC_WEB_URL: 'http://localhost:3100',
+  MAIL_TRANSPORT: 'console',
+  INTEL_UNIVERSE: 'small',
+});
+
+/** `admin:resolve-market` (SYNTHETIC fixture resolution); returns the CLI's stdout. */
+export function resolveMarketCli(args: string[]): string {
+  return execFileSync('pnpm', ['exec', 'tsx', 'src/admin/resolutionCli.ts', ...args], {
+    cwd: API_DIR,
+    env: apiEnv(),
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+}
+
+/** The dedicated worker in one-shot mode (`worker --once KINDS`): returns its job counts. */
+export function runWorkerOnce(kinds: string): {
+  claimed: number;
+  succeeded: number;
+  failed: number;
+} {
+  const out = execFileSync('pnpm', ['exec', 'tsx', 'src/worker.ts', '--once', kinds], {
+    cwd: API_DIR,
+    env: apiEnv(),
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const line = out
+    .trim()
+    .split('\n')
+    .reverse()
+    .find((l) => l.includes('"once":true'));
+  if (!line) throw new Error(`worker --once printed no summary: ${out.slice(-500)}`);
+  return JSON.parse(line) as { claimed: number; succeeded: number; failed: number };
+}
+
+/** A synthetic market this run can resolve (each run resolves one; candidates allow repeated runs). */
+export async function unresolvedMarket(): Promise<string> {
+  const candidates = [
+    'alt-mck-1700-jun27',
+    'syn-mck-1600-jun27',
+    'alt-mck-below-1300-mar27',
+    'syn-synz-25-mar27',
+    'syn-syn-40-mar27',
+  ];
+  const rows = await sql<{ market_id: string }>(
+    `SELECT DISTINCT market_id FROM market_resolution_events WHERE market_id = ANY ($1)`,
+    [candidates],
+  );
+  const used = new Set(rows.map((r) => r.market_id));
+  const m = candidates.find((c) => !used.has(c));
+  if (!m) throw new Error('every candidate market is already resolved; reset the E2E database');
+  return m;
+}

@@ -66,6 +66,22 @@ DECLARE
     'DELETE FROM queue_limit_events WHERE false',
     'INSERT INTO queue_limits (queue, max_running) VALUES (''q:neg'', -1)',
     'INSERT INTO queue_limits (queue, max_running) VALUES (''q:neg'', 5000)',
+    -- 0015: forecasts, resolution events and settlement records are append-only; the forecast link on a
+    -- report is immutable; resolutions are SYNTHETIC-only and probabilities must be exact and in range.
+    'UPDATE user_forecasts SET probability_yes = probability_yes WHERE false',
+    'DELETE FROM user_forecasts WHERE false',
+    'TRUNCATE user_forecasts',
+    'UPDATE market_resolution_events SET outcome_id = outcome_id WHERE false',
+    'DELETE FROM market_resolution_events WHERE false',
+    'TRUNCATE market_resolution_events',
+    'UPDATE market_settlements SET payout_delta = payout_delta WHERE false',
+    'DELETE FROM market_settlements WHERE false',
+    'TRUNCATE market_settlements',
+    'UPDATE trade_reports SET forecast_id = forecast_id WHERE false',
+    'UPDATE positions SET report_id = report_id WHERE false',
+    'INSERT INTO market_resolution_events (event_id, market_id, status, outcome_id, source, data_class, evidence_ref, dedupe_key, recorded_by, resolved_at) VALUES (gen_random_uuid(), ''neg'', ''VOID'', NULL, ''VENUE'', ''VENUE_API'', ''x'', ''neg-probe'', ''x'', now())',
+    'INSERT INTO user_forecasts (id, user_id, idempotency_key, market_id, outcome_id, probability_yes, probability_no, forecast_type, source, model_id, model_version, request_hash, category, horizon_seconds, data_class, created_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ''neg'', ''yes'', ''NaN'', 0, ''USER_ESTIMATE'', ''PAPER_ENTRY'', ''m'', ''1'', repeat(''a'', 64), ''x'', 1, ''SYNTHETIC'', now(), now() + interval ''1 hour'')',
+    'INSERT INTO user_forecasts (id, user_id, idempotency_key, market_id, outcome_id, probability_yes, probability_no, forecast_type, source, model_id, model_version, request_hash, category, horizon_seconds, data_class, created_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ''neg'', ''yes'', 0.3, 0.6, ''USER_ESTIMATE'', ''PAPER_ENTRY'', ''m'', ''1'', repeat(''a'', 64), ''x'', 1, ''SYNTHETIC'', now(), now() + interval ''1 hour'')',
     'SET ROLE ' || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.trade_reports'::regclass)
   ];
 BEGIN

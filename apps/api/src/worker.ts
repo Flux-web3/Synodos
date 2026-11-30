@@ -16,6 +16,7 @@ import { resolveMigrationsDir } from './db/migrate';
 import { createPool } from './db/pool';
 import { pipelineConfig, pipelineHandlers } from './intel/pipeline';
 import { createIntelUniverse } from './intel/universe';
+import { runWorkerOnce, type JobKind } from './intel/jobs';
 import { JobWorker } from './intel/worker';
 import { startupProblems } from './runtime';
 import { DEFAULT_PAPER_ASSUMPTIONS, PaperExecutionEngine } from './trading/execution';
@@ -72,6 +73,10 @@ const trading = new PaperTradingService({
   execution: new PaperExecutionEngine(DEFAULT_PAPER_ASSUMPTIONS),
   reports: new TradeReportRepository(),
   assumptions: DEFAULT_PAPER_ASSUMPTIONS,
+  // This process IS the worker: an exit it authorizes (monitor) is executed here through the job path.
+  executionMode: 'expedite',
+  executionDeadlineMs: config.ORDER_AUTHORIZED_TTL_MS,
+  jobLeaseMs: config.WORKER_LEASE_MS,
 });
 const cfg = pipelineConfig(config);
 const handlers = pipelineHandlers({
@@ -86,6 +91,33 @@ const handlers = pipelineHandlers({
   mode: 'worker',
   cfg,
 });
+// One-shot drain (operations and E2E): `worker --once [KIND,KIND]` claims and runs due jobs through the
+// normal claim path (leases, fences, queue limits) until none are due, prints counts, and exits.
+const onceAt = process.argv.indexOf('--once');
+if (onceAt >= 0) {
+  const kinds = process.argv[onceAt + 1]?.split(',').filter(Boolean) as JobKind[] | undefined;
+  const total = { claimed: 0, succeeded: 0, failed: 0, deferred: 0, stale: 0 };
+  for (let i = 0; i < 200; i += 1) {
+    const r = await runWorkerOnce(db, handlers, new Date(), {
+      limit: cfg.batchSize,
+      concurrency: cfg.concurrency,
+      perQueueRunning: cfg.perQueueRunning,
+      leaseMs: cfg.leaseMs,
+      kinds: kinds?.length ? kinds : undefined,
+      clock: () => new Date(),
+    });
+    total.claimed += r.claimed;
+    total.succeeded += r.succeeded;
+    total.failed += r.failed;
+    total.deferred += r.deferred ?? 0;
+    total.stale += r.stale ?? 0;
+    if (r.claimed === 0) break;
+  }
+  process.stdout.write(`${JSON.stringify({ once: true, ...total })}\n`);
+  await db.end();
+  process.exit(0);
+}
+
 const worker = new JobWorker(
   db,
   handlers,

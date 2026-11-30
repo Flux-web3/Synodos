@@ -20,6 +20,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/watchlist$/, 'Watchlist'],
   [/^\/alerts$/, 'Alerts'],
   [/^\/performance$/, 'Performance'],
+  [/^\/analytics$/, 'Forecast analytics'],
   [/^\/markets$/, 'Market discovery'],
   [/^\/markets\/[^/]+$/, 'Market'],
   [/^\/probability$/, 'Probability workspace'],

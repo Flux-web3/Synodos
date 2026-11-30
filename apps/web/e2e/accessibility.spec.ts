@@ -52,6 +52,7 @@ const APP_ROUTES: [string, string][] = [
   ['/watchlist', 'Watchlist'],
   ['/alerts', 'Alerts'],
   ['/performance', 'Performance'],
+  ['/analytics', 'Forecast analytics'],
   ['/portfolio', 'Portfolio'],
   ['/probability', 'Probability workspace'],
   ['/scalp', 'Scalp workspace'],

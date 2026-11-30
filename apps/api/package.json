@@ -15,6 +15,8 @@
     "admin:staging-gate-reset": "node dist/admin/stagingGateResetCli.js",
     "admin:kill-switch": "node dist/admin/killSwitchCli.js",
     "admin:jobs": "node dist/admin/jobsCli.js",
+    "admin:resolve-market": "node dist/admin/resolutionCli.js",
+    "admin:resolve-market:dev": "tsx --env-file-if-exists=../../.env src/admin/resolutionCli.ts",
     "worker": "node dist/worker.js",
     "worker:dev": "tsx --env-file-if-exists=../../.env src/worker.ts",
     "intel:replay": "tsx --env-file-if-exists=../../.env src/admin/replayCli.ts",

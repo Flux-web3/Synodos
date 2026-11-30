@@ -1,6 +1,6 @@
 'use client';
 
-import { use } from 'react';
+import { use, useEffect } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
 import {
@@ -224,6 +224,26 @@ interface ReportView {
     };
     realizedPnl: string;
     feesPaid: string;
+    settlement?: {
+      label: string;
+      dataClass: string;
+      resolution: null | {
+        eventId: string;
+        status: 'RESOLVED' | 'VOID' | 'DISPUTED';
+        outcomeId: string | null;
+        source: string;
+        resolvedAt: string;
+      };
+      records: {
+        kind: 'SETTLEMENT' | 'CORRECTION' | 'REVIEW';
+        basis: string;
+        payout_target: string | null;
+        payout_delta: string;
+        realized_pnl_delta: string;
+        created_at: string;
+      }[];
+      correctionsRealizedPnl: string;
+    };
     returnOnCost: string | null;
     exitReason: string | null;
     holdingSeconds: number | null;
@@ -255,6 +275,13 @@ const List = ({ items }: { items: string[] }) =>
 export default function ReportDetailPage({ params }: { params: Promise<{ reportId: string }> }) {
   const { reportId } = use(params);
   const { data, error, loading, reload } = useApi<ReportView>(`/reports/${reportId}`);
+  // A queued paper order is executed by the worker (durable job): refresh until it reaches a state.
+  const pending = data?.report.status === 'PENDING_EXECUTION' || data?.report.status === 'CLOSING';
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => reload(), 2_000);
+    return () => clearInterval(timer);
+  }, [pending, reload]);
   if (loading && !data)
     return (
       <>
@@ -788,7 +815,78 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         </TableScroll>
       </section>
 
+      {pending && (
+        <div className="notice notice-info" role="status" data-testid="execution-pending">
+          The simulated order is recorded and queued for the paper execution worker. This page
+          refreshes until it is executed or expires. Nothing is sent to any venue.
+        </div>
+      )}
+      {report.status === 'RESOLUTION_REVIEW' && (
+        <div className="notice notice-warn" role="status" data-testid="resolution-review">
+          The SYNTHETIC resolution of this market is disputed. Nothing is settled and the position
+          is kept until the dispute is determined.
+        </div>
+      )}
+
       <h2>Post-trade</h2>
+      {post.settlement && (post.settlement.resolution || post.settlement.records.length > 0) && (
+        <section className="card" data-testid="settlement">
+          <h3>
+            Settlement <span className="badge badge-warn">{post.settlement.label}</span>
+          </h3>
+          {post.settlement.resolution && (
+            <p>
+              Effective resolution: <strong>{post.settlement.resolution.status}</strong>
+              {post.settlement.resolution.outcomeId
+                ? ` (${post.settlement.resolution.outcomeId})`
+                : ''}{' '}
+              · source {post.settlement.resolution.source} · {post.settlement.dataClass}
+            </p>
+          )}
+          {post.settlement.records.length > 0 && (
+            <TableScroll label="Settlement records">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Record</th>
+                    <th scope="col">Basis</th>
+                    <th scope="col" className="num">
+                      Target payout
+                    </th>
+                    <th scope="col" className="num">
+                      Cash change
+                    </th>
+                    <th scope="col" className="num">
+                      Realized change
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {post.settlement.records.map((r) => (
+                    <tr key={`${r.kind}-${r.created_at}`}>
+                      <td>{dateTime(r.created_at)}</td>
+                      <td>{r.kind}</td>
+                      <td>{r.basis}</td>
+                      <td className="num">
+                        {r.payout_target === null ? '—' : money(r.payout_target)}
+                      </td>
+                      <td className="num">{money(r.payout_delta)}</td>
+                      <td className={`num ${signClass(r.realized_pnl_delta)}`}>
+                        {money(r.realized_pnl_delta)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          )}
+          <p className="small muted">
+            Settlement uses SIMULATED outcomes from SYNTHETIC fixtures. A correction is posted as a
+            new compensating ledger entry; earlier entries are never changed.
+          </p>
+        </section>
+      )}
       <section className="card">
         <ul>
           {post.analysis.map((a) => (

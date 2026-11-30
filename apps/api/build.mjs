@@ -15,6 +15,7 @@ await build({
     'src/admin/killSwitchCli.ts',
     'src/admin/replayCli.ts',
     'src/admin/jobsCli.ts',
+    'src/admin/resolutionCli.ts',
     'src/worker.ts',
   ],
   outdir: 'dist',

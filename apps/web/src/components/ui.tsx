@@ -27,6 +27,7 @@ const STATUS_TONE: Record<string, string> = {
   CLOSED: 'badge-neutral',
   SETTLED: 'badge-neutral',
   PENDING_EXECUTION: 'badge-info',
+  RESOLUTION_REVIEW: 'badge-warn',
   UNFILLED: 'badge-neutral',
   CANCELLED: 'badge-neutral',
   FAILED: 'badge-bad',
