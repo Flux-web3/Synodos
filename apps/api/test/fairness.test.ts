@@ -338,6 +338,8 @@ describe('restart and recovery', () => {
       workerId: 'doomed',
       now: () => NOW,
       signal: new AbortController().signal,
+      complete: () =>
+        Promise.reject(new Error('EVALUATE_PROPOSITION does not complete in-transaction')),
       fence: async (tx) => {
         const { fenceJob } = await import('../src/intel/jobs');
         await fenceJob(tx, job!, NOW);

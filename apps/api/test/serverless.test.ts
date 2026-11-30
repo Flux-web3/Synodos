@@ -149,7 +149,8 @@ describe('serverless request handler (no listen, no timers)', () => {
 
 describe('reconciliation without a timer', () => {
   it('a stranded order is resolved by the next request once its TTL and the sweep interval have passed', async () => {
-    // Execution that cannot be recorded leaves the order UNKNOWN (see audit D5).
+    // Execution that cannot be recorded: the durable job keeps failing, the order stays AUTHORIZED
+    // (Build 6; previously UNKNOWN). The reconciler expires it once its TTL has passed.
     const corrupt: ExecutionPort = {
       mode: 'PAPER',
       execute: async (args) => {
@@ -164,16 +165,16 @@ describe('reconciliation without a timer', () => {
     );
     const cookie = cookieOf(reg);
     const entry = await h(post('/paper/entries', probabilityEntry(), cookie));
-    expect(entry.status).toBe(500);
-    const reportId = (await json(entry)).error.details.reportId as string;
+    expect(entry.status).toBe(202);
+    const reportId = (await json(entry)).reportId as string;
     const status = async () =>
       (await json(await h(req(`/reports/${reportId}`, { headers: { cookie } })))).report.status;
-    expect(await status()).toBe('RECONCILIATION_REQUIRED');
+    expect(await status()).toBe('PENDING_EXECUTION');
 
     now += 20_000; // within the 30 s sweep interval and the 60 s TTL: nothing happens
-    expect(await status()).toBe('RECONCILIATION_REQUIRED');
+    expect(await status()).toBe('PENDING_EXECUTION');
     now += 100_000; // TTL (60 s) and interval (30 s) elapsed: the next request sweeps first
-    expect(await status()).toBe('FAILED');
+    expect(await status()).toBe('CANCELLED');
     const portfolio = await json(await h(req('/portfolio', { headers: { cookie } })));
     expect(dec(portfolio.cash).equals(dec('10000'))).toBe(true); // reservation released, cash untouched
   });

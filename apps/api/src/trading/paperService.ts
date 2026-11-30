@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import {
   type SignalSnapshotRef,
   ACCOUNTING_SCALE,
+  FeeSchedule,
+  OrderBookSnapshot,
+  OrderCapabilityProfile,
   applyFill,
   assertAccountingScale,
   canonicalJson,
@@ -23,6 +26,7 @@ import {
   type SimulationResult,
 } from '@synodos/domain';
 import type { MarketDataProvider } from '@synodos/venues';
+import { z } from 'zod';
 import { audit } from '../audit';
 import type { Db, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
@@ -41,11 +45,23 @@ import {
   insertDecision,
   insertSnapshot,
   loadRiskPolicy,
+  OrderStateConflictError,
   transitionOrder,
   upsertMarket,
   type TradeReportRepository,
 } from './repository';
 import { buildDecisionSnapshot } from './snapshot';
+import {
+  JOB_LEASE_MS,
+  PermanentJobError,
+  runJobsById,
+  type JobContext,
+  type JobResult,
+  type JobRow,
+} from '../intel/jobs';
+import { deterministicUuid } from '../intel/ids';
+import { assertMarketUnresolved, captureForecast, loadForecastForEntry } from '../loop/forecasts';
+import { effectiveResolution, lockMarketResolution } from '../loop/resolution';
 
 export interface PaperTradingDeps {
   db: Db;
@@ -55,11 +71,24 @@ export interface PaperTradingDeps {
   execution: ExecutionPort;
   reports: TradeReportRepository;
   assumptions: PaperAssumptionsConfig;
+  /**
+   * Durable execution (ADR-005 amendment, SYN-56). Every authorized order is executed by an
+   * EXECUTE_PAPER_ORDER job enqueued in the SAME transaction as the report and order. `expedite` (default)
+   * also runs that job immediately in this process through the normal claim path (lease, fence, queue
+   * capacity); `worker` leaves it to the dedicated worker (INTEL_PIPELINE_MODE=worker) and answers 202.
+   */
+  executionMode?: 'expedite' | 'worker';
+  /** An order not executed within this window is expired, never filled on a stale book (fail closed). */
+  executionDeadlineMs?: number;
+  jobLeaseMs?: number;
 }
 
 export interface TradeResult {
   replayed: boolean;
   label: 'PAPER / SIMULATED';
+  /** COMPLETED: the order reached a terminal state; QUEUED: durable, the worker will execute it. */
+  execution: 'COMPLETED' | 'QUEUED';
+  forecastId?: string | null;
   reportId: string;
   orderId: string;
   decisionId: string;
@@ -74,9 +103,46 @@ export interface TradeResult {
 
 const ACTOR_SIM = 'system:paper-simulator';
 const ACTOR_SVC = 'system:paper-trading';
+const EXEC_QUEUE = 'paper:exec';
+
+/** Frozen execution inputs carried by the durable job (written in the authorization transaction). */
+const ExecutionPayload = z.object({
+  orderId: z.uuid(),
+  reportId: z.uuid(),
+  userId: z.uuid(),
+  decisionId: z.uuid(),
+  purpose: z.enum(['ENTRY', 'EXIT']),
+  correlationId: z.string().min(1),
+  exitReason: z.string().nullable(),
+  marketId: z.string().min(1),
+  outcomeId: z.string().min(1),
+  order: z.object({
+    side: z.enum(['BUY', 'SELL']),
+    orderType: z.enum(['LIMIT', 'MARKET']),
+    timeInForce: z.enum(['IOC', 'FOK', 'GTC', 'GTD']),
+    limitPrice: z.string(),
+    quantity: z.string(),
+    instrumentFamily: z.string(),
+  }),
+  bookSnapshotId: z.string().min(1),
+  profile: OrderCapabilityProfile,
+  feeSchedule: FeeSchedule,
+  authorizedAt: z.iso.datetime({ offset: true }),
+  deadlineMs: z.number().int().positive(),
+});
+type ExecutionPayload = z.infer<typeof ExecutionPayload>;
+
+type Collected =
+  { kind: 'DONE'; sim: SimulationResult; reportStatus: string } | { kind: 'SIMULATION_ERROR' };
 
 export class PaperTradingService {
+  /** In-process result hand-off for expedited executions (exact simulator values for the response). */
+  private readonly collectors = new Map<string, (c: Collected) => void>();
   constructor(private readonly d: PaperTradingDeps) {}
+
+  /** EXECUTE_PAPER_ORDER job handler (registered on the worker and used by the expedited path). */
+  readonly executionHandler = (job: JobRow, ctx: JobContext): Promise<JobResult> =>
+    this.executeQueued(job, ctx);
 
   private evalDeps() {
     return {
@@ -135,6 +201,7 @@ export class PaperTradingService {
     return {
       replayed: true,
       label: 'PAPER / SIMULATED',
+      execution: r.status === 'AUTHORIZED' ? 'QUEUED' : 'COMPLETED',
       reportId: r.report_id,
       orderId: r.order_id,
       decisionId: r.decision_id,
@@ -167,6 +234,25 @@ export class PaperTradingService {
     const req = PaperEntryRequest.parse(raw);
     const replay = await this.findReplay(userId, req.idempotencyKey, req);
     if (replay) return replay;
+    // A referenced forecast must be the caller's, for this market/outcome, unexpired, and carry the same
+    // probability as the request (re-checked under lock inside Transaction A).
+    if (req.forecastId) {
+      const f = await loadForecastForEntry(
+        this.d.db,
+        userId,
+        req.forecastId,
+        req.marketId,
+        req.outcomeId,
+        this.d.now(),
+      );
+      if (!req.probability || !dec(req.probability.value).equals(dec(f.probability_yes)))
+        throw new AppError(
+          'VALIDATION_FAILED',
+          422,
+          'The entry probability must equal the referenced forecast',
+          { code: 'FORECAST_MISMATCH' },
+        );
+    }
 
     const e = await evaluateEntry(this.evalDeps(), userId, {
       ...req,
@@ -231,12 +317,19 @@ export class PaperTradingService {
     const hash = snapshotHash(snapshot);
     const reserved = e.expectedCost!;
 
-    // ---- Transaction A: report + frozen snapshot + authorized order. Must commit before submission. ----
+    const authorizedAt = this.d.now();
+    let jobId = '';
+    let forecastId: string | null = null;
+    // ---- Transaction A: report + frozen snapshot + forecast + authorized order + durable execution job.
+    // All commit together, BEFORE anything can reach the execution port. ----
     try {
       await withTransaction(this.d.db, async (tx) => {
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
         if (authorize) await authorize(tx);
+        // No entry on a market whose resolution chain has started (shared lock vs. resolution appends).
+        await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
+        await assertMarketUnresolved(tx, e.ctx.market.marketId);
         await this.recheckReservation(
           tx,
           e.portfolio.id,
@@ -247,7 +340,9 @@ export class PaperTradingService {
         await upsertMarket(tx, e.ctx.market);
         await insertSnapshot(tx, e.ctx.book);
         await insertDecision(tx, { ...base, decision: 'ALLOW' });
+        forecastId = await this.entryForecast(tx, userId, req, e, signal, authorizedAt);
         await this.d.reports.createEntryReport(tx, {
+          forecastId,
           reportId,
           userId,
           portfolioId: e.portfolio.id,
@@ -303,6 +398,22 @@ export class PaperTradingService {
           'risk ALLOW',
           correlationId,
         );
+        jobId = await this.enqueueExecution(tx, {
+          orderId,
+          reportId,
+          userId,
+          decisionId,
+          purpose: 'ENTRY',
+          correlationId,
+          exitReason: null,
+          marketId: e.ctx.market.marketId,
+          outcomeId: e.ctx.outcome.outcomeId,
+          order: e.order,
+          book: e.ctx.book,
+          profile: e.ctx.profile,
+          feeSchedule: e.ctx.feeSchedule,
+          authorizedAt,
+        });
         await audit(tx, {
           actorType: 'USER',
           actorId: userId,
@@ -348,18 +459,417 @@ export class PaperTradingService {
       );
     }
 
-    // ---- Submission to the paper engine: only reachable after Transaction A committed. ----
-    return this.executeAndRecord({
+    // ---- Execution: only reachable after Transaction A committed (the job did not exist before). ----
+    return this.dispatch({ jobId, userId, reportId, orderId, decisionId, forecastId });
+  }
+
+  /**
+   * The forecast this entry is based on: the referenced one (re-checked under lock: owned, same market,
+   * unexpired at the authorization instant) or, for a probability entry, a new immutable forecast
+   * captured in this transaction. Scalp entries without a probability carry none.
+   */
+  private async entryForecast(
+    tx: Tx,
+    userId: string,
+    req: PaperEntryRequest,
+    e: Awaited<ReturnType<typeof evaluateEntry>>,
+    signal: SignalSnapshotRef | undefined,
+    now: Date,
+  ): Promise<string | null> {
+    if (req.forecastId) {
+      const f = await loadForecastForEntry(
+        tx,
+        userId,
+        req.forecastId,
+        e.ctx.market.marketId,
+        e.ctx.outcome.outcomeId,
+        now,
+      );
+      return f.id;
+    }
+    if (!req.probability) return null;
+    const p = req.probability;
+    const viaSignal = Boolean(signal) && p.source === 'SIGNAL_MODEL_EXPERIMENTAL';
+    const { forecast } = await captureForecast(
+      tx,
       userId,
-      reportId,
-      orderId,
-      decisionId,
-      correlationId,
-      purpose: 'ENTRY',
-      ctxOrder: e.order,
-      ctx: e.ctx,
-      exitReason: null,
+      {
+        // Derived from the entry's own key: unique per entry, and a replayed entry never reaches here.
+        idempotencyKey: deterministicUuid(`entry-forecast:${userId}:${req.idempotencyKey}`),
+        probabilityYes: p.value,
+        uncertaintyLow: p.uncertaintyLow,
+        uncertaintyHigh: p.uncertaintyHigh,
+        evidenceIds: req.rationale.evidence.slice(0, 50).map((ev) => sha256Hex(canonicalJson(ev))),
+        modelId: viaSignal ? `signal:${signal!.strategy}` : 'user-estimate',
+        modelVersion: viaSignal ? signal!.modelVersion : 'manual-1',
+        featureVersion: viaSignal ? signal!.featureSetVersion : null,
+        strategyRef: viaSignal
+          ? `${signal!.strategy}@${signal!.strategyVersion}`
+          : `${req.engine}:${req.tradeType}`,
+      },
+      {
+        now,
+        source: viaSignal ? 'SIGNAL_ENTRY' : 'PAPER_ENTRY',
+        type: viaSignal ? 'SIGNAL_MODEL_EXPERIMENTAL' : 'USER_ESTIMATE',
+        market: e.ctx.market,
+        outcome: e.ctx.outcome,
+        book: e.ctx.book,
+        provider: viaSignal
+          ? { provider: 'SYNODOS_SIGNAL_MODEL', costUsd: '0' }
+          : { provider: 'USER', costUsd: '0' },
+        signal: viaSignal ? { signalId: signal!.signalId, version: signal!.signalVersion } : null,
+        requestFingerprint: { entryIdempotencyKey: req.idempotencyKey },
+      },
+    );
+    return forecast.id;
+  }
+
+  /** Durable intent: the execution job is written in the caller's (authorization) transaction. */
+  private async enqueueExecution(
+    tx: Tx,
+    a: {
+      orderId: string;
+      reportId: string;
+      userId: string;
+      decisionId: string;
+      purpose: 'ENTRY' | 'EXIT';
+      correlationId: string;
+      exitReason: string | null;
+      marketId: string;
+      outcomeId: string;
+      order: OrderRequest;
+      book: OrderBookSnapshot;
+      profile: OrderCapabilityProfile;
+      feeSchedule: FeeSchedule;
+      authorizedAt: Date;
+    },
+  ): Promise<string> {
+    const payload: ExecutionPayload = {
+      orderId: a.orderId,
+      reportId: a.reportId,
+      userId: a.userId,
+      decisionId: a.decisionId,
+      purpose: a.purpose,
+      correlationId: a.correlationId,
+      exitReason: a.exitReason,
+      marketId: a.marketId,
+      outcomeId: a.outcomeId,
+      order: {
+        side: a.order.side,
+        orderType: a.order.orderType,
+        timeInForce: a.order.timeInForce,
+        limitPrice: a.order.limitPrice.toFixed(),
+        quantity: a.order.quantity.toFixed(),
+        instrumentFamily: a.order.instrumentFamily,
+      },
+      bookSnapshotId: a.book.snapshotId,
+      profile: a.profile,
+      feeSchedule: a.feeSchedule,
+      authorizedAt: a.authorizedAt.toISOString(),
+      deadlineMs: this.d.executionDeadlineMs ?? 60_000,
+    };
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts, queue, priority, correlation_id)
+       VALUES ('EXECUTE_PAPER_ORDER', $1, $2, $3, 5, $4, $5, $6) RETURNING id::text`,
+      [
+        JSON.stringify(payload),
+        `paper-exec:${a.orderId}`,
+        a.authorizedAt.toISOString(),
+        EXEC_QUEUE,
+        9,
+        a.correlationId,
+      ],
+    );
+    return rows[0]!.id;
+  }
+
+  /**
+   * After the authorization transaction committed: run the job now (expedite) or leave it to the worker.
+   * The answer always reflects persisted state: COMPLETED with the recorded outcome, or QUEUED (202).
+   */
+  private async dispatch(a: {
+    jobId: string;
+    userId: string;
+    reportId: string;
+    orderId: string;
+    decisionId: string;
+    forecastId: string | null;
+  }): Promise<TradeResult> {
+    let collected: Collected | null = null;
+    if ((this.d.executionMode ?? 'expedite') === 'expedite') {
+      this.collectors.set(a.orderId, (c) => {
+        collected = c;
+      });
+      try {
+        // A concurrent claimer may hold the queue's advisory lock for a few ms: retry briefly.
+        for (let i = 0; i < 5 && !collected; i += 1) {
+          const out = await runJobsById(
+            this.d.db,
+            { EXECUTE_PAPER_ORDER: this.executionHandler },
+            [a.jobId],
+            this.d.now,
+            { kinds: ['EXECUTE_PAPER_ORDER'], leaseMs: this.d.jobLeaseMs ?? JOB_LEASE_MS },
+          );
+          if (out.length > 0) break; // claimed and ran (success, retry scheduled, or stale)
+          await new Promise((r) => setTimeout(r, 10 + i * 20));
+        }
+      } catch {
+        // Database trouble after commit: the job is durable; the worker or a later drain executes it.
+      } finally {
+        this.collectors.delete(a.orderId);
+      }
+    }
+    const c = collected as Collected | null;
+    if (c?.kind === 'SIMULATION_ERROR')
+      throw new AppError('INTERNAL', 500, 'Paper simulation failed; order marked FAILED', {
+        reportId: a.reportId,
+      });
+    if (c?.kind === 'DONE')
+      return {
+        replayed: false,
+        label: 'PAPER / SIMULATED',
+        execution: 'COMPLETED',
+        forecastId: a.forecastId,
+        reportId: a.reportId,
+        orderId: a.orderId,
+        decisionId: a.decisionId,
+        reportStatus: c.reportStatus,
+        order: {
+          status: c.sim.finalStatus,
+          filledQuantity: ser(c.sim.filledQuantity)!,
+          averageFillPrice: ser(c.sim.averagePrice),
+          cancelReason: c.sim.cancelReason,
+        },
+      };
+    const { rows } = await this.d.db.query<{
+      status: string;
+      filled_quantity: string;
+      average_fill_price: string | null;
+      cancel_reason: string | null;
+      report_status: string;
+    }>(
+      `SELECT o.status, o.filled_quantity::text, o.average_fill_price::text, o.cancel_reason, r.status AS report_status
+         FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.id = $1 AND o.user_id = $2`,
+      [a.orderId, a.userId],
+    );
+    const o = rows[0]!;
+    return {
+      replayed: false,
+      label: 'PAPER / SIMULATED',
+      execution: o.status === 'AUTHORIZED' ? 'QUEUED' : 'COMPLETED',
+      forecastId: a.forecastId,
+      reportId: a.reportId,
+      orderId: a.orderId,
+      decisionId: a.decisionId,
+      reportStatus: o.report_status,
+      order: {
+        status: o.status,
+        filledQuantity: ser(dec(o.filled_quantity))!,
+        averageFillPrice: o.average_fill_price === null ? null : ser(dec(o.average_fill_price)),
+        cancelReason: o.cancel_reason,
+      },
+    };
+  }
+
+  /**
+   * EXECUTE_PAPER_ORDER. At-least-once delivery, exactly-once effects:
+   *  - an order that is no longer AUTHORIZED was already executed or resolved: acknowledge, do nothing;
+   *  - past the execution deadline, or once the market has a resolution event: EXPIRE (never fill a
+   *    stale decision-time book);
+   *  - otherwise simulate deterministically from the FROZEN inputs and record fills, ledger, position,
+   *    report events AND the job acknowledgement in ONE fenced transaction. A crash before that commit
+   *    leaves the order AUTHORIZED and the job reclaimable; the re-run recomputes the same result.
+   *    transitionOrder (row lock + status check), UNIQUE (order_id, sequence) on fills and the lease fence
+   *    make a duplicate fill, ledger entry or report event impossible.
+   */
+  private async executeQueued(job: JobRow, ctx: JobContext): Promise<JobResult> {
+    const p = ExecutionPayload.parse(job.payload);
+    const now = ctx.now();
+    const { rows } = await this.d.db.query<{
+      status: string;
+      capability_profile_id: string;
+      capability_version: string;
+      fee_schedule_id: string;
+      fee_schedule_version: string;
+    }>(
+      `SELECT status, capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version
+         FROM orders WHERE id = $1 AND user_id = $2 AND report_id = $3`,
+      [p.orderId, p.userId, p.reportId],
+    );
+    const ord = rows[0];
+    if (!ord) throw new PermanentJobError(`order ${p.orderId} not found for this job`);
+    if (ord.status !== 'AUTHORIZED') return; // already executed or resolved elsewhere: idempotent no-op
+    const a = {
+      userId: p.userId,
+      reportId: p.reportId,
+      orderId: p.orderId,
+      correlationId: p.correlationId,
+      purpose: p.purpose,
+      marketId: p.marketId,
+      outcomeId: p.outcomeId,
+      exitReason: p.exitReason,
+    };
+    const actor = `${ACTOR_SIM} job:${job.id} attempt:${job.attempts}`;
+
+    const expired = now.getTime() >= new Date(p.authorizedAt).getTime() + p.deadlineMs;
+    const resolved = await effectiveResolution(this.d.db, p.marketId);
+    if (expired || resolved) {
+      return this.inTx(ctx, (tx) =>
+        this.expireOrder(tx, a, expired ? 'EXECUTION_DEADLINE_PASSED' : 'MARKET_RESOLVED', actor),
+      );
+    }
+
+    const { rows: snap } = await this.d.db.query<{ book: unknown }>(
+      `SELECT book FROM market_snapshots WHERE snapshot_id = $1 AND market_id = $2 AND outcome_id = $3`,
+      [p.bookSnapshotId, p.marketId, p.outcomeId],
+    );
+    const book = snap[0] ? OrderBookSnapshot.safeParse(snap[0].book) : null;
+    if (
+      !book?.success ||
+      p.profile.profileId !== ord.capability_profile_id ||
+      p.profile.version !== ord.capability_version ||
+      p.feeSchedule.scheduleId !== ord.fee_schedule_id ||
+      p.feeSchedule.version !== ord.fee_schedule_version
+    ) {
+      // The frozen inputs do not match what was authorized: fail closed, never simulate on guesses.
+      return this.inTx(ctx, (tx) =>
+        this.failOrder(tx, a, 'EXECUTION_INPUT_MISMATCH', 'frozen inputs mismatch', actor),
+      );
+    }
+    let sim: SimulationResult;
+    try {
+      sim = await this.d.execution.execute({
+        order: {
+          ...p.order,
+          limitPrice: dec(p.order.limitPrice),
+          quantity: dec(p.order.quantity),
+          instrumentFamily: p.order.instrumentFamily as OrderRequest['instrumentFamily'],
+        },
+        book: book.data,
+        profile: p.profile,
+        feeSchedule: p.feeSchedule,
+      });
+    } catch (err) {
+      const r = await this.inTx(ctx, (tx) =>
+        this.failOrder(tx, a, 'SIMULATION_ERROR', (err as Error).message, actor),
+      );
+      this.collectors.get(p.orderId)?.({ kind: 'SIMULATION_ERROR' });
+      return r;
+    }
+    try {
+      let reportStatus = '';
+      const r = await this.inTx(ctx, async (tx) => {
+        reportStatus = await this.recordExecution(tx, a, sim, actor);
+      });
+      this.collectors.get(p.orderId)?.({ kind: 'DONE', sim, reportStatus });
+      return r;
+    } catch (err) {
+      if (err instanceof OrderStateConflictError) return; // resolved concurrently (reconciler): no-op
+      throw err; // retried with backoff: re-simulated from the same frozen inputs
+    }
+  }
+
+  /** Effects + job acknowledgement in one fenced transaction. */
+  private async inTx(ctx: JobContext, fn: (tx: Tx) => Promise<unknown>): Promise<JobResult> {
+    await withTransaction(this.d.db, async (tx) => {
+      await ctx.fence(tx);
+      await fn(tx);
+      await ctx.complete(tx);
     });
+    return { completedInTx: true };
+  }
+
+  private async expireOrder(
+    tx: Tx,
+    a: { reportId: string; orderId: string; correlationId: string; purpose: 'ENTRY' | 'EXIT' },
+    reason: 'EXECUTION_DEADLINE_PASSED' | 'MARKET_RESOLVED',
+    actor: string,
+  ): Promise<void> {
+    const { rows } = await tx.query<{ status: string; user_id: string }>(
+      'SELECT status, user_id FROM trade_reports WHERE id = $1 FOR UPDATE',
+      [a.reportId],
+    );
+    await transitionOrder(tx, a.orderId, 'AUTHORIZED', ['EXPIRED'], actor, reason, a.correlationId);
+    await tx.query(`UPDATE orders SET reserved_amount = 0, cancel_reason = $2 WHERE id = $1`, [
+      a.orderId,
+      reason,
+    ]);
+    const status = rows[0]!.status;
+    const next =
+      a.purpose === 'ENTRY' && status === 'PENDING_EXECUTION'
+        ? 'CANCELLED'
+        : a.purpose === 'EXIT' && status === 'CLOSING'
+          ? 'OPEN'
+          : status;
+    if (next !== status)
+      await tx.query('UPDATE trade_reports SET status = $2 WHERE id = $1', [a.reportId, next]);
+    await appendReportEvent(
+      tx,
+      a.reportId,
+      'TradeReportOrderUpdated',
+      'EXECUTION',
+      {
+        orderId: a.orderId,
+        purpose: a.purpose,
+        status: 'EXPIRED',
+        reason,
+        reportStatus: next,
+        note:
+          reason === 'MARKET_RESOLVED'
+            ? 'The market has a resolution event; the order was not executed and its reservation was released.'
+            : 'The order was not executed within its execution deadline (stale decision-time book); reservation released.',
+      },
+      ACTOR_SIM,
+    );
+    await audit(tx, {
+      actorType: 'SYSTEM',
+      actorId: null,
+      subjectUserId: rows[0]!.user_id,
+      action: 'trade.order_expired',
+      entityType: 'order',
+      entityId: a.orderId,
+      correlationId: a.correlationId,
+      metadata: { reason },
+    });
+  }
+
+  private async failOrder(
+    tx: Tx,
+    a: { reportId: string; orderId: string; correlationId: string; purpose: 'ENTRY' | 'EXIT' },
+    cancelReason: 'SIMULATION_ERROR' | 'EXECUTION_INPUT_MISMATCH',
+    message: string,
+    actor: string,
+  ): Promise<void> {
+    await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [a.reportId]);
+    await transitionOrder(
+      tx,
+      a.orderId,
+      'AUTHORIZED',
+      ['SUBMITTING', 'FAILED'],
+      actor,
+      message.slice(0, 200),
+      a.correlationId,
+    );
+    await tx.query(`UPDATE orders SET reserved_amount = 0, cancel_reason = $2 WHERE id = $1`, [
+      a.orderId,
+      cancelReason,
+    ]);
+    if (a.purpose === 'ENTRY')
+      await tx.query(`UPDATE trade_reports SET status = 'FAILED' WHERE id = $1`, [a.reportId]);
+    else await tx.query(`UPDATE trade_reports SET status = 'OPEN' WHERE id = $1`, [a.reportId]);
+    await appendReportEvent(
+      tx,
+      a.reportId,
+      'TradeReportOrderUpdated',
+      'EXECUTION',
+      {
+        orderId: a.orderId,
+        status: 'FAILED',
+        error:
+          cancelReason === 'SIMULATION_ERROR' ? 'simulation error' : 'execution input mismatch',
+      },
+      ACTOR_SIM,
+    );
   }
 
   private async recheckReservation(
@@ -402,116 +912,6 @@ export class PaperTradingService {
       );
   }
 
-  private async executeAndRecord(a: {
-    userId: string;
-    reportId: string;
-    orderId: string;
-    decisionId: string;
-    correlationId: string;
-    purpose: 'ENTRY' | 'EXIT';
-    ctxOrder: OrderRequest;
-    ctx: Awaited<ReturnType<typeof loadMarketContext>>;
-    exitReason: string | null;
-  }): Promise<TradeResult> {
-    let sim: SimulationResult;
-    try {
-      sim = await this.d.execution.execute({
-        order: a.ctxOrder,
-        book: a.ctx.book,
-        profile: a.ctx.profile,
-        feeSchedule: a.ctx.feeSchedule,
-      });
-    } catch (err) {
-      await withTransaction(this.d.db, async (tx) => {
-        await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [a.reportId]);
-        await transitionOrder(
-          tx,
-          a.orderId,
-          'AUTHORIZED',
-          ['SUBMITTING', 'FAILED'],
-          ACTOR_SIM,
-          (err as Error).message,
-          a.correlationId,
-        );
-        await tx.query(`UPDATE orders SET reserved_amount = 0, cancel_reason = $2 WHERE id = $1`, [
-          a.orderId,
-          'SIMULATION_ERROR',
-        ]);
-        if (a.purpose === 'ENTRY')
-          await tx.query(`UPDATE trade_reports SET status = 'FAILED' WHERE id = $1`, [a.reportId]);
-        else await tx.query(`UPDATE trade_reports SET status = 'OPEN' WHERE id = $1`, [a.reportId]);
-        await appendReportEvent(
-          tx,
-          a.reportId,
-          'TradeReportOrderUpdated',
-          'EXECUTION',
-          { orderId: a.orderId, status: 'FAILED', error: 'simulation error' },
-          ACTOR_SIM,
-        );
-      });
-      throw new AppError(
-        'INTERNAL',
-        500,
-        'Paper simulation failed; order marked FAILED',
-        { reportId: a.reportId },
-        { cause: err },
-      );
-    }
-
-    try {
-      const reportStatus = await withTransaction(this.d.db, (tx) =>
-        this.recordExecution(tx, a, sim),
-      );
-      return {
-        replayed: false,
-        label: 'PAPER / SIMULATED',
-        reportId: a.reportId,
-        orderId: a.orderId,
-        decisionId: a.decisionId,
-        reportStatus,
-        order: {
-          status: sim.finalStatus,
-          filledQuantity: ser(sim.filledQuantity)!,
-          averageFillPrice: ser(sim.averagePrice),
-          cancelReason: sim.cancelReason,
-        },
-      };
-    } catch (err) {
-      // Simulation happened but could not be recorded: never pretend success, never resubmit.
-      await withTransaction(this.d.db, async (tx) => {
-        await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [a.reportId]);
-        await transitionOrder(
-          tx,
-          a.orderId,
-          'AUTHORIZED',
-          ['SUBMITTING', 'UNKNOWN'],
-          ACTOR_SIM,
-          'execution recording failed',
-          a.correlationId,
-        );
-        await tx.query(
-          `UPDATE trade_reports SET status = 'RECONCILIATION_REQUIRED' WHERE id = $1`,
-          [a.reportId],
-        );
-        await appendReportEvent(
-          tx,
-          a.reportId,
-          'TradeReportReconciliationRequired',
-          'EXECUTION',
-          { orderId: a.orderId, reason: 'execution recording failed' },
-          ACTOR_SIM,
-        );
-      }).catch(() => undefined);
-      throw new AppError(
-        'EXECUTION_RECORDING_FAILED',
-        500,
-        'Execution could not be recorded; report marked RECONCILIATION_REQUIRED',
-        { reportId: a.reportId },
-        { cause: err },
-      );
-    }
-  }
-
   private async recordExecution(
     tx: Tx,
     a: {
@@ -520,10 +920,12 @@ export class PaperTradingService {
       orderId: string;
       correlationId: string;
       purpose: 'ENTRY' | 'EXIT';
-      ctx: Awaited<ReturnType<typeof loadMarketContext>>;
+      marketId: string;
+      outcomeId: string;
       exitReason: string | null;
     },
     sim: SimulationResult,
+    actor: string = ACTOR_SIM,
   ): Promise<string> {
     await tx.query('SELECT id FROM trade_reports WHERE id = $1 FOR UPDATE', [a.reportId]);
     const { rows: pf } = await tx.query<{ portfolio_id: string; currency: string }>(
@@ -537,7 +939,7 @@ export class PaperTradingService {
       a.orderId,
       'AUTHORIZED',
       sim.statusPath,
-      ACTOR_SIM,
+      actor,
       sim.cancelReason,
       a.correlationId,
     );
@@ -697,8 +1099,8 @@ export class PaperTradingService {
             a.userId,
             portfolioId,
             a.reportId,
-            a.ctx.market.marketId,
-            a.ctx.outcome.outcomeId,
+            a.marketId,
+            a.outcomeId,
             assertAccountingScale(pos.quantity),
             assertAccountingScale(pos.costBasis),
             assertAccountingScale(pos.realizedPnl),
@@ -891,8 +1293,13 @@ export class PaperTradingService {
     }
 
     const orderId = randomUUID();
+    const authorizedAt = this.d.now();
+    let jobId = '';
     try {
       await withTransaction(this.d.db, async (tx) => {
+        // A resolved market is settled, never exited (shared lock vs. resolution appends).
+        await lockMarketResolution(tx, r.market_id, 'shared');
+        await assertMarketUnresolved(tx, r.market_id);
         const { rows: lock } = await tx.query<{ status: string; quantity: string | null }>(
           `SELECT r.status, p.quantity FROM trade_reports r LEFT JOIN positions p ON p.report_id = r.id WHERE r.id = $1 FOR UPDATE OF r`,
           [reportId],
@@ -938,6 +1345,22 @@ export class PaperTradingService {
           'exit risk ALLOW',
           correlationId,
         );
+        jobId = await this.enqueueExecution(tx, {
+          orderId,
+          reportId,
+          userId,
+          decisionId,
+          purpose: 'EXIT',
+          correlationId,
+          exitReason: req.reason,
+          marketId: r.market_id,
+          outcomeId: r.outcome_id,
+          order,
+          book: ctx.book,
+          profile: ctx.profile,
+          feeSchedule: ctx.feeSchedule,
+          authorizedAt,
+        });
         await tx.query(`UPDATE trade_reports SET status = 'CLOSING' WHERE id = $1`, [reportId]);
         await appendReportEvent(
           tx,
@@ -986,17 +1409,7 @@ export class PaperTradingService {
         { cause: err },
       );
     }
-    return this.executeAndRecord({
-      userId,
-      reportId,
-      orderId,
-      decisionId,
-      correlationId,
-      purpose: 'EXIT',
-      ctxOrder: order,
-      ctx,
-      exitReason: req.reason,
-    });
+    return this.dispatch({ jobId, userId, reportId, orderId, decisionId, forecastId: null });
   }
 }
 

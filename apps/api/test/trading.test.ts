@@ -379,7 +379,11 @@ describe('Trade Decision Report must be persisted before submission', () => {
     }
   });
 
-  it('a recording failure after simulation leaves UNKNOWN + RECONCILIATION_REQUIRED, never a false success', async () => {
+  // Build 6 (durable execution) supersedes the Build 1 contract "recording failure → UNKNOWN +
+  // RECONCILIATION_REQUIRED + 500": nothing was committed, so the order is honestly still AUTHORIZED and
+  // its durable job retries from the frozen inputs. The safety properties are unchanged and asserted here:
+  // never a false success, no fills, reservation held while pending, released when it finally expires.
+  it('a recording failure after simulation is never a false success: 202, still AUTHORIZED, no fills, job retried', async () => {
     const corrupt: ExecutionPort = {
       mode: 'PAPER',
       execute: async (args) => {
@@ -391,22 +395,43 @@ describe('Trade Decision Report must be persisted before submission', () => {
     try {
       const { client, userId } = await registeredClient(app.app);
       const res = await client.post('/paper/entries', probabilityEntry());
-      expect(res.statusCode).toBe(500);
-      expect(res.json().error.code).toBe('EXECUTION_RECORDING_FAILED');
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toMatchObject({ execution: 'QUEUED', reportStatus: 'PENDING_EXECUTION' });
+      expect(res.json().order.status).toBe('AUTHORIZED');
       const { rows } = await app.db.query<{ status: string; rstatus: string }>(
         `SELECT o.status, r.status AS rstatus FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.user_id = $1`,
         [userId],
       );
-      expect(rows).toEqual([{ status: 'UNKNOWN', rstatus: 'RECONCILIATION_REQUIRED' }]);
+      expect(rows).toEqual([{ status: 'AUTHORIZED', rstatus: 'PENDING_EXECUTION' }]);
       expect(
         await count(app.db, `SELECT COUNT(*) AS n FROM fills WHERE user_id = $1`, [userId]),
       ).toBe(0);
-      // UNKNOWN keeps its risk reservation until reconciled.
+      expect(
+        await count(
+          app.db,
+          `SELECT COUNT(*) AS n FROM ledger_entries WHERE user_id = $1 AND entry_type <> 'SIMULATED_DEPOSIT'`,
+          [userId],
+        ),
+      ).toBe(0);
+      // The pending order keeps its risk reservation; its job failed once and is scheduled to retry.
       const { rows: res2 } = await app.db.query<{ reserved_amount: string }>(
         `SELECT reserved_amount FROM orders WHERE user_id = $1`,
         [userId],
       );
       expect(dec(res2[0]!.reserved_amount).greaterThan(0)).toBe(true);
+      const { rows: job } = await app.db.query<{
+        status: string;
+        attempts: number;
+        last_error_category: string;
+      }>(
+        `SELECT j.status, j.attempts, j.last_error_category FROM jobs j JOIN orders o ON j.dedupe_key = 'paper-exec:' || o.id::text WHERE o.user_id = $1`,
+        [userId],
+      );
+      expect(job[0]).toMatchObject({
+        status: 'QUEUED',
+        attempts: 1,
+        last_error_category: 'DB_23514',
+      });
     } finally {
       await app.close();
     }

@@ -14,6 +14,8 @@ import {
   loadProposition,
 } from './engine';
 import { enqueueJob, enqueueMany, PermanentJobError, purgeJobs, type JobHandlers } from './jobs';
+import { settleMarketHandler } from '../loop/marketSettlement';
+import { resolveFromSyntheticProvider } from '../loop/resolution';
 import type { KeyedLimiter } from './limit';
 import { scoreSignals } from './scoring';
 import { settlePropositions } from './settlement';
@@ -95,6 +97,14 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
     venueLimiter: d.limiter,
   };
   return {
+    /** Durable paper execution (SYN-56): frozen inputs, fenced effects, ack in the same transaction. */
+    EXECUTE_PAPER_ORDER: d.trading.executionHandler,
+    /** Apply a market's effective SYNTHETIC resolution: settle, review or correct (SYN-52). */
+    SETTLE_MARKET: settleMarketHandler(d.db),
+    /** Ask the SYNTHETIC adapter for resolutions of closed synthetic markets that matter (SYN-32). */
+    RESOLVE_MARKETS: async (_job, ctx) => {
+      await resolveFromSyntheticProvider(d.db, d.provider, d.providerTimeoutMs, ctx.now());
+    },
     /** One catalogue page per job; continuation is a new job (each page independently retryable). */
     SYNC_CATALOG: async (job, ctx) => {
       const runId = String(job.payload.runId ?? `catalog-${job.id}`);

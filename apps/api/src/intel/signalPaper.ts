@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   DecimalString,
@@ -20,10 +19,9 @@ import type { PaperTradingService, TradeResult } from '../trading/paperService';
 import { killSwitchEngaged } from './engine';
 
 /** Deterministic RFC-4122-shaped UUID (version 5 layout) from a string, for idempotent automation. */
-export function deterministicUuid(input: string): string {
-  const h = createHash('sha256').update(input).digest('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
+import { deterministicUuid } from './ids';
+
+export { deterministicUuid };
 
 export const SignalEntryBody = z.object({
   idempotencyKey: z.uuid(),

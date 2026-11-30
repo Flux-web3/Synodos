@@ -35,12 +35,18 @@ export type JobKind =
   | 'EVALUATE_PROPOSITION'
   | 'LIFECYCLE_CHECK'
   | 'SCORE_SIGNALS'
-  | 'PURGE_JOBS';
+  | 'PURGE_JOBS'
+  // Build 6 (0015): durable paper execution, market settlement and the SYNTHETIC resolver.
+  | 'EXECUTE_PAPER_ORDER'
+  | 'SETTLE_MARKET'
+  | 'RESOLVE_MARKETS';
 
 /** Lower runs first. Upstream data work precedes evaluation; housekeeping last. */
 export const JOB_PRIORITY: Record<JobKind, number> = {
   SYNC_CATALOG: 5,
   INGEST_OBSERVATIONS: 8,
+  // A user is waiting on this result and its decision-time book goes stale (execution deadline).
+  EXECUTE_PAPER_ORDER: 9,
   INGEST_INSTRUMENT: 10,
   COMPUTE_FEATURES: 20,
   LIFECYCLE_CHECK: 25,
@@ -50,7 +56,9 @@ export const JOB_PRIORITY: Record<JobKind, number> = {
   EVALUATE_PROPOSITION: 40,
   EVALUATE_SIGNALS: 40,
   MONITOR_PAPER_EXITS: 45,
+  RESOLVE_MARKETS: 48,
   SETTLE_PROPOSITIONS: 50,
+  SETTLE_MARKET: 50,
   SCORE_SIGNALS: 60,
   PURGE_JOBS: 90,
 };
@@ -89,8 +97,15 @@ export interface JobContext {
   signal: AbortSignal;
   /** Inside a write transaction: prove this worker still owns the job (else LeaseLostError → rollback). */
   fence: (tx: Queryable) => Promise<void>;
+  /**
+   * Inside the SAME write transaction as the job's effects: mark the job SUCCEEDED, so the effects and the
+   * acknowledgement commit atomically (no "committed but not acknowledged" window). The handler must then
+   * return `{ completedInTx: true }` after that transaction committed.
+   */
+  complete: (tx: Queryable) => Promise<void>;
 }
-export type JobResult = void | { defer: { delayMs: number; reason: string } };
+export type JobResult =
+  void | { defer: { delayMs: number; reason: string } } | { completedInTx: true };
 export type JobHandler = (job: JobRow, ctx: JobContext) => Promise<JobResult>;
 export type JobHandlers = Partial<Record<JobKind, JobHandler>>;
 
@@ -170,6 +185,11 @@ export interface ClaimOptions {
   kinds?: JobKind[];
   /** Queues considered per claim (bounded work per call). */
   maxQueues?: number;
+  /**
+   * Only these job ids (expedited execution of a job this process just enqueued). The claim still goes
+   * through the queue's advisory lock and capacity check, so it can never exceed the queue's limit.
+   */
+  ids?: string[];
 }
 
 /** Why a candidate queue did or did not receive work in one claim (observability; ADR-016 amendment). */
@@ -185,6 +205,9 @@ export interface QueueClaimDiagnostic {
 
 const CLAIMABLE = `((status = 'QUEUED' AND run_after <= $1) OR (status = 'RUNNING' AND locked_until < $1))
   AND attempts < max_attempts AND ($2::text[] IS NULL OR kind = ANY ($2))`;
+/** CLAIMABLE plus an optional id filter bound at parameter position `n` (NULL = every job). */
+const claimable = (n: number) =>
+  `${CLAIMABLE} AND ($${n}::bigint[] IS NULL OR id = ANY ($${n}::bigint[]))`;
 
 /**
  * Claim up to `limit` due jobs (QUEUED and due, or RUNNING with an expired lease: a crashed worker).
@@ -207,6 +230,7 @@ export async function claimJobsDetailed(
   const leaseMs = opts.leaseMs ?? JOB_LEASE_MS;
   const processCap = opts.perQueueRunning ?? Number.MAX_SAFE_INTEGER;
   const kinds = opts.kinds ?? null;
+  const ids = opts.ids ?? null;
   // A job whose worker crashed on its LAST attempt is terminal: dead-letter it instead of leaving it RUNNING.
   await db.query(
     `UPDATE jobs SET status = 'DEAD', last_error_category = COALESCE(last_error_category, 'LEASE_EXPIRED'),
@@ -217,9 +241,9 @@ export async function claimJobsDetailed(
   if (limit <= 0) return { jobs: [], queues: [] };
   // Candidate queues with their due backlog (capped: allocation never needs more than `limit` per queue).
   const { rows: candidates } = await db.query<{ queue: string; due: number }>(
-    `SELECT queue, LEAST(count(*), $4)::int AS due FROM jobs WHERE ${CLAIMABLE}
+    `SELECT queue, LEAST(count(*), $4)::int AS due FROM jobs WHERE ${claimable(5)}
       GROUP BY queue ORDER BY min(priority), min(run_after), queue LIMIT $3`,
-    [iso(now), kinds, opts.maxQueues ?? 64, limit],
+    [iso(now), kinds, opts.maxQueues ?? 64, limit, ids],
   );
   if (candidates.length === 0) return { jobs: [], queues: [] };
   return withTransaction(db, async (tx) => {
@@ -282,11 +306,11 @@ export async function claimJobsDetailed(
         `UPDATE jobs j SET status = 'RUNNING', attempts = j.attempts + 1, locked_by = $4, lease_token = gen_random_uuid(),
                 locked_until = $1::timestamptz + make_interval(secs => $5::double precision / 1000),
                 heartbeat_at = $1, started_at = $1, updated_at = now()
-          WHERE j.id IN (SELECT id FROM jobs WHERE queue = $3 AND ${CLAIMABLE}
+          WHERE j.id IN (SELECT id FROM jobs WHERE queue = $3 AND ${claimable(7)}
                           ORDER BY priority, run_after, id LIMIT $6 FOR UPDATE SKIP LOCKED)
          RETURNING j.id::text, j.kind, j.payload, j.attempts, j.max_attempts, j.lease_token::text, j.queue, j.priority,
                    j.correlation_id, j.defer_count`,
-        [iso(now), kinds, q, workerId, leaseMs, n],
+        [iso(now), kinds, q, workerId, leaseMs, n, ids],
       );
       jobs.push(...rows);
       const d = diag.get(q)!;
@@ -323,6 +347,25 @@ export async function heartbeat(
     [job.id, job.lease_token, iso(now), leaseMs],
   );
   return (rowCount ?? 0) > 0;
+}
+
+/**
+ * Inside the transaction that commits the job's effects: acknowledge it (SUCCEEDED) atomically with them.
+ * Requires the same unexpired lease as the fence; otherwise LeaseLostError rolls the effects back.
+ */
+export async function completeJobInTx(
+  tx: Queryable,
+  job: Pick<JobRow, 'id' | 'lease_token'>,
+  now: Date,
+  durationMs: number,
+): Promise<void> {
+  const { rowCount } = await tx.query(
+    `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now(), locked_until = NULL, lease_token = NULL,
+            last_duration_ms = $4::int, total_duration_ms = total_duration_ms + $4::int, updated_at = now()
+      WHERE id = $1 AND lease_token = $2 AND status = 'RUNNING' AND locked_until >= $3`,
+    [job.id, job.lease_token, iso(now), Math.max(0, Math.round(durationMs))],
+  );
+  if (!rowCount) throw new LeaseLostError(job.id);
 }
 
 /** Inside a write transaction: this worker must still own an unexpired lease. */
@@ -499,6 +542,10 @@ export async function runClaimedJob(
       if (ac.signal.aborted) throw new LeaseLostError(job.id);
       await fenceJob(tx, job, clock());
     },
+    complete: async (tx) => {
+      if (ac.signal.aborted) throw new LeaseLostError(job.id);
+      await completeJobInTx(tx, job, clock(), Date.now() - started);
+    },
   };
   let result: { ok: true; defer?: { delayMs: number; reason: string } } | { error: unknown };
   try {
@@ -506,6 +553,12 @@ export async function runClaimedJob(
     if (!handler)
       throw Object.assign(new Error(`no handler for ${job.kind}`), { name: 'NoHandler' });
     const r = await handler(job, ctx);
+    if (r && 'completedInTx' in r) {
+      // Acknowledged inside the committed effects transaction: nothing left to finish.
+      clearInterval(timer);
+      await recordStats(db, job.kind, clock(), Date.now() - started, false).catch(() => undefined);
+      return 'SUCCEEDED';
+    }
     result = { ok: true, ...(r && 'defer' in r ? { defer: r.defer } : {}) };
   } catch (err) {
     clearInterval(timer);
@@ -577,6 +630,34 @@ export async function runWorkerOnce(
   return res;
 }
 
+/**
+ * Run specific jobs now (e.g. the paper execution job the API just enqueued with its order). Same claim
+ * path as the worker: queue advisory lock, capacity limit, lease, heartbeat, fence. A job that a worker
+ * already holds, or whose queue is at capacity, is simply not claimed here; the worker runs it later.
+ */
+export async function runJobsById(
+  db: Db,
+  handlers: JobHandlers,
+  ids: string[],
+  now: () => Date,
+  opts: { workerId?: string; leaseMs?: number; kinds?: JobKind[] } = {},
+): Promise<FinishOutcome[]> {
+  if (ids.length === 0) return [];
+  const workerId = opts.workerId ?? `api-${randomUUID()}`;
+  const leaseMs = opts.leaseMs ?? JOB_LEASE_MS;
+  const jobs = await claimJobs(db, workerId, ids.length, now(), {
+    leaseMs,
+    kinds: opts.kinds,
+    ids,
+  });
+  const out: FinishOutcome[] = [];
+  for (const j of jobs)
+    out.push(
+      await runClaimedJob(db, handlers, j, workerId, now, leaseMs, Math.max(1000, leaseMs / 3)),
+    );
+  return out;
+}
+
 export interface ScheduleOptions {
   catalogIntervalMs?: number;
   evalIntervalMs?: number;
@@ -613,6 +694,7 @@ export async function schedulePipeline(
   );
   await enqueueJob(q, 'MONITOR_PAPER_EXITS', {}, { ...at, dedupeKey: `exits:${b(60_000)}` });
   await enqueueJob(q, 'SETTLE_PROPOSITIONS', {}, { ...at, dedupeKey: `settle:${b(300_000)}` });
+  await enqueueJob(q, 'RESOLVE_MARKETS', {}, { ...at, dedupeKey: `resolve:${b(300_000)}` });
   await enqueueJob(
     q,
     'SCORE_SIGNALS',

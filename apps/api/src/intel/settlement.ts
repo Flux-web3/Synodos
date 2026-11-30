@@ -375,7 +375,7 @@ export async function runReplay(
 export const horizonBand = (s: number) =>
   s < 86_400 ? '<1d' : s < 7 * 86_400 ? '1-7d' : s < 30 * 86_400 ? '7-30d' : '>30d';
 
-const scoreJson = (s: ForecastScore) => ({
+export const scoreJson = (s: ForecastScore) => ({
   scored: s.scored,
   excludedVoid: s.excludedVoid,
   brier: s.brier?.toFixed(6) ?? null,

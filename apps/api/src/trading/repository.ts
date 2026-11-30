@@ -190,6 +190,8 @@ export async function transitionOrder(
 }
 
 export interface EntryReportRecord {
+  /** The immutable forecast that authorized this entry (SYN-22), if any. */
+  forecastId?: string | null;
   reportId: string;
   userId: string;
   portfolioId: string;
@@ -220,8 +222,8 @@ export interface EntryReportRecord {
 export class TradeReportRepository {
   async createEntryReport(tx: Tx, r: EntryReportRecord): Promise<void> {
     await tx.query(
-      `INSERT INTO trade_reports (id, user_id, portfolio_id, decision_id, mode, engine, trade_type, market_id, outcome_id, status, snapshot_hash)
-       VALUES ($1,$2,$3,$4,'PAPER',$5,$6,$7,$8,'PENDING_EXECUTION',$9)`,
+      `INSERT INTO trade_reports (id, user_id, portfolio_id, decision_id, mode, engine, trade_type, market_id, outcome_id, status, snapshot_hash, forecast_id)
+       VALUES ($1,$2,$3,$4,'PAPER',$5,$6,$7,$8,'PENDING_EXECUTION',$9,$10)`,
       [
         r.reportId,
         r.userId,
@@ -232,6 +234,7 @@ export class TradeReportRepository {
         r.marketId,
         r.outcomeId,
         r.snapshotHash,
+        r.forecastId ?? null,
       ],
     );
     await tx.query(
