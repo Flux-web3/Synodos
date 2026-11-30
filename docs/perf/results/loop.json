@@ -1,0 +1,116 @@
+{
+  "harness": "apps/api/scripts/load/loop-bench.ts",
+  "measuredAt": "2026-11-30T22:15:47.271Z",
+  "environment": {
+    "cpus": 4,
+    "memGb": 16,
+    "node": "v22.23.5"
+  },
+  "entries": {
+    "users": 200,
+    "non201": 1,
+    "openPositions": 199,
+    "latencyMs": {
+      "p50": 51.9,
+      "p95": 118.5,
+      "p99": 177.7
+    }
+  },
+  "settlement": {
+    "firstSettlement": {
+      "reports": 199,
+      "ms": 627,
+      "reportsPerSecond": 317.6
+    },
+    "correction": {
+      "reports": 199,
+      "ms": 530,
+      "reportsPerSecond": 375.5
+    },
+    "records": [
+      {
+        "kind": "CORRECTION",
+        "n": 199
+      },
+      {
+        "kind": "SETTLEMENT",
+        "n": 199
+      }
+    ],
+    "reconciliationMismatches": 0
+  },
+  "analytics": [
+    {
+      "forecasts": 100,
+      "counts": {
+        "total": 100,
+        "scored": 40,
+        "void": 20,
+        "disputed": 20,
+        "unresolved": 20,
+        "traded": 0
+      },
+      "firstRequestMs": 22.9,
+      "latencyMs": {
+        "p50": 6.5,
+        "p95": 14.7,
+        "p99": 22.9,
+        "max": 22.9
+      }
+    },
+    {
+      "forecasts": 1000,
+      "counts": {
+        "total": 1000,
+        "scored": 400,
+        "void": 200,
+        "disputed": 200,
+        "unresolved": 200,
+        "traded": 0
+      },
+      "firstRequestMs": 48,
+      "latencyMs": {
+        "p50": 23.9,
+        "p95": 33.2,
+        "p99": 48,
+        "max": 48
+      }
+    },
+    {
+      "forecasts": 5000,
+      "counts": {
+        "total": 5000,
+        "scored": 2000,
+        "void": 1000,
+        "disputed": 1000,
+        "unresolved": 1000,
+        "traded": 0
+      },
+      "firstRequestMs": 103,
+      "latencyMs": {
+        "p50": 101,
+        "p95": 135.1,
+        "p99": 146.8,
+        "max": 146.8
+      }
+    },
+    {
+      "forecasts": 20000,
+      "counts": {
+        "total": 20000,
+        "scored": 8000,
+        "void": 4000,
+        "disputed": 4000,
+        "unresolved": 4000,
+        "traded": 0
+      },
+      "firstRequestMs": 479.9,
+      "latencyMs": {
+        "p50": 378.9,
+        "p95": 479.9,
+        "p99": 481.6,
+        "max": 481.6
+      }
+    }
+  ]
+}

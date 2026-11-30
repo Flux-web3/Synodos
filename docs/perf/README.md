@@ -241,3 +241,81 @@ CV (28 %) partly reflects that.
 - PgBouncer/Supavisor overhead under this load (the pooler suite proves correctness, not throughput);
 - more than 3 worker processes;
 - a 60 s production lease (the stress lease was 15 s).
+
+## Build 6 (30 Nov 2026) — scheduler investigation, paper loop, like-for-like re-run
+
+Same container class as Build 4 (4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16). Numbers describe this
+machine only; nothing here is hosted capacity.
+
+### Scheduler investigation (`scripts/load/scheduler-bench.ts`)
+
+**Method:**
+- Each cell runs on a fresh table: due QUEUED jobs over 64 category queues, plus 10 % not-yet-due retries
+  (attempts 1–4) and 1 % DEAD rows.
+- Optionally 200,000 retained SUCCEEDED rows (what 48 h of retention keeps at volume).
+- **Measured:** EXPLAIN (ANALYZE, BUFFERS) of the claim-candidate query; single-claimer claim latency (40
+  claims of 20); 4-claimer drain throughput with no-op handlers (cap 3,000 jobs / 20 s); the number of claims
+  until an `EXECUTE_PAPER_ORDER` job enqueued behind the backlog is taken.
+- **Baseline** = the scheduler before migration 0016. **Optimized** = with `jobs_queue_claim_idx`. The claim
+  code is identical in both.
+- Raw results: `results/scheduler-{baseline,optimized}.json`.
+
+**Finding (plan-verified, not inferred):**
+- The candidate aggregate is cheap and linear: 0.13 ms at 50 due jobs → 7.8 ms at 20,000.
+- The cost sits elsewhere. The **per-queue claim** (`WHERE queue = $q AND <claimable> ORDER BY priority,
+  run_after, id LIMIT n FOR UPDATE SKIP LOCKED`) had no queue-leading index:
+  - it bitmap-scanned every active job and filtered by queue (about 5 ms per queue at 20,000);
+  - it ran once per queue receiving work, so a claim cost O(queues × backlog).
+
+| Due jobs | History | Claim p50 / p95 ms (before → after) | Drain jobs/s (before → after) | Candidate query ms (before / after) |
+| --- | --- | --- | --- | --- |
+| 50 | 0 | 19.7 / 25.9 → 19.5 / 28.9 | 573 → 766 | 0.13 / 0.18 |
+| 2,500 | 0 | 27.7 / 34.5 → 20.4 / 27.3 | 568 → 732 | 0.97 / 0.95 |
+| 10,000 | 0 | 51.6 / 76.4 → 22.7 / 33.4 | 292 → 658 | 4.07 / 3.79 |
+| 20,000 | 0 | 88.9 / 138.6 → 30.1 / 40.4 | 192 → 513 | 7.75 / 7.41 |
+| 2,500 | 200,000 | 64.0 / 107.9 → 38.2 / 45.5 | 463 → 379 | 3.10 / 3.76 |
+| 10,000 | 200,000 | 81.2 / 117.9 → 56.7 / 84.9 | 239 → 280 | 6.53 / 12.81 |
+| 20,000 | 200,000 | 127.5 / 151.5 → 39.9 / 55.5 | 149 → 381 | 8.73 / 12.21 |
+
+**Decision: added `jobs_queue_claim_idx (queue, priority, run_after, id) WHERE status IN
+('QUEUED','RUNNING')` (migration 0016).**
+- Claim latency falls up to 3× and drain throughput rises up to 2.7× at 10–20k due jobs.
+- Small backlogs are unchanged; about 19 ms is a fixed floor of per-queue round trips (advisory locks).
+- **Write cost:** bulk-enqueueing 20,000 jobs 185 → 228 ms (+23 %); index size +2 MB at 20,000 active rows.
+  Finished history never enters the partial index.
+- **Honest regressions:**
+  - with 200,000 history rows the planner sometimes picks a BitmapOr for the *candidate* query (6.5 →
+    12.8 ms at 10,000), though end-to-end claim latency still improves;
+  - one cell's drain (2,500 / 200,000) measured lower (463 → 379 jobs/s): single samples, no repeat.
+- **Not changed:** batching the per-queue advisory-lock round trips (the ~19 ms floor) is a recorded
+  candidate. It is not justified at current per-job durations of about 100 ms.
+- **Unchanged guarantees:** fairness logic, lease, fencing and the hard per-queue invariant (the fairness
+  suite passes). `EXECUTE_PAPER_ORDER` (priority 9, queue `paper:exec`) was claimed in the **first** claim
+  in every cell, so user-facing paper execution is never queued behind evaluation backlogs.
+
+### Paper loop (`scripts/load/loop-bench.ts`, raw: `results/loop.json`, `results/loop-distinct.json`)
+
+**Entries:** 200 users, 1 entry each, 8 concurrent, expedited durable execution. 0 non-201; p50 59 ms,
+p95 127 ms, p99 212 ms.
+
+**Settlement of one market (200 reports, single `SETTLE_MARKET` job):**
+- first settlement 597–650 ms (**307–335 reports/s**);
+- correction 494–652 ms (**307–405 reports/s**);
+- **0 reconciliation mismatches**: Σ ledger(report) = position realized + corrections.
+
+**Analytics latency** (`GET /analytics/forecasts`, one user with N forecasts):
+
+| N forecasts | Before the memo (p50) | After, typical probabilities (first / p50 / p95 ms) | After, all-distinct probabilities (first / p50 / p95 ms) |
+| --- | --- | --- | --- |
+| 100 | 30 ms | 23 / 6.5 / 14.7 | 19 / 8.7 / 19.2 |
+| 1,000 | 265 ms | 48 / 23.9 / 33.2 | 97 / 33.8 / 83.1 |
+| 5,000 | 1,310 ms | 103 / 101 / 135 | 302 / 125 / 167 |
+| 20,000 | 5,337 ms | 480 / 379 / 480 | 1,056 / 415 / 564 |
+
+- **Root cause:**
+  - Decimal `ln` at 40 significant digits costs about 80 µs;
+  - the six segmentations recomputed it for every forecast (2.7 s of 3.2 s at 5,000 in a profile).
+- **Fix:** memoize the exact log-loss term per (clamped probability, outcome), so results are bit-identical
+  (domain tests unchanged).
+- **Remaining cost** is linear: the SQL plus Decimal arithmetic. A persisted score snapshot is the next step
+  beyond about 20,000 forecasts per user. Aggregation is capped at 50,000 with a `TRUNCATED` warning.

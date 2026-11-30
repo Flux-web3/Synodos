@@ -56,6 +56,24 @@ export interface ForecastScore {
 
 const DEFAULT_EPSILON = dec('0.000001');
 
+/**
+ * Exact log-loss terms are memoized per (clamped probability, outcome, epsilon). Decimal ln at 40
+ * significant digits costs ~80 µs, and segmentations score the same forecast several times; the cache
+ * returns the identical Decimal, so results are bit-for-bit unchanged. Bounded: cleared when full.
+ */
+const LN_CACHE = new Map<string, Decimal>();
+const LN_CACHE_MAX = 100_000;
+function logTerm(clamped: Decimal, yes: boolean): Decimal {
+  const key = `${yes ? 'Y' : 'N'}${clamped.toString()}`;
+  let v = LN_CACHE.get(key);
+  if (v === undefined) {
+    v = yes ? clamped.ln() : ONE.minus(clamped).ln();
+    if (LN_CACHE.size >= LN_CACHE_MAX) LN_CACHE.clear();
+    LN_CACHE.set(key, v);
+  }
+  return v;
+}
+
 function validate(f: ScorableForecast): void {
   if (!(f.probabilityYes instanceof Decimal) || !f.probabilityYes.isFinite())
     throw new RangeError('forecast probability must be a finite decimal');
@@ -102,7 +120,7 @@ export function scoreForecasts(
     outcomes.push(o);
     squared.push(p.minus(o).pow(2));
     const clamped = Decimal.min(Decimal.max(p, epsilon), ONE.minus(epsilon));
-    logTerms.push(o.isZero() ? ONE.minus(clamped).ln() : clamped.ln());
+    logTerms.push(logTerm(clamped, !o.isZero()));
     const index = Math.min(p.times(k).floor().toNumber(), bucketCount - 1); // integer index, not money
     buckets[index]!.items.push({ p, o });
   }

@@ -1,0 +1,410 @@
+{
+  "harness": "apps/api/scripts/load/scheduler-bench.ts",
+  "variant": "optimized",
+  "measuredAt": "2026-11-30T22:08:41.587Z",
+  "environment": {
+    "cpus": 4,
+    "memGb": 16,
+    "node": "v22.23.5",
+    "note": "one container, local PostgreSQL; synthetic job rows; numbers describe this machine only"
+  },
+  "queues": 64,
+  "cells": [
+    {
+      "size": 50,
+      "history": 0,
+      "tableRows": 57,
+      "enqueueMsForBacklog": 1.9,
+      "candidateQuery": {
+        "executionMs": 0.176,
+        "planningMs": 0.3,
+        "sharedHit": 2,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 19.47,
+        "p95": 28.91,
+        "p99": 36.43,
+        "max": 36.43
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 17
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 51,
+        "seconds": 0.07,
+        "jobsPerSecond": 766.3
+      },
+      "size_on_disk": {
+        "total": "264 kB",
+        "idx": "168 kB"
+      }
+    },
+    {
+      "size": 500,
+      "history": 0,
+      "tableRows": 556,
+      "enqueueMsForBacklog": 4.7,
+      "candidateQuery": {
+        "executionMs": 0.25,
+        "planningMs": 0.274,
+        "sharedHit": 19,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 18.95,
+        "p95": 25.05,
+        "p99": 31,
+        "max": 31
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 22.7
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 500,
+        "seconds": 0.66,
+        "jobsPerSecond": 760.9
+      },
+      "size_on_disk": {
+        "total": "712 kB",
+        "idx": "400 kB"
+      }
+    },
+    {
+      "size": 2500,
+      "history": 0,
+      "tableRows": 2776,
+      "enqueueMsForBacklog": 23.7,
+      "candidateQuery": {
+        "executionMs": 0.953,
+        "planningMs": 0.277,
+        "sharedHit": 88,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 20.38,
+        "p95": 27.25,
+        "p99": 28.92,
+        "max": 28.92
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 22
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 2500,
+        "seconds": 3.42,
+        "jobsPerSecond": 731.8
+      },
+      "size_on_disk": {
+        "total": "2064 kB",
+        "idx": "1128 kB"
+      }
+    },
+    {
+      "size": 5000,
+      "history": 0,
+      "tableRows": 5551,
+      "enqueueMsForBacklog": 50.2,
+      "candidateQuery": {
+        "executionMs": 1.992,
+        "planningMs": 0.283,
+        "sharedHit": 225,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 21.43,
+        "p95": 24.95,
+        "p99": 25.46,
+        "max": 25.46
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 21.3
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 4.05,
+        "jobsPerSecond": 741.3
+      },
+      "size_on_disk": {
+        "total": "4248 kB",
+        "idx": "2240 kB"
+      }
+    },
+    {
+      "size": 10000,
+      "history": 0,
+      "tableRows": 11101,
+      "enqueueMsForBacklog": 161.5,
+      "candidateQuery": {
+        "executionMs": 3.788,
+        "planningMs": 0.33,
+        "sharedHit": 325,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 22.66,
+        "p95": 33.42,
+        "p99": 88.06,
+        "max": 88.06
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 53.3
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 4.56,
+        "jobsPerSecond": 657.5
+      },
+      "size_on_disk": {
+        "total": "6936 kB",
+        "idx": "4088 kB"
+      }
+    },
+    {
+      "size": 20000,
+      "history": 0,
+      "tableRows": 22201,
+      "enqueueMsForBacklog": 228.3,
+      "candidateQuery": {
+        "executionMs": 7.414,
+        "planningMs": 0.359,
+        "sharedHit": 801,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Seq Scan"
+      },
+      "claimLatencyMs": {
+        "p50": 30.05,
+        "p95": 40.36,
+        "p99": 81.37,
+        "max": 81.37
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 28.3
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 5.84,
+        "jobsPerSecond": 513.4
+      },
+      "size_on_disk": {
+        "total": "14 MB",
+        "idx": "8120 kB"
+      }
+    },
+    {
+      "size": 50,
+      "history": 200000,
+      "tableRows": 200057,
+      "enqueueMsForBacklog": 1.5,
+      "candidateQuery": {
+        "executionMs": 6.537,
+        "planningMs": 0.384,
+        "sharedHit": 38146,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Sort → Index Scan(jobs_claim_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 21.92,
+        "p95": 28.75,
+        "p99": 32.4,
+        "max": 32.4
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 18.9
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 51,
+        "seconds": 0.08,
+        "jobsPerSecond": 610.6
+      },
+      "size_on_disk": {
+        "total": "65 MB",
+        "idx": "25 MB"
+      }
+    },
+    {
+      "size": 500,
+      "history": 200000,
+      "tableRows": 200556,
+      "enqueueMsForBacklog": 8.3,
+      "candidateQuery": {
+        "executionMs": 0.813,
+        "planningMs": 0.317,
+        "sharedHit": 318,
+        "sharedRead": 0,
+        "plan": "Limit → Sort → Aggregate → Sort → Index Scan(jobs_claim_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 29.72,
+        "p95": 46.68,
+        "p99": 142.79,
+        "max": 142.79
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 31
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 500,
+        "seconds": 1.13,
+        "jobsPerSecond": 443.2
+      },
+      "size_on_disk": {
+        "total": "105 MB",
+        "idx": "32 MB"
+      }
+    },
+    {
+      "size": 2500,
+      "history": 200000,
+      "tableRows": 202776,
+      "enqueueMsForBacklog": 38.8,
+      "candidateQuery": {
+        "executionMs": 3.762,
+        "planningMs": 0.474,
+        "sharedHit": 2843,
+        "sharedRead": 59,
+        "plan": "Limit → Sort → Aggregate → Sort → Index Scan(jobs_claim_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 38.21,
+        "p95": 45.45,
+        "p99": 46.5,
+        "max": 46.5
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 38.4
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 2500,
+        "seconds": 6.6,
+        "jobsPerSecond": 378.9
+      },
+      "size_on_disk": {
+        "total": "145 MB",
+        "idx": "39 MB"
+      }
+    },
+    {
+      "size": 5000,
+      "history": 200000,
+      "tableRows": 205551,
+      "enqueueMsForBacklog": 62.9,
+      "candidateQuery": {
+        "executionMs": 6.668,
+        "planningMs": 0.426,
+        "sharedHit": 895,
+        "sharedRead": 552,
+        "plan": "Limit → Sort → Aggregate → Bitmap Heap Scan → BitmapOr → BitmapAnd → Bitmap Index Scan(jobs_queue_claim_idx) → Bitmap Index Scan(jobs_kind_status_idx) → Bitmap Index Scan(jobs_queue_running_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 47.01,
+        "p95": 78.03,
+        "p99": 97.52,
+        "max": 97.52
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 52.2
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 9.03,
+        "jobsPerSecond": 332.3
+      },
+      "size_on_disk": {
+        "total": "186 MB",
+        "idx": "46 MB"
+      }
+    },
+    {
+      "size": 10000,
+      "history": 200000,
+      "tableRows": 211101,
+      "enqueueMsForBacklog": 132,
+      "candidateQuery": {
+        "executionMs": 12.81,
+        "planningMs": 0.623,
+        "sharedHit": 1560,
+        "sharedRead": 273,
+        "plan": "Limit → Sort → Aggregate → Bitmap Heap Scan → BitmapOr → BitmapAnd → Bitmap Index Scan(jobs_queue_claim_idx) → Bitmap Index Scan(jobs_kind_status_idx) → Bitmap Index Scan(jobs_queue_running_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 56.65,
+        "p95": 84.92,
+        "p99": 88.32,
+        "max": 88.32
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 79.2
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 10.72,
+        "jobsPerSecond": 279.8
+      },
+      "size_on_disk": {
+        "total": "229 MB",
+        "idx": "54 MB"
+      }
+    },
+    {
+      "size": 20000,
+      "history": 200000,
+      "tableRows": 222201,
+      "enqueueMsForBacklog": 243.3,
+      "candidateQuery": {
+        "executionMs": 12.213,
+        "planningMs": 0.517,
+        "sharedHit": 1309,
+        "sharedRead": 5,
+        "plan": "Limit → Sort → Aggregate → Bitmap Heap Scan → BitmapOr → BitmapAnd → Bitmap Index Scan(jobs_queue_claim_idx) → Bitmap Index Scan(jobs_kind_status_idx) → Bitmap Index Scan(jobs_queue_running_idx)"
+      },
+      "claimLatencyMs": {
+        "p50": 39.91,
+        "p95": 55.54,
+        "p99": 59.16,
+        "max": 59.16
+      },
+      "paperExecWait": {
+        "claimsUntilClaimed": 1,
+        "ms": 35.7
+      },
+      "drain": {
+        "workers": 4,
+        "jobs": 3000,
+        "seconds": 7.87,
+        "jobsPerSecond": 381.1
+      },
+      "size_on_disk": {
+        "total": "267 MB",
+        "idx": "55 MB"
+      }
+    }
+  ]
+}

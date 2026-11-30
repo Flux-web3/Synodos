@@ -1,8 +1,18 @@
 # Next milestone plan — "Close the paper loop": durable jobs, settlement, forecast scoring
 
-**Status: proposed (needs owner approval, decision A-3).** Two-week sprint; no dates are committed
-because team capacity is unknown (DEC-010). The plan was built from the Notion backlog
-(89 items, queried 22 Nov 2026) and DEC-016.
+**Status (30 Nov 2026): items 1–5 implemented in Build 6 (PR #10, stacked on PR #9), awaiting owner review;
+item 6 remains excluded (no paid or external services).** Originally proposed for owner approval (decision
+A-3). Built from the Notion backlog (89 items, queried 22 Nov 2026) and DEC-016. How it was built, and the
+places where the implementation differs from this plan, are in [paper-loop.md](paper-loop.md).
+
+| # | Build 6 status | Where it differs from the plan below |
+| --- | --- | --- |
+| 1 | Implemented; wired to persisted forecasts; log-loss terms memoized | — |
+| 2 | Implemented as `user_forecasts` (user-owned) | captured on an explicit *Record forecast* action, not on every preview (the preview stays pure) |
+| 3 | Implemented as job kind `EXECUTE_PAPER_ORDER` on the **existing** `jobs` outbox and worker (Build 3–4) | the reconciler stays in the API process and in the cron trigger; the worker gained `--once` |
+| 4 | Implemented as `market_resolution_events` + `market_settlements` | corrections and disputes included; a correction after settlement posts compensating entries |
+| 5 | Implemented: `GET /analytics/forecasts` and `/analytics` | adds a market-implied baseline and segments |
+| 6 | Not started (excluded from Build 6) | — |
 
 ## 1. Why this milestone
 
@@ -42,7 +52,8 @@ Out of scope:
   `RESOLUTION_REVIEW`, and does not settle.
 - Synthetic resolutions are labelled `SYNTHETIC` end to end (DB, API, UI). They are never presented as
   real outcomes.
-- The worker uses the least-privilege `synodos_app` role. Jobs table grants: SELECT/INSERT/UPDATE, no DELETE.
+- The worker uses the least-privilege `synodos_app` role. Jobs table grants: SELECT/INSERT, UPDATE on
+  lifecycle columns, and DELETE only through the retention guard (SUCCEEDED rows older than one hour).
 - Every new user-owned endpoint gets a cross-tenant test.
 
 ## 4. Definition of Done (milestone)
@@ -52,12 +63,13 @@ Out of scope:
 3. An E2E journey covers: paper entry → synthetic resolution → settlement → report SETTLED → score updated.
 4. Settlement accounting invariant (property test):
    Σ ledger = starting cash + Σ realized P&L, and a settled position has quantity 0 and cost basis 0.
+   As built: Σ ledger(report) = Σ ledger realized(report) = position realized P&L + Σ corrections.
 5. Crash test: kill the worker mid-job; the job is re-leased and applied exactly once.
 6. Migrations are new numbered files only. The ADR-005 amendment records the worker topology.
 7. Implementation log and Notion statuses are updated only after AC verification. Nothing is marked Done
    without owner review.
 
-## 5. Started in this session
+## 5. Started before Build 6 (historical)
 
 **Item 1 — the forecast scoring engine is implemented** in `packages/domain/src/scoring/forecast.ts`
 (`scoreForecasts`, `scoreBySegment`). It has 11 unit tests with hand-computed values:

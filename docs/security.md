@@ -133,6 +133,44 @@ Full matrix and mutation log: [build4-hardening.md](build4-hardening.md) §F–G
   PWA security suite covers sign-in clearing, multiple tabs, Back after sign-out, upgrade, interrupted
   update and offline manipulation.
 
+## Build 6 — closed paper loop (stacked on PR #9)
+
+Design and evidence: [paper-loop.md](paper-loop.md).
+
+**Boundary preserved:**
+- No live adapter, configuration or route.
+- The only caller of the execution port is the paper job handler (structural test in `no-live-path.test.ts`).
+- New job kinds contain no live/venue vocabulary.
+- One new mutating route, `POST /forecasts`, records an immutable forecast: no order, no money.
+
+**SYNTHETIC-only outcomes:**
+- `market_resolution_events.data_class` has `CHECK (= 'SYNTHETIC')`; the sources are fixtures or the
+  synthetic adapter.
+- The resolver refuses a non-SYNTHETIC provider. There is no external resolution provider and no
+  data-rights approval is implied.
+
+**Tenant isolation:**
+- forecasts, analytics and forecast-authorized entries are scoped by `user_id`;
+- another user's forecast is a 404;
+- cross-tenant tests in `paper-loop.test.ts` A and D.
+
+**Least privilege:**
+- the runtime role gets SELECT/INSERT on the three new append-only tables and no UPDATE (lockdown R6);
+- `trade_reports.forecast_id` is immutable;
+- 14 new runtime-negative probes (72 in total).
+
+**Append-only:** corrections are new events, new settlement records and compensating ledger entries. Closed
+positions and settled reports stay final (database guards). Mutation-checked: see `implementation-log.md`
+(Build 6).
+
+**Exact arithmetic:**
+- payouts, corrections and refunds are decimal domain code with seeded property tests;
+- probabilities are decimal strings;
+- NaN and Infinity are rejected by the API and the database.
+
+**Fairness:** the expedited execution path claims through the same advisory-lock and capacity check. It is
+tested to return 202 rather than exceed a queue's limit.
+
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.
