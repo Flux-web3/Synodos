@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { EmptyState, ErrorNotice, Tag } from '@/components/ui';
+import { EmptyState, ErrorNotice } from '@/components/ui';
+import { Tag } from '@/components/Signals';
 import { LoadMore, SkeletonList } from '@/components/Paging';
 import { dateTime } from '@/lib/format';
 import { qs } from '@/lib/intel';
