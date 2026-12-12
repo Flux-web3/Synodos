@@ -15,6 +15,11 @@ export function registerEventStudyRoutes(app:FastifyInstance,db:Db,now:()=>Date)
   const userId=authOf(req).user.id;if(!userId)throw new AppError('UNAUTHENTICATED',401,'Authentication required');
   const body=Body.parse(req.body);
   try{return await executeEventStudy(db,body,now());}
-  catch(e){if(e instanceof EventStudyExecutionError)throw new AppError(e.code, e.code==='INVALID_ID'||e.code==='INVALID_WINDOW'?400:409,e.message);throw e;}
+  catch(e){if(e instanceof EventStudyExecutionError){
+   const notFound=['EVENT_VERSION_NOT_FOUND','CROSSWALK_UNVERIFIED','EVENT_SOURCE_MISSING','EVENT_ASSET_LINK_MISSING','ANCHOR_UNAVAILABLE'].includes(e.code);
+   const forbidden=['MARKET_RIGHTS_MISSING','MARKET_RIGHTS_AMBIGUOUS','MARKET_RIGHTS_MALFORMED','MARKET_RIGHTS_BLOCKED','MARKET_RIGHTS_ROW_MISMATCH','EVENT_RIGHTS_BLOCKED','EVENT_SOURCE_DISABLED'].includes(e.code);
+   const invalid=['INVALID_CLOCK','INVALID_ID','INVALID_WINDOW','FUTURE_ANCHOR'].includes(e.code);
+   throw new AppError(forbidden?'DATA_RIGHTS_DENIED':notFound?'NOT_FOUND':invalid?'VALIDATION_FAILED':'CONFLICT',forbidden?403:notFound?404:invalid?400:409,e.message);
+  }throw e;}
  });
 }
