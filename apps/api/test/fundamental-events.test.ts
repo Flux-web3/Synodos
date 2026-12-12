@@ -282,6 +282,29 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     expect(item.facts).toBeUndefined();
   });
 
+  it('withholds event-to-asset context unless the current grant allows derived display', async () => {
+    const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
+    const observation = await recordSourceObservation(
+      runtimeDb(), observationInput(sourceId, { dataClass: 'PUBLIC_EXTERNAL' }), NOW,
+    );
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'MACRO', status: 'CORROBORATED', severity: 'UNKNOWN',
+      title: 'Official macro event', eventOccurredAt: '2026-12-12T12:00:00.000Z',
+      timePrecision: 'EXACT', facts: [], geographies: [],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [],
+    }, NOW);
+    await ownerDb().query(
+      'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata, can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_derived, can_display_excerpt, can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256) VALUES ($1,2,$2,$3,$4,NULL,true,true,true,true,true,true,true,false,true,true,true,true,true,$5,4000,$6,$7)',
+      [sourceId, 'APPROVED', '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
+        'No derived display permission', 'https://example.org/terms', 'd'.repeat(64)],
+    );
+    const { client } = await registeredClient(ctx!.app);
+    const response = await client.get('/fundamental/events');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items.some((entry: { eventId: string }) => entry.eventId === saved.eventId)).toBe(false);
+  });
+
   it('withholds events when current source rights are suspended', async () => {
     const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
     const observation = await recordSourceObservation(
@@ -295,7 +318,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
       assetIdsForFingerprint: [],
     }, NOW);
     await ownerDb().query(
-      'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata, can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_excerpt, can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256) VALUES ($1,2,$3,$4,$5,NULL,true,true,true,true,true,true,false,false,true,true,true,true,$6,4000,$7,$8)',
+      'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata, can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_derived, can_display_excerpt, can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256) VALUES ($1,2,$2,$3,$4,NULL,true,true,true,true,true,true,true,true,false,true,true,true,true,$5,4000,$6,$7)',
       [sourceId, 'SUSPENDED', '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
         'Suspended attribution', 'https://example.org/terms', 'c'.repeat(64)],
     );
