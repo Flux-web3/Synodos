@@ -17,6 +17,8 @@ export function matchEventStudyControls(input:{
  treated:ControlCandidate; candidates:ControlCandidate[]; minControls?:number; maxDistance?:number;
 }):MatchedControlResult{
  const min=Math.max(20,Math.min(100,input.minControls??20)),maxDistance=input.maxDistance??1.5,t=input.treated;
+ if(!Number.isFinite(t.preRealizedVol)||t.preRealizedVol<=0||!Number.isFinite(t.preQuoteTurnover)||t.preQuoteTurnover<=0||!Number.isFinite(t.postReturn)||!Number.isFinite(maxDistance)||maxDistance<=0)
+  return {status:'NO_COMPARABLE_CONTROLS',controlInstrumentIds:[],medianControlReturn:null,abnormalReturn:null,empiricalTailProbability:null,methodology:'CROSS_SECTIONAL_MEDIAN_NEAREST_NEIGHBOURS_V1'};
  const candidates=input.candidates.filter(c=>c.instrumentId!==t.instrumentId&&c.assetId!==t.assetId&&!c.overlappingEvent&&
   c.exchange===t.exchange&&c.kind===t.kind&&c.quoteUnit===t.quoteUnit&&
   [c.preRealizedVol,c.preQuoteTurnover,c.postReturn].every(Number.isFinite)&&c.preRealizedVol>0&&c.preQuoteTurnover>0);

@@ -3,6 +3,7 @@ import { assertRightsPolicyCurrent } from './fundamentalEvents';
 import { calculateEventStudy, type EventStudyBar, type EventStudyMetrics } from './eventStudy';
 import type { Db, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
+import { lockSources } from './currentRights';
 
 export class EventStudyExecutionError extends Error {
   constructor(readonly code:string,message:string){super(message);}
@@ -14,6 +15,7 @@ type IntelRightsPolicy={sourceId:string;version:number;status:'APPROVED'|'SUSPEN
 type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
 
 async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
+ await lockSources(tx,[{kind:'UNDERLYING',id:sourceId}],'shared');
  const r=await tx.query<{policy:unknown;recorded_at:Date}>(`SELECT policy,recorded_at FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
  if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
  if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
@@ -24,10 +26,18 @@ async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Da
  return p;
 }
 async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
+ const sources=await tx.query<{source_id:string;enabled:boolean}>(`
+  SELECT DISTINCT s.source_id,s.enabled FROM intel_event_observations eo
+  JOIN intel_source_observations o ON o.observation_id=eo.observation_id
+  JOIN intel_content_sources s ON s.source_id=o.source_id
+  WHERE eo.event_id=$1 AND eo.event_version=$2 ORDER BY s.source_id`,[eventId,version]);
+ if(!sources.rows.length)throw new EventStudyExecutionError('EVENT_SOURCE_MISSING','The selected event version has no source evidence.');
+ for(const source of sources.rows){
+  await tx.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('intel-source-rights:' || $1,0))",[source.source_id]);
+  if(!source.enabled)throw new EventStudyExecutionError('EVENT_SOURCE_DISABLED','An event source is disabled.');
+ }
  const r=await tx.query<SourceVersion>(`
- SELECT s.source_id,rr.version,rr.status,rr.effective_at,rr.expires_at,rr.revoked_at,
-        rr.can_derive,rr.can_display_title,rr.can_display_derived,rr.can_retain_history,
-        s.enabled, jsonb_build_object(
+ SELECT s.source_id,rr.version,s.enabled, jsonb_build_object(
           'sourceId',rr.source_id,'version',rr.version,'status',rr.status,
           'effectiveAt',rr.effective_at,'expiresAt',rr.expires_at,'revokedAt',rr.revoked_at,
           'canIngest',rr.can_ingest,'canStoreMetadata',rr.can_store_metadata,
@@ -42,13 +52,10 @@ async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
  JOIN intel_source_observations o ON o.observation_id=eo.observation_id
  JOIN intel_content_sources s ON s.source_id=o.source_id
  JOIN LATERAL (SELECT * FROM intel_source_rights x WHERE x.source_id=o.source_id ORDER BY version DESC LIMIT 1) rr ON true
- WHERE eo.event_id=$1 AND eo.event_version=$2
- ORDER BY s.source_id`,[eventId,version]);
- if(!r.rows.length)throw new EventStudyExecutionError('EVENT_SOURCE_MISSING','The selected event version has no source evidence.');
+ WHERE eo.event_id=$1 AND eo.event_version=$2 ORDER BY s.source_id`,[eventId,version]);
  const seen=new Set<string>(),versions=[];
  for(const row of r.rows){
   if(seen.has(row.source_id))continue;seen.add(row.source_id);
-  if(!row.enabled)throw new EventStudyExecutionError('EVENT_SOURCE_DISABLED','An event source is disabled.');
   const p=row.policy as IntelRightsPolicy;
   for(const purpose of ['DERIVE','DISPLAY','DISPLAY_DERIVED','HISTORY'] as const){
    try{assertRightsPolicyCurrent(p,at,purpose);}catch{throw new EventStudyExecutionError('EVENT_RIGHTS_BLOCKED',`An event source does not permit ${purpose}.`);}
@@ -68,9 +75,7 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
     i.kind,i.exchange,i.source_id,i.data_class
     FROM intel_asset_instrument_crosswalk c JOIN intel_assets a ON a.asset_id=c.asset_id
     JOIN instruments i ON i.instrument_id=c.instrument_id
-    WHERE c.crosswalk_id=$1 AND c.verification_status='VERIFIED'
-      AND c.valid_from <= $2 AND (c.valid_to IS NULL OR c.valid_to > $2)
-      AND a.identity_status='VERIFIED'`,[input.crosswalkId,now.toISOString()]);
+    WHERE c.crosswalk_id=$1 AND c.verification_status='VERIFIED' AND a.identity_status='VERIFIED'`,[input.crosswalkId]);
   const cw=cross.rows[0];if(!cw)throw new EventStudyExecutionError('CROSSWALK_UNVERIFIED','No currently valid verified asset/instrument crosswalk.');
   if((cw.relationship==='SAME_ASSET_SPOT'&&cw.kind!=='SPOT')||(cw.relationship==='SAME_ASSET_PERPETUAL'&&cw.kind!=='PERPETUAL')||(cw.relationship==='INDEX_REFERENCE'&&cw.kind!=='INDEX'))
    throw new EventStudyExecutionError('CROSSWALK_KIND_MISMATCH','Crosswalk relationship does not match the instrument kind.');
@@ -86,6 +91,7 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   const anchorValue=input.anchorBasis==='EVENT_OCCURRED'?event.event_occurred_at:input.anchorBasis==='FIRST_PUBLISHED'?event.first_published:event.first_seen;
   if(!anchorValue)throw new EventStudyExecutionError('ANCHOR_UNAVAILABLE','The requested event anchor is unavailable.');
   const anchor=new Date(anchorValue);if(anchor>now)throw new EventStudyExecutionError('FUTURE_ANCHOR','Event anchor is in the future.');
+  if(new Date(cw.valid_from)>anchor||(cw.valid_to&&new Date(cw.valid_to)<=anchor))throw new EventStudyExecutionError('CROSSWALK_NOT_VALID_AT_EVENT','The crosswalk was not valid at the selected event anchor.');
   const eventPolicyVersions=await eventSources(tx,input.eventId,input.eventVersion,now);
   const dataClass=cw.data_class as 'SYNTHETIC'|'VENUE_API';
   if(!['SYNTHETIC','VENUE_API'].includes(dataClass))throw new EventStudyExecutionError('DATA_CLASS_INVALID','Unsupported market-data class.');
