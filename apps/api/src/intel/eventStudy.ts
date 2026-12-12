@@ -26,7 +26,8 @@ export function calculateEventStudy(input:{bars:EventStudyBar[];anchorAt:string;
   if(!Number.isFinite(t)||t%(input.timeframeSec*1000)!==0||seen.has(t)||![b.open,b.high,b.low,b.close].every(positive)||b.high<Math.max(b.open,b.close,b.low)||b.low>Math.min(b.open,b.close,b.high)||!Number.isFinite(b.quoteTurnover)||b.quoteTurnover<0)throw new EventStudyInputError('Invalid OHLCV bar.');
   seen.add(t);
  }
- const ix=bars.findIndex(b=>Date.parse(b.observedAt)>=anchor);
+ // market_observations.observed_at is the candle close time; the first post-event candle must close strictly after the anchor.
+ const ix=bars.findIndex(b=>Date.parse(b.observedAt)>anchor);
  const pre=ix<0?[]:bars.slice(Math.max(0,ix-input.preBars),ix);
  const post=ix<0?[]:bars.slice(ix,ix+input.postBars);
  const combined=[...pre,...post], step=input.timeframeSec*1000;

@@ -19,7 +19,7 @@ export function matchEventStudyControls(input:{
  const min=Math.max(20,Math.min(100,input.minControls??20)),maxDistance=input.maxDistance??1.5,t=input.treated;
  const candidates=input.candidates.filter(c=>c.instrumentId!==t.instrumentId&&c.assetId!==t.assetId&&!c.overlappingEvent&&
   c.exchange===t.exchange&&c.kind===t.kind&&c.quoteUnit===t.quoteUnit&&
-  [c.preRealizedVol,c.preQuoteTurnover,c.postReturn].every(Number.isFinite)&&c.preRealizedVol>0&&c.preQuoteTurnover>0);
+  [c.preRealizedVol,c.preQuoteTurnover,c.postReturn].every(Number.isFinite)&&c.preRealizedVol>0&&c.preQuoteTurnover>0&&c.postQuoteTurnover!==0);
  const distance=(c:ControlCandidate)=>Math.sqrt(Math.log(c.preRealizedVol/t.preRealizedVol)**2+Math.log(c.preQuoteTurnover/t.preQuoteTurnover)**2);
  const matched=candidates.map(c=>({c,d:distance(c)})).filter(x=>Number.isFinite(x.d)&&x.d<=maxDistance).sort((a,b)=>a.d-b.d).slice(0,Math.max(min,100));
  if(matched.length<min)return {status:candidates.length?'INSUFFICIENT_CONTROLS':'NO_COMPARABLE_CONTROLS',controlInstrumentIds:matched.map(x=>x.c.instrumentId),medianControlReturn:null,abnormalReturn:null,empiricalTailProbability:null,methodology:'CROSS_SECTIONAL_MEDIAN_NEAREST_NEIGHBOURS_V1'};

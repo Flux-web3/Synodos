@@ -12,13 +12,13 @@ type RunInput={eventId:string;eventVersion:number;crosswalkId:string;timeframeSe
 type SourceVersion={source_id:string;version:number;policy:unknown;enabled:boolean};
 type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
 
-async function sourcePolicy(tx:Tx,sourceId:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
+async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
  const r=await tx.query<{policy:unknown;recorded_at:Date}>(`SELECT policy,recorded_at FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
  if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
  if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
  const p=r.rows[0].policy as {sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null};
- if(p.sourceId!==sourceId||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
+ if(p.sourceId!==sourceId||p.dataClass!==expectedDataClass||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
   throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED','Market-data policy must grant current storage, feature calculation and customer display rights.');
  return p;
 }
@@ -90,16 +90,14 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   if(!['SYNTHETIC','VENUE_API'].includes(dataClass))throw new EventStudyExecutionError('DATA_CLASS_INVALID','Unsupported market-data class.');
   let policyVersion='INTERNAL_SYNTHETIC';
   if(dataClass==='VENUE_API'){
-   const p=await sourcePolicy(tx,cw.source_id,now);policyVersion=p.version;
+   const p=await sourcePolicy(tx,cw.source_id,dataClass,now);policyVersion=p.version;
   }
   const step=input.timeframeSec*1000;
   const barsQ=await tx.query<any>(`
    WITH pre AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
-      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at<$3
-       AND observed_at + ($2 * interval '1 second') <= $4 ORDER BY observed_at DESC LIMIT $5),
+      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at<=$3 AND observed_at <= $4 ORDER BY observed_at DESC LIMIT $5),
    post AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
-      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at >= $3
-       AND observed_at + ($2 * interval '1 second') <= $4 ORDER BY observed_at ASC LIMIT $6)
+      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at > $3 AND observed_at <= $4 ORDER BY observed_at ASC LIMIT $6)
    SELECT * FROM pre UNION ALL SELECT * FROM post ORDER BY observed_at ASC`,
    [cw.instrument_id,input.timeframeSec,anchor.toISOString(),now.toISOString(),input.preBars,input.postBars]);
   const bars:EventStudyBar[]=barsQ.rows.map(b=>({observedAt:new Date(b.observed_at).toISOString(),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),quoteTurnover:Number(b.quote_turnover)}));
