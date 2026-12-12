@@ -21,7 +21,7 @@ Prediction-market research, intelligence and **paper** trading platform.
 >
 > Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). Each PR's exact-head CI is linked on the PR.
 
-## Sprint 0 foundation on the default branch (verified locally)
+> **Crypto fundamental intelligence foundation (12 December 2026):** the next stacked build is being developed on `feat/crypto-fundamental-event-foundation` above the Build 6 paper-loop branch. Build 1 adds rights-aware source observations, canonical event versions, source lineage and verified asset links. It uses synthetic fixtures only; source registry/rights are owner-controlled and no external news feed, forecast or live trading capability is enabled. See [docs/fundamental-intelligence-build1.md](docs/fundamental-intelligence-build1.md).\n\n## Sprint 0 foundation on the default branch (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.
