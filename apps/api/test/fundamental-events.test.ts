@@ -6,6 +6,8 @@ import {
   recordCanonicalEvent, recordEventAssetLink, recordSourceObservation, validateSourceObservation,
   type CanonicalEventInput, type SourceRightsPolicy,
 } from '../src/intel/fundamentalEvents';
+import { createFundamentalEventHandlers, makeFundamentalFixtureJob, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
+import type { JobContext } from '../src/intel/jobs';
 import { makeApp, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
@@ -115,7 +117,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     const sourceId = 'test-' + randomUUID();
     await ownerDb().query(
       'INSERT INTO intel_content_sources (source_id, display_name, source_class, homepage_url, enabled) VALUES ($1,$2,$3,$4,$5)',
-      [sourceId, 'Test source', options.sourceClass ?? 'OFFICIAL_PRIMARY', 'https://example.org', options.enabled ?? true],
+      [sourceId, 'Test source', options.sourceClass ?? 'SYNTHETIC_FIXTURE', 'https://example.org', options.enabled ?? true],
     );
     await ownerDb().query(
       [
@@ -175,7 +177,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
   it('creates immutable event versions, derives primary confirmation and links only verified assets', async () => {
     const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
     const assetId = await createAsset('VERIFIED');
-    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId), NOW);
+    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId, { dataClass: 'LICENSED_EXTERNAL' }), NOW);
     const event: CanonicalEventInput = {
       category: 'PROTOCOL_UPGRADE',
       status: 'CORROBORATED',
@@ -213,7 +215,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
 
   it('rechecks the current grant at derivation time after an observation was collected', async () => {
     const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
-    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId), NOW);
+    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId, { dataClass: 'LICENSED_EXTERNAL' }), NOW);
     await ownerDb().query(
       [
         'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at,',
@@ -234,11 +236,92 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     }, NOW)).rejects.toMatchObject({ code: 'SOURCE_RIGHTS_NOT_APPROVED' });
   });
 
+  it('ingests fixture events through bounded, paginated, lease-fenced jobs', async () => {
+    const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
+    const makeEnvelope = (suffix: string, eventDate: string) => ({
+      observation: observationInput(sourceId, {
+        sourceEventId: 'fixture-' + suffix,
+        headline: 'Synthetic fixture event ' + suffix,
+        contentSha256: suffix === 'one' ? '1'.repeat(64) : '2'.repeat(64),
+        eventOccurredAt: eventDate,
+      }),
+      event: {
+        category: 'CEX_LISTING',
+        status: 'REPORTED_UNCONFIRMED',
+        severity: 'MEDIUM',
+        title: 'Fixture exchange listing ' + suffix,
+        summary: 'A controlled synthetic fixture for event pipeline validation.',
+        eventOccurredAt: eventDate,
+        timePrecision: 'EXACT',
+        facts: [{ factType: 'LISTING_STATUS', subject: 'EXM', valueText: 'ANNOUNCED' }],
+        geographies: [],
+        assetIdsForFingerprint: [],
+      },
+    });
+    let calls = 0;
+    const adapter: FundamentalEventAdapter = {
+      sourceId,
+      mode: 'SYNTHETIC_FIXTURE',
+      async fetchBatch({ cursor }) {
+        calls += 1;
+        return cursor === null
+          ? { items: [makeEnvelope('one', '2026-12-14T00:00:00.000Z')], nextCursor: 'page-two' }
+          : { items: [makeEnvelope('two', '2026-12-15T00:00:00.000Z')], nextCursor: null };
+      },
+    };
+    const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
+    const firstJob = makeFundamentalFixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1001');
+    const firstCtx: JobContext = {
+      job: firstJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
+      fence: async () => undefined, complete: async () => undefined,
+    };
+    await handler(firstJob, firstCtx);
+
+    const { rows: queued } = await runtimeDb().query(
+      "SELECT payload FROM jobs WHERE kind = 'INGEST_FUNDAMENTAL_EVENTS' AND status = 'QUEUED' AND payload->>'sourceId' = $1",
+      [sourceId],
+    );
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.payload.cursor).toBe('page-two');
+
+    const secondJob = makeFundamentalFixtureJob(queued[0]!.payload, '1002');
+    const secondCtx: JobContext = {
+      job: secondJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
+      fence: async () => undefined, complete: async () => undefined,
+    };
+    await handler(secondJob, secondCtx);
+    expect(calls).toBe(2);
+    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
+    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
+
+    // Replaying the first page is idempotent: no duplicate observation or event version is added.
+    await handler(firstJob, firstCtx);
+    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
+    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
+  });
+
+  it('does not invoke a fixture adapter for a source in the wrong registry class', async () => {
+    const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+    let fetched = false;
+    const adapter: FundamentalEventAdapter = {
+      sourceId, mode: 'SYNTHETIC_FIXTURE',
+      async fetchBatch() { fetched = true; return { items: [], nextCursor: null }; },
+    };
+    const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
+    const job = makeFundamentalFixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1003');
+    const ctx: JobContext = {
+      job, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
+      fence: async () => undefined, complete: async () => undefined,
+    };
+    await expect(handler(job, ctx)).rejects.toMatchObject({ code: 'SOURCE_CLASS_MISMATCH' });
+    expect(fetched).toBe(false);
+  });
+
   it('blocks event-to-asset links for ambiguous identities', async () => {
     const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
     const assetId = await createAsset('VERIFIED');
     const ambiguousId = await createAsset('AMBIGUOUS');
-    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId), NOW);
+    const stored = await recordSourceObservation(runtimeDb(), observationInput(sourceId, { dataClass: 'LICENSED_EXTERNAL' }), NOW);
     const event = await recordCanonicalEvent(runtimeDb(), {
       category: 'TOKEN_UNLOCK', status: 'REPORTED_UNCONFIRMED', severity: 'MEDIUM',
       title: 'Example token unlock schedule', eventOccurredAt: '2026-12-20T00:00:00Z',

@@ -103,3 +103,10 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Venue account authorization model](docs/venue-account-authorization.md) — SYNODOS login versus venue API/wallet authorization; future trading permissions and no-withdrawal boundary
 
 Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Notion.
+
+
+### Fundamental Intelligence build status
+
+- **Build 1:** rights-aware source registry, append-only rights and observation evidence, canonical event versions, event lineage and verified asset links. See [Build 1 implementation notes](docs/fundamental-intelligence-build1.md).
+- **Build 2:** bounded adapter contract and durable, lease-fenced fixture ingestion/normalization path. The production adapter registry is empty; no external source is connected or enabled. See [Build 2 implementation notes](docs/fundamental-intelligence-build2.md).
+- Both builds are draft work on `feat/crypto-fundamental-event-foundation`; neither is production-deployed. Observe + Paper boundaries remain unchanged.

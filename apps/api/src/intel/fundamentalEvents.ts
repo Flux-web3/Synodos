@@ -123,6 +123,7 @@ export function validateSourceObservation(
 ): ValidatedSourceObservation {
   const input = sourceObservationInputSchema.parse(rawInput);
   const policy = assertRightsPolicyCurrent(rawPolicy, ingestedAt, 'INGEST');
+  if (input.dataClass === 'REPLAY') assertRightsPolicyCurrent(policy, ingestedAt, 'HISTORY');
   if (input.sourceId !== policy.sourceId) throw new FundamentalEventError('SOURCE_ID_MISMATCH', 'Observation and rights source IDs differ.');
   if (input.canonicalUrl && !policy.canStoreMetadata) throw new FundamentalEventError('SOURCE_METADATA_BLOCKED', 'Source metadata storage is not permitted.');
   if (input.publisher && !policy.canStoreMetadata) throw new FundamentalEventError('SOURCE_METADATA_BLOCKED', 'Publisher metadata storage is not permitted.');
@@ -186,12 +187,13 @@ async function lockSourceRights(tx: Queryable, sourceIds: string[]): Promise<voi
   }
 }
 
-async function assertSourceEnabled(tx: Queryable, sourceId: string): Promise<void> {
-  const { rows } = await tx.query<{ enabled: boolean }>(
-    'SELECT enabled FROM intel_content_sources WHERE source_id = $1',
+async function assertSourceEnabled(tx: Queryable, sourceId: string): Promise<string> {
+  const { rows } = await tx.query<{ enabled: boolean; source_class: string }>(
+    'SELECT enabled, source_class FROM intel_content_sources WHERE source_id = $1',
     [sourceId],
   );
   if (rows[0]?.enabled !== true) throw new FundamentalEventError('SOURCE_DISABLED', 'This source is not enabled for ingestion or derivation.');
+  return rows[0].source_class;
 }
 
 const RIGHTS_SELECT = [
@@ -211,17 +213,61 @@ async function currentSourceRights(tx: Queryable, sourceId: string): Promise<Sou
   return mapRightsRow(rows[0]);
 }
 
+export type FundamentalSourceAdapterMode = 'SYNTHETIC_FIXTURE' | 'LICENSED_EXTERNAL';
+
+const LICENSED_SOURCE_CLASSES = new Set([
+  'OFFICIAL_PRIMARY', 'LICENSED_NEWS', 'AGGREGATOR', 'ONCHAIN_PROVIDER', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL',
+]);
+
+function assertSourceDataClass(sourceClass: string, dataClass: SourceObservationInput['dataClass']): void {
+  const allowed =
+    (dataClass === 'SYNTHETIC' && sourceClass === 'SYNTHETIC_FIXTURE') ||
+    (dataClass === 'LICENSED_EXTERNAL' && LICENSED_SOURCE_CLASSES.has(sourceClass)) ||
+    (dataClass === 'REPLAY' && (LICENSED_SOURCE_CLASSES.has(sourceClass) || sourceClass === 'SYNTHETIC_FIXTURE')) ||
+    (dataClass === 'USER_SUBMITTED' && sourceClass === 'USER_SUBMITTED');
+  if (!allowed) {
+    throw new FundamentalEventError(
+      'SOURCE_DATA_CLASS_MISMATCH',
+      'The observation data class is not compatible with this source registry class.',
+    );
+  }
+}
+
+/** Check source activation and current ingestion rights before an adapter performs network or fixture I/O. */
+export async function assertSourceAdapterEligible(
+  db: Db,
+  sourceId: string,
+  mode: FundamentalSourceAdapterMode,
+  at: Date,
+): Promise<{ sourceClass: string; rightsVersion: number }> {
+  return withTransaction(db, async (tx) => {
+    await lockSourceRights(tx, [sourceId]);
+    const sourceClass = await assertSourceEnabled(tx, sourceId);
+    const rights = assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), at, 'INGEST');
+    if (mode === 'SYNTHETIC_FIXTURE' && sourceClass !== 'SYNTHETIC_FIXTURE') {
+      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'A fixture adapter may only read a SYNTHETIC_FIXTURE source.');
+    }
+    if (mode === 'LICENSED_EXTERNAL' && !LICENSED_SOURCE_CLASSES.has(sourceClass)) {
+      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'An external adapter requires an approved licensed source class.');
+    }
+    return { sourceClass, rightsVersion: rights.version };
+  });
+}
+
 export async function recordSourceObservation(
   db: Db,
   rawInput: unknown,
   now: Date = new Date(),
+  fence?: (tx: Queryable) => Promise<void>,
 ): Promise<{ observationId: string; rightsVersion: number; duplicate: boolean }> {
   const preliminary = sourceObservationInputSchema.parse(rawInput);
   return withTransaction(db, async (tx) => {
     await lockSourceRights(tx, [preliminary.sourceId]);
-    await assertSourceEnabled(tx, preliminary.sourceId);
+    const sourceClass = await assertSourceEnabled(tx, preliminary.sourceId);
     const policy = await currentSourceRights(tx, preliminary.sourceId);
+    assertSourceDataClass(sourceClass, preliminary.dataClass);
     const observation = validateSourceObservation(preliminary, policy, now);
+    await fence?.(tx);
     const inserted = await tx.query<{ observation_id: string }>(
       [
         'INSERT INTO intel_source_observations (',
@@ -332,6 +378,7 @@ export async function recordCanonicalEvent(
   db: Db,
   rawInput: CanonicalEventInput,
   now: Date = new Date(),
+  fence?: (tx: Queryable) => Promise<void>,
 ): Promise<{ eventId: string; version: number; duplicateVersion: boolean; canonicalKey: string; sourceConfidence: string }> {
   const input = eventInputSchema.parse(rawInput);
   const sourceObservationIds = [...new Set(input.sourceObservations.map((item) => item.observationId))];
@@ -380,6 +427,7 @@ export async function recordCanonicalEvent(
     }
 
     await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [canonicalKey]);
+    await fence?.(tx);
     const candidateId = randomUUID();
     await tx.query(
       "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1') ON CONFLICT (canonical_key_version, canonical_key) DO NOTHING",
@@ -445,6 +493,7 @@ export async function recordEventAssetLink(
   db: Db,
   rawInput: unknown,
   now: Date = new Date(),
+  fence?: (tx: Queryable) => Promise<void>,
 ): Promise<{ linkId: string; duplicate: boolean }> {
   const input = eventAssetLinkSchema.parse(rawInput);
   const evidenceIds = [...new Set(input.evidenceObservationIds)];
@@ -475,6 +524,7 @@ export async function recordEventAssetLink(
       await assertSourceEnabled(tx, sourceId);
       assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
     }
+    await fence?.(tx);
     const fingerprint = sha256(stableJson({
       eventId: input.eventId, eventVersion: input.eventVersion, assetId: input.assetId,
       relationship: input.relationship, mechanism: input.mechanism, confidence: input.confidence,
