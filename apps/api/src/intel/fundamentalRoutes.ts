@@ -6,7 +6,6 @@ import { authOf, requireAuth } from '../http/security';
 import { AppError } from '../errors';
 import { decodeCursor, encodeCursor, filterHash, PageQuery } from './cursor';
 import { FUNDAMENTAL_EVENT_CATEGORIES, EVENT_LIFECYCLE_STATES } from './fundamentalEvents';
-import { ASSET_ALIAS_TYPES } from './assetRegistry';
 
 const EventQuery = PageQuery.extend({
   category: z.enum(FUNDAMENTAL_EVENT_CATEGORIES).optional(),
@@ -195,6 +194,7 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           : null,
       };
     });
+  });
 
   const AssetQuery = PageQuery.extend({
     q: z.string().trim().min(1).max(100).optional(),
@@ -267,3 +267,4 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
       };
     });
   });
+}
