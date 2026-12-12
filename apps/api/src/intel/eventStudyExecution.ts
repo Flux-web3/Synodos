@@ -11,19 +11,27 @@ export class EventStudyExecutionError extends Error {
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type RunInput={eventId:string;eventVersion:number;crosswalkId:string;timeframeSec:number;preBars:number;postBars:number;anchorBasis:'EVENT_OCCURRED'|'FIRST_PUBLISHED'|'FIRST_SEEN'};
 type SourceVersion={source_id:string;version:number;policy:unknown;enabled:boolean};
+type MarketStudyPolicy={sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null};
 type IntelRightsPolicy={sourceId:string;version:number;status:'APPROVED'|'SUSPENDED'|'REVOKED';effectiveAt:string;expiresAt:string;revokedAt:string|null;canIngest:boolean;canStoreMetadata:boolean;canStoreHeadline:boolean;canStoreExcerpt:boolean;canDerive:boolean;canModelProcess:boolean;canDisplayTitle:boolean;canDisplayDerived:boolean;canDisplayExcerpt:boolean;canAlert:boolean;canExport:boolean;canRetainHistory:boolean;canHistoricalReplay:boolean;maxExcerptChars:number};
 type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
 
-async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
+export function assertMarketStudyPolicy(raw:unknown,sourceId:string,expectedDataClass:string,at:Date):MarketStudyPolicy{
+ if(!raw||typeof raw!=='object')throw new EventStudyExecutionError('MARKET_RIGHTS_MALFORMED','Market-data policy is malformed.');
+ const p=raw as Partial<MarketStudyPolicy>;
+ if(p.sourceId!==sourceId||p.dataClass!==expectedDataClass||p.status!=='GRANTED'||typeof p.version!=='string'||
+   typeof p.approvalReference!=='string'||!p.approvalReference.trim()||typeof p.expiresAt!=='string'||
+   !Number.isFinite(Date.parse(p.expiresAt))||new Date(p.expiresAt)<=at||!Array.isArray(p.purposes)||
+   !['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes!.includes(x)))
+  throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED','Market-data policy must be current and grant storage, feature calculation and customer display for this data class.');
+ return p as MarketStudyPolicy;
+}
+async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<MarketStudyPolicy>{
  await lockSources(tx,[{kind:'UNDERLYING',id:sourceId}],'shared');
  const r=await tx.query<{policy:unknown;recorded_at:Date}>(`SELECT policy,recorded_at FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
  if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
  if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
- const p=r.rows[0].policy as {sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null};
- if(p.sourceId!==sourceId||p.dataClass!==expectedDataClass||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||!Number.isFinite(Date.parse(p.expiresAt))||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
-  throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED','Market-data policy must grant current storage, feature calculation and customer display rights.');
- return p;
+ return assertMarketStudyPolicy(r.rows[0].policy,sourceId,expectedDataClass,at);
 }
 async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
  const sources=await tx.query<{source_id:string;enabled:boolean}>(`
@@ -97,7 +105,6 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   if(!['SYNTHETIC','VENUE_API'].includes(dataClass))throw new EventStudyExecutionError('DATA_CLASS_INVALID','Unsupported market-data class.');
   const marketPolicy=await sourcePolicy(tx,cw.source_id,dataClass,now);
   const policyVersion=marketPolicy.version;
-  const step=input.timeframeSec*1000;
   const barsQ=await tx.query<any>(`
    WITH pre AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
       FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at<=$3 AND observed_at <= $4 ORDER BY observed_at DESC LIMIT $5),
