@@ -48,6 +48,13 @@ export function calculateEventStudy(input:{bars:EventStudyBar[];anchorAt:string;
   preBarCount:pre.length,postBarCount:post.length,qualityStatus:'VALID',reasonCodes:[]
  };
  if(result.preRealizedVol!==null&&result.postRealizedVol!==null&&result.preRealizedVol>0)result.realizedVolRatio=result.postRealizedVol/result.preRealizedVol;
- if(gap){result.qualityStatus=pre.length<input.preBars||post.length<input.postBars?'INSUFFICIENT':'GAP';result.reasonCodes.push(result.qualityStatus==='GAP'?'NON_CONTIGUOUS_BARS':'INSUFFICIENT_WINDOW_BARS');}
+ if(gap){
+  result.qualityStatus=pre.length<input.preBars||post.length<input.postBars?'INSUFFICIENT':'GAP';
+  result.reasonCodes.push(result.qualityStatus==='GAP'?'NON_CONTIGUOUS_BARS':'INSUFFICIENT_WINDOW_BARS');
+  // Abstain completely on incomplete windows: partial calculations must not be mistaken for valid event effects.
+  result.preReturn=null;result.postReturn=null;result.preQuoteTurnover=null;result.postQuoteTurnover=null;result.turnoverRatio=null;
+  result.preRealizedVol=null;result.postRealizedVol=null;result.realizedVolRatio=null;
+  result.maxFavourableExcursion=null;result.maxAdverseExcursion=null;
+ }
  return result;
 }

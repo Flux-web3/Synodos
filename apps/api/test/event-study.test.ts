@@ -9,12 +9,12 @@ describe('deterministic event study',()=>{
  });
  it('abstains on insufficient bars',()=>{
   const r=calculateEventStudy({bars:bars(start,[100,101,102]),anchorAt:new Date(start+300000).toISOString(),timeframeSec:300,preBars:3,postBars:3});
-  expect(r.qualityStatus).toBe('INSUFFICIENT');expect(r.postReturn).toBeNull();
+  expect(r.qualityStatus).toBe('INSUFFICIENT');expect(r.postReturn).toBeNull();expect(r.preReturn).toBeNull();expect(r.postQuoteTurnover).toBeNull();
  });
  it('flags gaps instead of filling them',()=>{
   const b=bars(start,[100,101,102,103,104,105,106]);b.splice(2,1);
   const r=calculateEventStudy({bars:b,anchorAt:new Date(start+900000).toISOString(),timeframeSec:300,preBars:2,postBars:3});
-  expect(r.qualityStatus).toBe('GAP');expect(r.reasonCodes).toContain('NON_CONTIGUOUS_BARS');
+  expect(r.qualityStatus).toBe('GAP');expect(r.reasonCodes).toContain('NON_CONTIGUOUS_BARS');expect(r.postReturn).toBeNull();
  });
  it('rejects invalid OHLCV and timeframe',()=>{
   expect(()=>calculateEventStudy({bars:bars(start,[100,101,102]),anchorAt:new Date(start).toISOString(),timeframeSec:0,preBars:2,postBars:2})).toThrow(EventStudyInputError);

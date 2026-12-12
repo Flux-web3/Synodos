@@ -14,7 +14,7 @@ export const TEST_ADMIN_DATABASE_URL =
  * Per-file database clones: each suite gets a migrated and seeded isolated database.
  * Names keep the mandatory _test suffix.
  */
-export const ISOLATED_DATABASES = ['rights', 'platform', 'fairness', 'alerts', 'loop', 'fundamental'] as const;
+export const ISOLATED_DATABASES = ['rights', 'platform', 'fairness', 'alerts', 'loop', 'fundamental', 'eventstudy'] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);
   u.pathname = u.pathname.replace(/_test$/, `_${name}_test`);
