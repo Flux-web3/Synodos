@@ -79,7 +79,7 @@ export const sourceObservationInputSchema = z.object({
   eventOccurredAt: nullableInstant,
   sourceUpdatedAt: nullableInstant,
   firstSeenAt: instant,
-  dataClass: z.enum(['SYNTHETIC', 'REPLAY', 'LICENSED_EXTERNAL', 'USER_SUBMITTED']),
+  dataClass: z.enum(['SYNTHETIC', 'REPLAY', 'LICENSED_EXTERNAL', 'PUBLIC_EXTERNAL', 'USER_SUBMITTED']),
 }).strict();
 export type SourceObservationInput = z.infer<typeof sourceObservationInputSchema>;
 export interface ValidatedSourceObservation extends SourceObservationInput {
@@ -213,17 +213,19 @@ async function currentSourceRights(tx: Queryable, sourceId: string): Promise<Sou
   return mapRightsRow(rows[0]);
 }
 
-export type FundamentalSourceAdapterMode = 'SYNTHETIC_FIXTURE' | 'LICENSED_EXTERNAL';
+export type FundamentalSourceAdapterMode = 'SYNTHETIC_FIXTURE' | 'LICENSED_EXTERNAL' | 'PUBLIC_EXTERNAL';
 
 const LICENSED_SOURCE_CLASSES = new Set([
   'OFFICIAL_PRIMARY', 'LICENSED_NEWS', 'AGGREGATOR', 'ONCHAIN_PROVIDER', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL',
 ]);
+const PUBLIC_SOURCE_CLASSES = new Set(['MACRO_OFFICIAL', 'HAZARD_OFFICIAL']);
 
 function assertSourceDataClass(sourceClass: string, dataClass: SourceObservationInput['dataClass']): void {
   const allowed =
     (dataClass === 'SYNTHETIC' && sourceClass === 'SYNTHETIC_FIXTURE') ||
     (dataClass === 'LICENSED_EXTERNAL' && LICENSED_SOURCE_CLASSES.has(sourceClass)) ||
-    (dataClass === 'REPLAY' && (LICENSED_SOURCE_CLASSES.has(sourceClass) || sourceClass === 'SYNTHETIC_FIXTURE')) ||
+    (dataClass === 'PUBLIC_EXTERNAL' && PUBLIC_SOURCE_CLASSES.has(sourceClass)) ||
+    (dataClass === 'REPLAY' && (LICENSED_SOURCE_CLASSES.has(sourceClass) || PUBLIC_SOURCE_CLASSES.has(sourceClass) || sourceClass === 'SYNTHETIC_FIXTURE')) ||
     (dataClass === 'USER_SUBMITTED' && sourceClass === 'USER_SUBMITTED');
   if (!allowed) {
     throw new FundamentalEventError(
@@ -249,6 +251,9 @@ export async function assertSourceAdapterEligible(
     }
     if (mode === 'LICENSED_EXTERNAL' && !LICENSED_SOURCE_CLASSES.has(sourceClass)) {
       throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'An external adapter requires an approved licensed source class.');
+    }
+    if (mode === 'PUBLIC_EXTERNAL' && !PUBLIC_SOURCE_CLASSES.has(sourceClass)) {
+      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'A public-data adapter requires an approved official public source class.');
     }
     return { sourceClass, rightsVersion: rights.version };
   });
@@ -366,7 +371,7 @@ function confidenceFromLineage(
     const source = byObservation.get(item.observationId);
     if (!source) throw new FundamentalEventError('SOURCE_OBSERVATION_MISSING', 'Source observation is not available.');
     if (item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION') independent.add(source.source_id);
-    if (source.source_class === 'OFFICIAL_PRIMARY' && item.lineageType === 'ORIGINATES') primaryOrigin = true;
+    if (['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(source.source_class) && item.lineageType === 'ORIGINATES') primaryOrigin = true;
   }
   if (primaryOrigin) return 'PRIMARY_CONFIRMED';
   if (independent.size >= 2) return 'INDEPENDENTLY_CORROBORATED';

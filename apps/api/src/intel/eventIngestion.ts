@@ -67,6 +67,8 @@ const adapterPageSchema = z.object({
 export interface FundamentalEventAdapter {
   readonly sourceId: string;
   readonly mode: FundamentalSourceAdapterMode;
+  /** Completed scans schedule another scan only when this interval is set. */
+  readonly pollIntervalMs?: number;
   fetchBatch(args: {
     cursor: string | null;
     limit: number;
@@ -79,20 +81,21 @@ export async function enqueueFundamentalSource(
   db: Queryable,
   sourceId: string,
   now: Date = new Date(),
-  options: { cursor?: string | null; batchSize?: number; correlationId?: string } = {},
+  options: { cursor?: string | null; batchSize?: number; correlationId?: string; scanId?: string; runAfter?: Date } = {},
 ): Promise<boolean> {
   sourceIdSchema.parse(sourceId);
   const cursor = options.cursor ?? null;
   if (cursor !== null) cursorSchema.parse(cursor);
+  const scanId = z.string().min(1).max(120).parse(options.scanId ?? `manual-${now.getTime()}`);
   const batchSize = options.batchSize ?? 20;
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 50) {
     throw new PermanentJobError('Fundamental event batch size must be between 1 and 50.');
   }
   const cursorKey = cursor === null ? 'start' : createHash('sha256').update(cursor).digest('hex').slice(0, 20);
-  return enqueueJob(db, 'INGEST_FUNDAMENTAL_EVENTS', { sourceId, cursor, batchSize }, {
-    dedupeKey: `fundamental-ingest:${sourceId}:${cursorKey}`,
+  return enqueueJob(db, 'INGEST_FUNDAMENTAL_EVENTS', { sourceId, cursor, batchSize, scanId }, {
+    dedupeKey: `fundamental-ingest:${sourceId}:${scanId}:${cursorKey}`,
     queue: `fundamental:${sourceId}`,
-    runAfter: now,
+    runAfter: options.runAfter ?? now,
     priority: JOB_PRIORITY.INGEST_FUNDAMENTAL_EVENTS,
     correlationId: options.correlationId ?? `fundamental:${sourceId}`,
   });
@@ -110,6 +113,9 @@ export function createFundamentalEventHandlers(
   const registry = new Map<string, FundamentalEventAdapter>();
   for (const adapter of adapters) {
     if (registry.has(adapter.sourceId)) throw new Error(`Duplicate fundamental adapter for ${adapter.sourceId}.`);
+    if (adapter.pollIntervalMs !== undefined && (!Number.isInteger(adapter.pollIntervalMs) || adapter.pollIntervalMs < 60_000 || adapter.pollIntervalMs > 86_400_000)) {
+      throw new Error(`Invalid poll interval for fundamental source ${adapter.sourceId}.`);
+    }
     registry.set(adapter.sourceId, adapter);
   }
 
@@ -119,6 +125,7 @@ export function createFundamentalEventHandlers(
       const adapter = registry.get(sourceId);
       if (!adapter) throw new PermanentJobError(`No fundamental event adapter is registered for source ${sourceId}.`);
       const cursor = cursorSchema.parse((job.payload.cursor as string | null | undefined) ?? null);
+      const scanId = z.string().min(1).max(120).parse(job.payload.scanId ?? 'legacy');
       const limit = Number(job.payload.batchSize ?? 20);
       if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
         throw new PermanentJobError('Fundamental event batch size must be between 1 and 50.');
@@ -141,7 +148,7 @@ export function createFundamentalEventHandlers(
         if (envelope.observation.sourceId !== sourceId) {
           throw new PermanentJobError('Adapter observation source ID does not match its registered source.');
         }
-        const requiredDataClass = adapter.mode === 'SYNTHETIC_FIXTURE' ? 'SYNTHETIC' : 'LICENSED_EXTERNAL';
+        const requiredDataClass = adapter.mode === 'SYNTHETIC_FIXTURE' ? 'SYNTHETIC' : adapter.mode === 'PUBLIC_EXTERNAL' ? 'PUBLIC_EXTERNAL' : 'LICENSED_EXTERNAL';
         if (envelope.observation.dataClass !== requiredDataClass) {
           throw new PermanentJobError('Adapter data class does not match its registered mode.');
         }
@@ -170,7 +177,16 @@ export function createFundamentalEventHandlers(
         await withTransaction(db, async (tx) => {
           await ctx.fence(tx);
           await enqueueFundamentalSource(tx, sourceId, ctx.now(), {
-            cursor: nextCursor, batchSize: limit, correlationId: job.correlation_id ?? undefined,
+            cursor: nextCursor, batchSize: limit, scanId, correlationId: job.correlation_id ?? undefined,
+          });
+        });
+      } else if (adapter.pollIntervalMs !== undefined) {
+        const nextRunAt = new Date(ctx.now().getTime() + adapter.pollIntervalMs);
+        await withTransaction(db, async (tx) => {
+          await ctx.fence(tx);
+          await enqueueFundamentalSource(tx, sourceId, ctx.now(), {
+            cursor: null, batchSize: limit, scanId: nextRunAt.toISOString(),
+            runAfter: nextRunAt, correlationId: job.correlation_id ?? undefined,
           });
         });
       }
