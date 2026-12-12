@@ -247,6 +247,12 @@ export async function assertSourceAdapterEligible(
     const sourceClass = await assertSourceEnabled(tx, sourceId);
     const rights = assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), at, 'INGEST');
     assertRightsPolicyCurrent(rights, at, 'DERIVE');
+    if (!rights.canRetainHistory) {
+      throw new FundamentalEventError(
+        'SOURCE_HISTORY_RETENTION_BLOCKED',
+        'This ingestion pipeline requires permission to retain an event history.',
+      );
+    }
     if (!rights.canStoreHeadline) {
       throw new FundamentalEventError(
         'SOURCE_HEADLINE_STORAGE_BLOCKED',

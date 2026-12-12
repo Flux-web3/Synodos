@@ -15,7 +15,7 @@ import {
   parseUsgsSignificantEarthquakes,
   PUBLIC_OFFICIAL_FEEDS,
 } from '../src/intel/publicOfficialAdapters';
-import { count, makeApp, type TestContext } from './helpers';
+import { count, makeApp, registeredClient, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
 const NOW = new Date('2026-12-12T12:00:00.000Z');
@@ -237,6 +237,67 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     );
     return assetId;
   }
+
+  it('serves rights-approved event titles with attribution but withholds summaries and raw facts', async () => {
+    const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
+    const observation = await recordSourceObservation(
+      runtimeDb(),
+      observationInput(sourceId, {
+        dataClass: 'PUBLIC_EXTERNAL',
+        sourceEventId: 'bls-cpi-2027-02',
+        eventOccurredAt: '2027-02-10T13:30:00.000Z',
+      }),
+      NOW,
+    );
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'MACRO',
+      status: 'SCHEDULED',
+      severity: 'UNKNOWN',
+      title: 'Consumer Price Index release scheduled',
+      summary: 'This derived summary must not be exposed by the read API.',
+      eventOccurredAt: '2027-02-10T13:30:00.000Z',
+      timePrecision: 'EXACT',
+      facts: [{
+        factType: 'SCHEDULED_RELEASE', subject: 'BLS', valueText: 'Private fixture fact',
+        observationId: observation.observationId,
+      }],
+      geographies: ['United States'],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [],
+    }, NOW);
+    const { client } = await registeredClient(ctx!.app);
+    const response = await client.get('/fundamental/events');
+    expect(response.statusCode).toBe(200);
+    const item = response.json().items.find((entry: { eventId: string }) => entry.eventId === saved.eventId);
+    expect(item.title).toBe('Consumer Price Index release scheduled');
+    expect(item.sources[0].name).toBe('Test source');
+    expect(item.sources[0].attribution).toBe('Example test attribution');
+    expect(item.summary).toBeUndefined();
+    expect(item.facts).toBeUndefined();
+  });
+
+  it('withholds events when current source rights are suspended', async () => {
+    const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
+    const observation = await recordSourceObservation(
+      runtimeDb(), observationInput(sourceId, { dataClass: 'PUBLIC_EXTERNAL' }), NOW,
+    );
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'MACRO', status: 'CORROBORATED', severity: 'UNKNOWN',
+      title: 'Federal Reserve statement', eventOccurredAt: '2026-12-12T12:00:00.000Z',
+      timePrecision: 'EXACT', facts: [], geographies: [],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [],
+    }, NOW);
+    await ownerDb().query(
+      'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata, can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_excerpt, can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256) VALUES ($1,2,$3,$4,$5,NULL,true,true,true,true,true,true,false,false,true,true,true,true,$6,4000,$7,$8)',
+      [sourceId, 'SUSPENDED', '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
+        'Suspended attribution', 'https://example.org/terms', 'c'.repeat(64)],
+    );
+    const { client } = await registeredClient(ctx!.app);
+    const response = await client.get('/fundamental/events');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items.some((entry: { eventId: string }) => entry.eventId === saved.eventId)).toBe(false);
+  });
 
   it('accepts public external observations only for an official public source class', async () => {
     const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
