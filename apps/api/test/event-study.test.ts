@@ -48,6 +48,8 @@ describe('deterministic event study', () => {
     expect(result.qualityStatus).toBe('VALID');
     expect(result.preBarCount).toBe(2);
     expect(result.postBarCount).toBe(2);
+    expect(result.preBarCount).toBe(2);
+    expect(result.postBarCount).toBe(2);
     expect(result.postReturn).toBeCloseTo(104 / 101 - 1, 10);
   });
 

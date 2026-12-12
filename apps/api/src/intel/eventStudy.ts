@@ -84,10 +84,11 @@ export function calculateEventStudy(input: {
   // observed_at is the candle close time. Exclude a candle that straddles the event anchor;
   // the first post-event bar must cover a full interval after the event.
   const stepMs = input.timeframeSec * 1000;
+  const preEndIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) > anchor);
   const firstPostIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) >= anchor + stepMs);
-  const pre = firstPostIndex < 0
+  const pre = preEndIndex < 0
     ? []
-    : bars.slice(Math.max(0, firstPostIndex - input.preBars), firstPostIndex);
+    : bars.slice(Math.max(0, preEndIndex - input.preBars), preEndIndex);
   const post = firstPostIndex < 0 ? [] : bars.slice(firstPostIndex, firstPostIndex + input.postBars);
   const seriesContiguous = (series: EventStudyBar[]) =>
     series.every(
