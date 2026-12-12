@@ -16,6 +16,7 @@ await build({
     'src/admin/replayCli.ts',
     'src/admin/jobsCli.ts',
     'src/admin/resolutionCli.ts',
+    'src/admin/fundamentalScanCli.ts',
     'src/worker.ts',
   ],
   outdir: 'dist',
