@@ -6,7 +6,7 @@ import {
   recordCanonicalEvent, recordEventAssetLink, recordSourceObservation, validateSourceObservation,
   type CanonicalEventInput, type SourceRightsPolicy,
 } from '../src/intel/fundamentalEvents';
-import { createFundamentalEventHandlers, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
+import { createFundamentalEventHandlers, enqueueFundamentalSource, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
 import type { JobContext, JobRow } from '../src/intel/jobs';
 import {
   createPublicOfficialFundamentalAdapters,
@@ -15,7 +15,6 @@ import {
   parseUsgsSignificantEarthquakes,
   PUBLIC_OFFICIAL_FEEDS,
 } from '../src/intel/publicOfficialAdapters';
-import { enqueueFundamentalSource } from '../src/intel/eventIngestion';
 import { count, makeApp, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
