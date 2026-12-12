@@ -86,12 +86,13 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
  return withTransaction(db,async tx=>{
   await tx.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('intel-asset-crosswalk:' || $1,0))",[input.crosswalkId]);
   const cross=await tx.query<any>(`SELECT c.asset_id,c.instrument_id,c.relationship,c.valid_from,c.valid_to,a.identity_status,
-    i.kind,i.exchange,i.source_id,i.data_class
+    i.kind,i.exchange,i.source_id,i.data_class,
+    EXISTS (SELECT 1 FROM intel_asset_instrument_crosswalk_retirements cr WHERE cr.crosswalk_id=c.crosswalk_id) AS retired
     FROM intel_asset_instrument_crosswalk c JOIN intel_assets a ON a.asset_id=c.asset_id
     JOIN instruments i ON i.instrument_id=c.instrument_id
-    WHERE c.crosswalk_id=$1 AND c.verification_status='VERIFIED' AND a.identity_status='VERIFIED'
-      AND NOT EXISTS (SELECT 1 FROM intel_asset_instrument_crosswalk_retirements cr WHERE cr.crosswalk_id=c.crosswalk_id)`,[input.crosswalkId]);
-  const cw=cross.rows[0];if(!cw)throw new EventStudyExecutionError('CROSSWALK_UNVERIFIED','No currently valid verified asset/instrument crosswalk.');
+    WHERE c.crosswalk_id=$1 AND c.verification_status='VERIFIED' AND a.identity_status='VERIFIED'`,[input.crosswalkId]);
+  const cw=cross.rows[0];if(!cw)throw new EventStudyExecutionError('CROSSWALK_UNVERIFIED','No verified asset/instrument crosswalk exists.');
+  if(cw.retired)throw new EventStudyExecutionError('CROSSWALK_RETIRED','The owner has retired this asset/instrument crosswalk.');
   if((cw.relationship==='SAME_ASSET_SPOT'&&cw.kind!=='SPOT')||(cw.relationship==='SAME_ASSET_PERPETUAL'&&cw.kind!=='PERPETUAL')||(cw.relationship==='INDEX_REFERENCE'&&cw.kind!=='INDEX'))
    throw new EventStudyExecutionError('CROSSWALK_KIND_MISMATCH','Crosswalk relationship does not match the instrument kind.');
   const ev=await tx.query<any>(`SELECT v.event_id,v.version,v.event_occurred_at,v.time_precision,
