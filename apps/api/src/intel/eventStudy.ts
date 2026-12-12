@@ -33,17 +33,17 @@ export function calculateEventStudy(input:{bars:EventStudyBar[];anchorAt:string;
  const contiguous=combined.every((b,i)=>i===0||Date.parse(b.observedAt)-Date.parse(combined[i-1]!.observedAt)===step);
  const gap=!contiguous||pre.length!==input.preBars||post.length!==input.postBars;
  const preTurn=pre.reduce((s,b)=>s+b.quoteTurnover,0),postTurn=post.reduce((s,b)=>s+b.quoteTurnover,0);
- const base=pre.length>=2?pre[0]!.close:null,terminal=post.length?post[post.length-1]!.close:null;
+ const base=pre.length>=2?pre[0]!.close:null,postBase=pre.length?pre[pre.length-1]!.close:null,terminal=post.length?post[post.length-1]!.close:null;
  const high=post.length?Math.max(...post.map(b=>b.high)):null,low=post.length?Math.min(...post.map(b=>b.low)):null;
  const result:EventStudyMetrics={
   preReturn:base===null?null:pre[pre.length-1]!.close/base-1,
-  postReturn:base===null||terminal===null?null:terminal/base-1,
+  postReturn:postBase===null||terminal===null?null:terminal/postBase-1,
   preQuoteTurnover:pre.length?preTurn:null,postQuoteTurnover:post.length?postTurn:null,
   turnoverRatio:preTurn>0?postTurn/preTurn:null,
   preRealizedVol:volatility(pre.map(b=>b.close)),postRealizedVol:volatility(post.map(b=>b.close)),
   realizedVolRatio:null,
-  maxFavourableExcursion:base===null||high===null?null:high/base-1,
-  maxAdverseExcursion:base===null||low===null?null:low/base-1,
+  maxFavourableExcursion:postBase===null||high===null?null:high/postBase-1,
+  maxAdverseExcursion:postBase===null||low===null?null:low/postBase-1,
   preBarCount:pre.length,postBarCount:post.length,qualityStatus:'VALID',reasonCodes:[]
  };
  if(result.preRealizedVol!==null&&result.postRealizedVol!==null&&result.preRealizedVol>0)result.realizedVolRatio=result.postRealizedVol/result.preRealizedVol;

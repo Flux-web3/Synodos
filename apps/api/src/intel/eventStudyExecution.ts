@@ -1,0 +1,127 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamentalEvents';
+import { calculateEventStudy, type EventStudyBar, type EventStudyMetrics } from './eventStudy';
+import type { Db, Tx } from '../db/pool';
+import { withTransaction } from '../db/pool';
+
+export class EventStudyExecutionError extends Error {
+  constructor(readonly code:string,message:string){super(message);}
+}
+const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+type RunInput={eventId:string;eventVersion:number;crosswalkId:string;timeframeSec:number;preBars:number;postBars:number;anchorBasis:'EVENT_OCCURRED'|'FIRST_PUBLISHED'|'FIRST_SEEN'};
+type SourceVersion={source_id:string;version:number;policy:unknown;enabled:boolean};
+type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
+
+async function sourcePolicy(tx:Tx,sourceId:string,at:Date):Promise<SourceRightsPolicy>{
+ const r=await tx.query<{policy:unknown}>(`SELECT policy FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
+ if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
+ if(r.rows[1]&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy)&&
+   (r.rows[0] as any).recorded_at?.getTime?.()===(r.rows[1] as any).recorded_at?.getTime?.())
+   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
+ const p=r.rows[0].policy as SourceRightsPolicy;
+ for(const purpose of ['HISTORY','DERIVE','DISPLAY_DERIVED'] as const){
+  try{assertRightsPolicyCurrent(p,at,purpose);}catch{throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED',`Market-data policy does not permit ${purpose}.`);}
+ }
+ return p;
+}
+async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
+ const r=await tx.query<SourceVersion>(`
+ SELECT s.source_id,rr.version,rr.status,rr.effective_at,rr.expires_at,rr.revoked_at,
+        rr.can_derive,rr.can_display_title,rr.can_display_derived,rr.can_retain_history,
+        s.enabled, jsonb_build_object(
+          'sourceId',rr.source_id,'version',rr.version,'status',rr.status,
+          'effectiveAt',rr.effective_at,'expiresAt',rr.expires_at,'revokedAt',rr.revoked_at,
+          'canIngest',rr.can_ingest,'canStoreMetadata',rr.can_store_metadata,
+          'canStoreHeadline',rr.can_store_headline,'canStoreExcerpt',rr.can_store_excerpt,
+          'canDerive',rr.can_derive,'canModelProcess',rr.can_model_process,
+          'canDisplayTitle',rr.can_display_title,'canDisplayDerived',rr.can_display_derived,
+          'canDisplayExcerpt',rr.can_display_excerpt,'canAlert',rr.can_alert,'canExport',rr.can_export,
+          'canRetainHistory',rr.can_retain_history,'canHistoricalReplay',rr.can_historical_replay,
+          'maxExcerptChars',rr.max_excerpt_chars
+        ) AS policy
+ FROM intel_event_observations eo
+ JOIN intel_source_observations o ON o.observation_id=eo.observation_id
+ JOIN intel_content_sources s ON s.source_id=o.source_id
+ JOIN LATERAL (SELECT * FROM intel_source_rights x WHERE x.source_id=o.source_id ORDER BY version DESC LIMIT 1) rr ON true
+ WHERE eo.event_id=$1 AND eo.event_version=$2
+ ORDER BY s.source_id`,[eventId,version]);
+ if(!r.rows.length)throw new EventStudyExecutionError('EVENT_SOURCE_MISSING','The selected event version has no source evidence.');
+ const seen=new Set<string>(),versions=[];
+ for(const row of r.rows){
+  if(seen.has(row.source_id))continue;seen.add(row.source_id);
+  if(!row.enabled)throw new EventStudyExecutionError('EVENT_SOURCE_DISABLED','An event source is disabled.');
+  const p=row.policy as SourceRightsPolicy;
+  for(const purpose of ['DERIVE','DISPLAY','DISPLAY_DERIVED','HISTORY'] as const){
+   try{assertRightsPolicyCurrent(p,at,purpose);}catch{throw new EventStudyExecutionError('EVENT_RIGHTS_BLOCKED',`An event source does not permit ${purpose}.`);}
+  }
+  versions.push({sourceId:row.source_id,version:p.version});
+ }
+ return versions;
+}
+export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()){
+ if(!Number.isFinite(now.getTime()))throw new EventStudyExecutionError('INVALID_CLOCK','Invalid execution clock.');
+ if(!/^[0-9a-f-]{36}$/i.test(input.eventId)||!/^[0-9a-f-]{36}$/i.test(input.crosswalkId)||!Number.isInteger(input.eventVersion)||input.eventVersion<1)
+  throw new EventStudyExecutionError('INVALID_ID','Valid event, version and crosswalk are required.');
+ if(!Number.isInteger(input.timeframeSec)||input.timeframeSec<60||input.timeframeSec>86400||!Number.isInteger(input.preBars)||input.preBars<3||input.preBars>500||!Number.isInteger(input.postBars)||input.postBars<3||input.postBars>500)
+  throw new EventStudyExecutionError('INVALID_WINDOW','Window/timeframe is outside supported bounds.');
+ return withTransaction(db,async tx=>{
+  const cross=await tx.query<any>(`SELECT c.asset_id,c.instrument_id,c.relationship,c.valid_from,c.valid_to,a.identity_status,
+    i.kind,i.exchange,i.source_id,i.data_class
+    FROM intel_asset_instrument_crosswalk c JOIN intel_assets a ON a.asset_id=c.asset_id
+    JOIN instruments i ON i.instrument_id=c.instrument_id
+    WHERE c.crosswalk_id=$1 AND c.verification_status='VERIFIED'
+      AND c.valid_from <= $2 AND (c.valid_to IS NULL OR c.valid_to > $2)
+      AND a.identity_status='VERIFIED'`,[input.crosswalkId,now.toISOString()]);
+  const cw=cross.rows[0];if(!cw)throw new EventStudyExecutionError('CROSSWALK_UNVERIFIED','No currently valid verified asset/instrument crosswalk.');
+  if((cw.relationship==='SAME_ASSET_SPOT'&&cw.kind!=='SPOT')||(cw.relationship==='SAME_ASSET_PERPETUAL'&&cw.kind!=='PERPETUAL')||(cw.relationship==='INDEX_REFERENCE'&&cw.kind!=='INDEX'))
+   throw new EventStudyExecutionError('CROSSWALK_KIND_MISMATCH','Crosswalk relationship does not match the instrument kind.');
+  const ev=await tx.query<any>(`SELECT v.event_id,v.version,v.event_occurred_at,
+    (SELECT min(o.published_at) FROM intel_event_observations eo JOIN intel_source_observations o ON o.observation_id=eo.observation_id WHERE eo.event_id=v.event_id AND eo.event_version=v.version) AS first_published,
+    (SELECT min(o.first_seen_at) FROM intel_event_observations eo JOIN intel_source_observations o ON o.observation_id=eo.observation_id WHERE eo.event_id=v.event_id AND eo.event_version=v.version) AS first_seen
+    FROM intel_event_versions v WHERE v.event_id=$1 AND v.version=$2`,[input.eventId,input.eventVersion]);
+  const event=ev.rows[0];if(!event)throw new EventStudyExecutionError('EVENT_VERSION_NOT_FOUND','Event version not found.');
+  const link=await tx.query(`SELECT 1 FROM intel_event_asset_links l WHERE l.event_id=$1 AND l.event_version=$2 AND l.asset_id=$3
+   AND l.relationship='DIRECT' AND EXISTS(SELECT 1 FROM intel_event_asset_link_evidence e WHERE e.link_id=l.link_id) LIMIT 1`,
+   [input.eventId,input.eventVersion,cw.asset_id]);
+  if(!link.rowCount)throw new EventStudyExecutionError('EVENT_ASSET_LINK_MISSING','A directly evidenced event-to-asset link is required.');
+  const anchorValue=input.anchorBasis==='EVENT_OCCURRED'?event.event_occurred_at:input.anchorBasis==='FIRST_PUBLISHED'?event.first_published:event.first_seen;
+  if(!anchorValue)throw new EventStudyExecutionError('ANCHOR_UNAVAILABLE','The requested event anchor is unavailable.');
+  const anchor=new Date(anchorValue);if(anchor>now)throw new EventStudyExecutionError('FUTURE_ANCHOR','Event anchor is in the future.');
+  const eventPolicyVersions=await eventSources(tx,input.eventId,input.eventVersion,now);
+  const dataClass=cw.data_class as 'SYNTHETIC'|'VENUE_API';
+  if(!['SYNTHETIC','VENUE_API'].includes(dataClass))throw new EventStudyExecutionError('DATA_CLASS_INVALID','Unsupported market-data class.');
+  let policyVersion='INTERNAL_SYNTHETIC';
+  if(dataClass==='VENUE_API'){
+   const p=await sourcePolicy(tx,cw.source_id,now);policyVersion=p.version;
+  }
+  const step=input.timeframeSec*1000;
+  const barsQ=await tx.query<any>(`
+   WITH pre AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
+      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at<$3
+       AND observed_at + ($2 * interval '1 second') <= $4 ORDER BY observed_at DESC LIMIT $5),
+   post AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
+      FROM market_observations WHERE instrument_id=$1 AND timeframe_sec=$2 AND observed_at >= $3
+       AND observed_at + ($2 * interval '1 second') <= $4 ORDER BY observed_at ASC LIMIT $6)
+   SELECT * FROM pre UNION ALL SELECT * FROM post ORDER BY observed_at ASC`,
+   [cw.instrument_id,input.timeframeSec,anchor.toISOString(),now.toISOString(),input.preBars,input.postBars]);
+  const bars:EventStudyBar[]=barsQ.rows.map(b=>({observedAt:new Date(b.observed_at).toISOString(),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close),quoteTurnover:Number(b.quote_turnover)}));
+  const quality=calculateEventStudy({bars,anchorAt:anchor.toISOString(),timeframeSec:input.timeframeSec,preBars:input.preBars,postBars:input.postBars});
+  const actualSources=new Set(barsQ.rows.map(b=>b.source_id)),actualClasses=new Set(barsQ.rows.map(b=>b.data_class));
+  if(actualSources.size>1||actualClasses.size>1||[...actualSources].some(s=>s!==cw.source_id)||[...actualClasses].some(c=>c!==dataClass))
+   throw new EventStudyExecutionError('MARKET_SOURCE_MISMATCH','Historical bars do not match the instrument source and data class.');
+  if(quality.qualityStatus!=='VALID')throw new EventStudyExecutionError('WINDOW_QUALITY_FAILED','Historical window is incomplete or contains gaps.');
+  const fingerprint=hash({eventId:input.eventId,eventVersion:input.eventVersion,crosswalkId:input.crosswalkId,timeframeSec:input.timeframeSec,preBars:input.preBars,postBars:input.postBars,anchorBasis:input.anchorBasis,anchor:anchor.toISOString(),source:cw.source_id,policyVersion,eventPolicyVersions});
+  await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[fingerprint]);
+  const existing=await tx.query<StudyRow>('SELECT study_id,study_fingerprint,data_class,quality FROM intel_event_study_runs WHERE study_fingerprint=$1',[fingerprint]);
+  if(existing.rows[0])return {studyId:existing.rows[0].study_id,idempotent:true,quality:existing.rows[0].quality,dataClass:existing.rows[0].data_class};
+  const studyId=randomUUID();
+  await tx.query(`INSERT INTO intel_event_study_runs(study_id,methodology_version,asset_id,event_id,event_version,instrument_id,crosswalk_id,source_id,source_policy_version,data_class,timeframe_sec,event_anchor_at,anchor_basis,window_spec,quality,study_fingerprint,event_source_policy_versions)
+   VALUES($1,'event-study-v2',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+   [studyId,cw.asset_id,input.eventId,input.eventVersion,cw.instrument_id,input.crosswalkId,cw.source_id,policyVersion,dataClass,input.timeframeSec,anchor.toISOString(),input.anchorBasis,
+    JSON.stringify({preBars:input.preBars,postBars:input.postBars}),JSON.stringify({qualityStatus:quality.qualityStatus,reasonCodes:quality.reasonCodes}),fingerprint,JSON.stringify(eventPolicyVersions)]);
+  await tx.query(`INSERT INTO intel_event_study_results(study_id,horizon_sec,pre_return,post_return,pre_quote_turnover,post_quote_turnover,turnover_ratio,pre_realized_vol,post_realized_vol,realized_vol_ratio,max_favourable_excursion,max_adverse_excursion,pre_bar_count,post_bar_count,quality_status,reason_codes)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+   [studyId,input.postBars*input.timeframeSec,quality.preReturn,quality.postReturn,quality.preQuoteTurnover,quality.postQuoteTurnover,quality.turnoverRatio,quality.preRealizedVol,quality.postRealizedVol,quality.realizedVolRatio,quality.maxFavourableExcursion,quality.maxAdverseExcursion,quality.preBarCount,quality.postBarCount,quality.qualityStatus,quality.reasonCodes]);
+  return {studyId,idempotent:false,quality,dataClass};
+ });
+}
