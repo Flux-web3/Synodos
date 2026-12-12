@@ -49,7 +49,7 @@ export function registerEventStudyRoutes(
     '/fundamental/event-studies',
     {
       preHandler: requireAuth,
-      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 12, timeWindow: '1 minute' } },
     },
     async (req) => {
       const userId = authOf(req).user.id;
