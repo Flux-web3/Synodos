@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, type Db } from '../src/db/pool';
+import { ForecastResearchError, persistForecastResearchEvaluation } from '../src/intel/forecastResearch';
 import { makeApp, registeredClient, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
@@ -401,6 +402,57 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     expect(retry.statusCode).toBe(409);
     expect(retry.json().error.code).toBe('CONFLICT');
     await addEventRights(5, 'APPROVED', hash('m'));
+  });
+
+  it('persists rights-checked forecast research without releasing synthetic probabilities', async () => {
+    const samples = (['UPSIDE', 'DOWNSIDE', 'VOLATILITY_EXPANSION'] as const).flatMap(
+      (target) => Array.from({ length: 100 }, (_, index) => {
+        const outcome = index % 2 === 0;
+        return {
+          sampleId: target + '-sample-' + index,
+          assetId: target + '-asset-' + index,
+          eventClusterId: 'forecast-event-' + (index % 30),
+          sourceId: fixture.marketSourceId,
+          sourcePolicyVersion: 'v3',
+          dataClass: 'SYNTHETIC',
+          target,
+          probability: outcome ? 0.98 : 0.02,
+          outcome,
+          trainingCutoffAt: '2026-01-01T00:00:00.000Z',
+          issuedAt: '2026-01-02T00:00:00.000Z',
+          targetWindowStart: '2026-01-02T00:00:00.000Z',
+          targetWindowEnd: '2026-01-03T00:00:00.000Z',
+          labelAvailableAt: '2026-01-04T00:00:00.000Z',
+        };
+      }),
+    );
+    const input = {
+      modelVersion: 'synthetic-evaluation-fixture-v1',
+      methodologyVersion: 'oos-calibration-v1',
+      samples,
+    };
+    const first = await persistForecastResearchEvaluation(api().db, input, NOW);
+    expect(first.idempotent).toBe(false);
+    expect(first.evaluation.releaseStatus).toBe('NOT_RELEASED');
+    expect(first.evaluation.targets).toHaveLength(3);
+    expect(first.evaluation.targets.every(
+      (target) => target.reviewStatus === 'SYNTHETIC_ONLY_NOT_ELIGIBLE',
+    )).toBe(true);
+
+    const retry = await persistForecastResearchEvaluation(api().db, input, NOW);
+    expect(retry.idempotent).toBe(true);
+    expect(retry.runId).toBe(first.runId);
+    const saved = await db().query(
+      'SELECT count(*)::int AS n FROM intel_forecast_research_target_metrics WHERE run_id = $1',
+      [first.runId],
+    );
+    expect(saved.rows[0].n).toBe(3);
+
+    await addMarketPolicy('v4', 'UNKNOWN');
+    await expect(
+      persistForecastResearchEvaluation(api().db, input, NOW),
+    ).rejects.toThrow(ForecastResearchError);
+    await addMarketPolicy('v5', 'GRANTED');
   });
 
   it('rechecks source enablement after acquiring the rights lock', async () => {
