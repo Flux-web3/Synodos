@@ -22,6 +22,7 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
   let owner: Db | undefined;
   let fixture: Fixture;
   let client: Awaited<ReturnType<typeof registeredClient>>['client'];
+  let surgeCtx: TestContext | undefined;
 
   const runtimeUrl = isolatedUrl(TEST_DATABASE_URL, 'eventstudy');
   const ownerUrl = isolatedUrl(TEST_ADMIN_DATABASE_URL, 'eventstudy');
@@ -203,6 +204,7 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
 
   afterAll(async () => {
     await owner?.end();
+    await surgeCtx?.close();
     await ctx?.close();
   });
 
@@ -309,6 +311,96 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('DATA_RIGHTS_DENIED');
     await addEventRights(3, 'APPROVED', hash('k'));
+  });
+
+  it('accepts a protected VIE surge handoff and returns the same immutable result on retry', async () => {
+    const secret = 's'.repeat(48);
+    surgeCtx = await makeApp({
+      env: {
+        DATABASE_URL: runtimeUrl,
+        DATABASE_MIGRATION_URL: ownerUrl,
+        CRON_SECRET: secret,
+      },
+      now: () => NOW,
+    });
+    const payload = {
+      surgeId: uuid(),
+      instrumentId: fixture.instrumentId,
+      anomalyType: 'VOLUME_SURGE',
+      moveStartedAt: '2026-12-12T16:00:00.000Z',
+      observedAt: '2026-12-12T16:15:00.000Z',
+      timeframeSec: 300,
+      volumeRatio: 2.5,
+      currentQuoteTurnover: 3_000,
+      baselineQuoteTurnover: 1_000,
+    };
+    const headers = {
+      authorization: 'Bearer ' + secret,
+      'x-synodos-csrf': '1',
+      origin: 'http://localhost:3000',
+    };
+    const first = await surgeCtx.app.inject({
+      method: 'POST',
+      url: '/internal/vie/surges',
+      headers,
+      payload,
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().idempotent).toBe(false);
+    expect(first.json().dataClass).toBe('SYNTHETIC');
+    expect(first.json().attribution.causality).toBe('NOT_ESTABLISHED');
+    expect(first.json().attribution.directionalImpact).toBe('NOT_INFERRED');
+
+    const second = await surgeCtx.app.inject({
+      method: 'POST',
+      url: '/internal/vie/surges',
+      headers,
+      payload,
+    });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().idempotent).toBe(true);
+    expect(second.json().runId).toBe(first.json().runId);
+    const rows = await db().query(
+      'SELECT count(*)::int AS n FROM intel_vie_surge_attributions WHERE surge_id = $1',
+      [payload.surgeId],
+    );
+    expect(rows.rows[0].n).toBe(1);
+  });
+
+  it('does not replay a stored VIE attribution after the event rights change', async () => {
+    const secret = 's'.repeat(48);
+    const payload = {
+      surgeId: uuid(),
+      instrumentId: fixture.instrumentId,
+      anomalyType: 'VOLUME_SURGE',
+      moveStartedAt: '2026-12-12T16:00:00.000Z',
+      observedAt: '2026-12-12T16:15:00.000Z',
+      timeframeSec: 300,
+      volumeRatio: 2.5,
+    };
+    const headers = {
+      authorization: 'Bearer ' + secret,
+      'x-synodos-csrf': '1',
+      origin: 'http://localhost:3000',
+    };
+    const first = await surgeCtx!.app.inject({
+      method: 'POST',
+      url: '/internal/vie/surges',
+      headers,
+      payload,
+    });
+    expect(first.statusCode).toBe(200);
+
+    await addEventRights(4, 'SUSPENDED', hash('l'));
+    const retry = await surgeCtx!.app.inject({
+      method: 'POST',
+      url: '/internal/vie/surges',
+      headers,
+      payload,
+    });
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json().error.code).toBe('CONFLICT');
+    await addEventRights(5, 'APPROVED', hash('m'));
   });
 
   it('rechecks source enablement after acquiring the rights lock', async () => {
