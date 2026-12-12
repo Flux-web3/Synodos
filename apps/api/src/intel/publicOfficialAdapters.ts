@@ -36,11 +36,15 @@ async function fetchBounded(
   signal: AbortSignal,
   maxBytes: number,
 ): Promise<string> {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   const response = await fetchImpl(url, {
     method: 'GET',
     redirect: 'error',
-    headers: { accept: 'application/geo+json, application/json, application/rss+xml, text/calendar, application/xml, text/xml' },
-    signal,
+    headers: {
+      accept: 'application/geo+json, application/json, application/rss+xml, text/calendar, application/xml, text/xml',
+      'user-agent': 'SYNODOS-Fundamental-Scanner/0.1',
+    },
+    signal: requestSignal,
   });
   if (!response.ok) throw new Error('Official source responded with HTTP ' + response.status + '.');
   const length = Number(response.headers.get('content-length') ?? 0);
