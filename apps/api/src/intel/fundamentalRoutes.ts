@@ -53,7 +53,7 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
     const userId = authOf(req).user.id;
     if (!userId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     const q = EventQuery.parse(req.query);
-    const { cursor: _cursor, limit: _limit, ...filters } = q;
+    const filters = { category: q.category ?? null, status: q.status ?? null, assetId: q.assetId ?? null };
     const fh = filterHash('fundamental-events', filters);
     const after = decodeCursor(q.cursor, fh);
     if (after && (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')) {
