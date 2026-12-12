@@ -222,16 +222,16 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
         const needle = bind(q.q.toLowerCase());
         clauses.push(
           '(position(' + needle + ' in lower(a.symbol)) > 0 OR ' +
-          'position(' + needle + ' in lower(a.name)) > 0 OR EXISTS (' +
-          'position(' + needle + ' in lower(coalesce(a.chain_id, \'\'))) > 0 OR ' +
-          'position(' + needle + ' in lower(coalesce(a.contract_address, \'\'))) > 0 OR EXISTS (' +
+          'position(' + needle + ' in lower(a.name)) > 0 OR ' +
+          "position(" + needle + " in lower(coalesce(a.chain_id, ''))) > 0 OR " +
+          "position(" + needle + " in lower(coalesce(a.contract_address, ''))) > 0 OR EXISTS (" +
           'SELECT 1 FROM intel_asset_aliases aa ' +
           'WHERE aa.asset_id = a.asset_id AND position(' + needle + ' in lower(aa.alias)) > 0 ' +
           'AND (aa.valid_from IS NULL OR aa.valid_from <= now()) ' +
           'AND (aa.valid_to IS NULL OR aa.valid_to > now()) ' +
           'AND NOT EXISTS (SELECT 1 FROM intel_asset_alias_retirements ar WHERE ar.alias_id = aa.alias_id AND ar.retired_at <= now())' +
           '))',
-        );
+        );;
       }
       if (after) {
         const symbol = bind(after[0]);
