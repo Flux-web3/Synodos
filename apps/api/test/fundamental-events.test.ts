@@ -7,6 +7,7 @@ import {
   type CanonicalEventInput, type SourceRightsPolicy,
 } from '../src/intel/fundamentalEvents';
 import { createFundamentalEventHandlers, enqueueFundamentalSource, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
+import { resolveAssetAlias } from '../src/intel/assetRegistry';
 import type { JobContext, JobRow } from '../src/intel/jobs';
 import {
   createPublicOfficialFundamentalAdapters,
@@ -243,6 +244,60 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     );
     return assetId;
   }
+
+
+  it('resolves a unique verified alias and abstains on ticker collisions', async () => {
+    const first = await createAsset('VERIFIED');
+    const second = await createAsset('VERIFIED');
+    await ownerDb().query(
+      'INSERT INTO intel_asset_aliases (alias_id, asset_id, alias, alias_type, valid_from) VALUES ($1,$2,$3,$4,$5),($6,$7,$3,$4,$5)',
+      [randomUUID(), first, 'EXM-COLLISION', 'TICKER', NOW.toISOString(),
+       randomUUID(), second],
+    );
+    const collided = await resolveAssetAlias(runtimeDb(), { alias: 'EXM-COLLISION', aliasType: 'TICKER' }, NOW);
+    expect(collided.status).toBe('AMBIGUOUS');
+    expect(collided.candidates).toHaveLength(2);
+
+    const unique = await ownerDb().query(
+      'INSERT INTO intel_asset_aliases (alias_id, asset_id, alias, alias_type, valid_from) VALUES ($1,$2,$3,$4,$5) RETURNING alias_id',
+      [randomUUID(), first, 'EXM-UNIQUE', 'TICKER', NOW.toISOString()],
+    );
+    const resolved = await resolveAssetAlias(runtimeDb(), { alias: 'EXM-UNIQUE', aliasType: 'TICKER' }, NOW);
+    expect(resolved.status).toBe('RESOLVED');
+    expect(resolved.candidates[0]!.assetId).toBe(first);
+
+    await ownerDb().query(
+      'INSERT INTO intel_asset_alias_retirements (alias_id, retired_at, reason, evidence_url) VALUES ($1,$2,$3,$4)',
+      [unique.rows[0]!.alias_id, NOW.toISOString(), 'Superseded alias evidence', 'https://example.org/retirement'],
+    );
+    const retired = await resolveAssetAlias(runtimeDb(), { alias: 'EXM-UNIQUE', aliasType: 'TICKER' }, NOW);
+    expect(retired.status).toBe('NOT_FOUND');
+  });
+
+  it('does not resolve aliases pointing to ambiguous canonical identities', async () => {
+    const ambiguous = await createAsset('AMBIGUOUS');
+    await ownerDb().query(
+      'INSERT INTO intel_asset_aliases (alias_id, asset_id, alias, alias_type, valid_from) VALUES ($1,$2,$3,$4,$5)',
+      [randomUUID(), ambiguous, 'EXM-UNCERTAIN', 'TICKER', NOW.toISOString()],
+    );
+    const result = await resolveAssetAlias(runtimeDb(), { alias: 'EXM-UNCERTAIN', aliasType: 'TICKER' }, NOW);
+    expect(result.status).toBe('AMBIGUOUS');
+  });
+
+  it('lists only verified coin identities and supports alias search', async () => {
+    const verified = await createAsset('VERIFIED');
+    const ambiguous = await createAsset('AMBIGUOUS');
+    await ownerDb().query(
+      'INSERT INTO intel_asset_aliases (alias_id, asset_id, alias, alias_type, valid_from) VALUES ($1,$2,$3,$4,$5),($6,$7,$3,$4,$5)',
+      [randomUUID(), verified, 'FILTER-ME', 'EXCHANGE_SYMBOL', NOW.toISOString(),
+       randomUUID(), ambiguous],
+    );
+    const { client } = await registeredClient(ctx!.app);
+    const response = await client.get('/fundamental/assets?q=FILTER-ME');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items.map((asset: { assetId: string }) => asset.assetId)).toEqual([verified]);
+    expect(response.json().items[0].identityEvidence).toBeUndefined();
+  });
 
   it('serves rights-approved event titles with attribution but withholds summaries and raw facts', async () => {
     const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });

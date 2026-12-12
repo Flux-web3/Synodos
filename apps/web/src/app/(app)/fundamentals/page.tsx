@@ -15,6 +15,13 @@ interface FundamentalSource {
   attribution: string;
   firstSeenAt: string;
 }
+interface VerifiedCoin {
+  assetId: string;
+  symbol: string;
+  name: string;
+  chainId: string | null;
+  contractAddress: string | null;
+}
 interface FundamentalAsset {
   assetId: string;
   symbol: string;
@@ -50,9 +57,15 @@ const CATEGORIES = [
 export default function FundamentalsPage() {
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
+  const [assetId, setAssetId] = useState('');
+  const [coinSearchInput, setCoinSearchInput] = useState('');
+  const [coinSearch, setCoinSearch] = useState('');
+  const coinsPath = '/fundamental/assets' + qs({ q: coinSearch || undefined, limit: '25' });
+  const coins = usePaged<VerifiedCoin>(coinsPath, (coin) => coin.assetId);
   const path = '/fundamental/events' + qs({
     category: category || undefined,
     status: status || undefined,
+    assetId: assetId || undefined,
     limit: '25',
   });
   const list = usePaged<FundamentalEvent>(path, (event) => event.eventId);
@@ -72,8 +85,27 @@ export default function FundamentalsPage() {
           </p>
         </div>
       </div>
-      <div className="card row wrap filters">
-        <label className="small">
+      <div className="card stack filters">
+        <div className="row wrap">
+          <label className="small">
+            Search verified coins{' '}
+            <input value={coinSearchInput} maxLength={100} onChange={(e) => setCoinSearchInput(e.target.value)} placeholder="Search symbol, name or alias" />
+          </label>
+          <button type="button" className="btn btn-secondary" onClick={() => setCoinSearch(coinSearchInput.trim())}>Search coins</button>
+          <label className="small">
+            Coin filter{' '}
+            <select value={assetId} onChange={(e) => setAssetId(e.target.value)} aria-label="Filter events by coin">
+              <option value="">All verified coins</option>
+              {coins.items.map((coin) => (
+                <option key={coin.assetId} value={coin.assetId}>{coin.symbol} · {coin.name}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {coins.error && <ErrorNotice error={coins.error} />}
+        {coins.hasMore && <LoadMore hasMore={coins.hasMore} loading={coins.loading} onMore={coins.loadMore} count={coins.items.length} />}
+        <div className="row wrap">
+          <label className="small">
           Category{' '}
           <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Event category">
             <option value="">All categories</option>
@@ -87,7 +119,8 @@ export default function FundamentalsPage() {
             {['SCHEDULED', 'REPORTED_UNCONFIRMED', 'CORROBORATED', 'ESCALATED', 'UPDATED', 'RESOLVED', 'RETRACTED', 'SUPERSEDED']
               .map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
           </select>
-        </label>
+          </label>
+        </div>
       </div>
       <ErrorNotice error={list.error} />
       {list.loading && list.items.length === 0 ? (

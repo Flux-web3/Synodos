@@ -6,6 +6,7 @@ import { authOf, requireAuth } from '../http/security';
 import { AppError } from '../errors';
 import { decodeCursor, encodeCursor, filterHash, PageQuery } from './cursor';
 import { FUNDAMENTAL_EVENT_CATEGORIES, EVENT_LIFECYCLE_STATES } from './fundamentalEvents';
+import { ASSET_ALIAS_TYPES } from './assetRegistry';
 
 const EventQuery = PageQuery.extend({
   category: z.enum(FUNDAMENTAL_EVENT_CATEGORIES).optional(),
@@ -194,5 +195,75 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           : null,
       };
     });
+
+  const AssetQuery = PageQuery.extend({
+    q: z.string().trim().min(1).max(100).optional(),
   });
-}
+
+  app.get('/fundamental/assets', { preHandler: requireAuth }, async (req) => {
+    const userId = authOf(req).user.id;
+    if (!userId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const q = AssetQuery.parse(req.query);
+    const filters = { q: q.q ?? null };
+    const fh = filterHash('fundamental-assets', filters);
+    const after = decodeCursor(q.cursor, fh);
+    if (after && (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')) {
+      throw new AppError('VALIDATION_FAILED', 400, 'Invalid fundamental-asset cursor');
+    }
+
+    return withSnapshot(db, async (tx) => {
+      const params: unknown[] = [];
+      const bind = (value: unknown) => {
+        params.push(value);
+        return '$' + params.length;
+      };
+      const clauses = ["a.identity_status = 'VERIFIED'"];
+      if (q.q) {
+        const needle = bind(q.q.toLowerCase());
+        clauses.push(
+          '(position(' + needle + ' in lower(a.symbol)) > 0 OR ' +
+          'position(' + needle + ' in lower(a.name)) > 0 OR EXISTS (' +
+          'SELECT 1 FROM intel_asset_aliases aa ' +
+          'WHERE aa.asset_id = a.asset_id AND position(' + needle + ' in lower(aa.alias)) > 0 ' +
+          'AND (aa.valid_from IS NULL OR aa.valid_from <= now()) ' +
+          'AND (aa.valid_to IS NULL OR aa.valid_to > now()) ' +
+          'AND NOT EXISTS (SELECT 1 FROM intel_asset_alias_retirements ar WHERE ar.alias_id = aa.alias_id)' +
+          '))',
+        );
+      }
+      if (after) {
+        const symbol = bind(after[0]);
+        const assetId = bind(after[1]);
+        clauses.push('(a.symbol, a.asset_id) > (' + symbol + ', ' + assetId + ')');
+      }
+      const limit = bind(q.limit + 1);
+      const sql = [
+        'SELECT a.asset_id, a.symbol, a.name, a.chain_id, a.contract_address',
+        '  FROM intel_assets a',
+        ' WHERE ' + clauses.join(' AND '),
+        ' ORDER BY a.symbol ASC, a.asset_id ASC',
+        ' LIMIT ' + limit,
+      ].join('\n');
+      const { rows } = await tx.query<{
+        asset_id: string;
+        symbol: string;
+        name: string;
+        chain_id: string | null;
+        contract_address: string | null;
+      }>(sql, params);
+      const page = rows.slice(0, q.limit);
+      return {
+        label: 'VERIFIED ASSET IDENTITIES',
+        items: page.map((asset) => ({
+          assetId: asset.asset_id,
+          symbol: asset.symbol,
+          name: asset.name,
+          chainId: asset.chain_id,
+          contractAddress: asset.contract_address,
+        })),
+        nextCursor: rows.length > q.limit && page.length
+          ? encodeCursor([page[page.length - 1]!.symbol, page[page.length - 1]!.asset_id], fh)
+          : null,
+      };
+    });
+  });

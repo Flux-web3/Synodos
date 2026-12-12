@@ -119,3 +119,6 @@ Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Noti
 
 
 - **Build 4:** adds a rights-checked `/fundamental/events` API and a Fundamentals page. Derived event/asset context requires a separate `can_display_derived` permission; existing grants default to denied. See [Build 4 implementation notes](docs/fundamental-intelligence-build4.md).
+
+
+- **Build 5:** adds owner-managed verified coin identities, collision-safe alias resolution and append-only alias retirement, plus authenticated verified-asset search and Fundamentals coin filtering. See [Build 5 implementation notes](docs/fundamental-intelligence-build5.md).
