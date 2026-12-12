@@ -8,10 +8,7 @@ CREATE TABLE intel_vie_surge_attributions (
   instrument_id text NOT NULL REFERENCES instruments(instrument_id),
   crosswalk_id uuid NOT NULL REFERENCES intel_asset_instrument_crosswalk(crosswalk_id),
   asset_id text NOT NULL REFERENCES intel_assets(asset_id),
-  anomaly_type text NOT NULL CHECK (anomaly_type IN (
-    'VOLUME_SURGE', 'PRICE_VOLUME_SURGE', 'OPEN_INTEREST_SURGE',
-    'FUNDING_SPIKE', 'LIQUIDITY_SHIFT'
-  )),
+  anomaly_type text NOT NULL CHECK (anomaly_type IN ('VOLUME_SURGE', 'PRICE_VOLUME_SURGE')),
   timeframe_sec integer NOT NULL CHECK (timeframe_sec BETWEEN 60 AND 86400),
   move_started_at timestamptz NOT NULL,
   observed_at timestamptz NOT NULL,
@@ -26,7 +23,8 @@ CREATE TABLE intel_vie_surge_attributions (
   )),
   event_count integer NOT NULL CHECK (event_count >= 0),
   potential_catalyst_count integer NOT NULL CHECK (potential_catalyst_count BETWEEN 0 AND event_count),
-  attribution_hash text NOT NULL CHECK (attribution_hash ~ '^[a-f0-9]{64}
+  attribution_hash text NOT NULL CHECK (attribution_hash ~ '^[a-f0-9]{64}$'),
+  result jsonb NOT NULL CHECK (jsonb_typeof(result) = 'object'),
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(source_system, surge_id),
   CHECK (observed_at >= move_started_at),
