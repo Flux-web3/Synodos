@@ -392,6 +392,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     const adapter: FundamentalEventAdapter = {
       sourceId,
       mode: 'SYNTHETIC_FIXTURE',
+      pollIntervalMs: 60_000,
       async fetchBatch({ cursor }) {
         calls += 1;
         return cursor === null
@@ -424,6 +425,13 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     await handler(secondJob, secondCtx);
     expect(calls).toBe(2);
     expect(fencedWrites).toBeGreaterThanOrEqual(2);
+    const { rows: scheduled } = await runtimeDb().query(
+      "SELECT payload, run_after FROM jobs WHERE kind = 'INGEST_FUNDAMENTAL_EVENTS' AND status = 'QUEUED' AND payload->>'sourceId' = $1 AND payload->>'cursor' IS NULL",
+      [sourceId],
+    );
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]!.payload.scanId).toBe(new Date(NOW.getTime() + 60_000).toISOString());
+    expect(new Date(scheduled[0]!.run_after).toISOString()).toBe(new Date(NOW.getTime() + 60_000).toISOString());
     expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
     expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
 

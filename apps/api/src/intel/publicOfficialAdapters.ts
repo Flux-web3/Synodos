@@ -67,7 +67,7 @@ function page(items: unknown[], cursor: string | null, limit: number) {
 }
 
 function stableHash(input: unknown): string {
-  return sha256(JSON.stringify(input));
+  return sha256(JSON.stringify(input) ?? 'null');
 }
 
 function cleanIcsText(value: string): string {
