@@ -65,6 +65,10 @@ export default function FundamentalsPage() {
             Rights-checked event intelligence and source attribution. Events are context, not proof of
             a price driver and not a trade recommendation.
           </p>
+          <p className="small muted">
+            Real exchange prices and coin-volume surveillance are not connected yet. Asset relationships
+            appear only when a verified coin identity and rights-approved event link exist.
+          </p>
         </div>
       </div>
       <div className="card row wrap filters">
