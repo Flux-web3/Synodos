@@ -8,7 +8,11 @@ import {
 } from '../src/intel/fundamentalEvents';
 import { createFundamentalEventHandlers, enqueueFundamentalSource, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
 import { resolveAssetAlias } from '../src/intel/assetRegistry';
-import { classifyAttributionTiming, type AttributionEvidenceTimestamps } from '../src/intel/fundamentalAttribution';
+import {
+  classifyAttributionTiming,
+  hasPreMoveConfidenceEvidence,
+  type AttributionEvidenceTimestamps,
+} from '../src/intel/fundamentalAttribution';
 import type { JobContext, JobRow } from '../src/intel/jobs';
 import {
   createPublicOfficialFundamentalAdapters,
@@ -143,6 +147,62 @@ describe('point-in-time fundamental attribution timing', () => {
       ...base, publishedAt: null,
     }, '2026-12-12T11:05:00.000Z')).toBe('PUBLICATION_TIME_UNKNOWN');
   });
+
+  it(
+    'requires qualifying primary or independent source evidence itself to be scanner-known before the move',
+    () => {
+    expect(hasPreMoveConfidenceEvidence('PRIMARY_CONFIRMED', [
+      {
+        sourceId: 'official',
+        sourceClass: 'OFFICIAL_PRIMARY',
+        lineageType: 'ORIGINATES',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+    ])).toBe(true);
+    expect(hasPreMoveConfidenceEvidence('PRIMARY_CONFIRMED', [
+      {
+        sourceId: 'wire',
+        sourceClass: 'LICENSED_NEWS',
+        lineageType: 'SYNDICATED_COPY',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+      {
+        sourceId: 'official',
+        sourceClass: 'OFFICIAL_PRIMARY',
+        lineageType: 'ORIGINATES',
+        timing: 'PUBLISHED_PRE_MOVE_NOT_READY',
+      },
+    ])).toBe(false);
+    expect(hasPreMoveConfidenceEvidence('INDEPENDENTLY_CORROBORATED', [
+      {
+        sourceId: 'a',
+        sourceClass: 'LICENSED_NEWS',
+        lineageType: 'ORIGINATES',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+      {
+        sourceId: 'b',
+        sourceClass: 'LICENSED_NEWS',
+        lineageType: 'INDEPENDENT_CORROBORATION',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+    ])).toBe(true);
+    expect(hasPreMoveConfidenceEvidence('INDEPENDENTLY_CORROBORATED', [
+      {
+        sourceId: 'a',
+        sourceClass: 'LICENSED_NEWS',
+        lineageType: 'ORIGINATES',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+      {
+        sourceId: 'a',
+        sourceClass: 'LICENSED_NEWS',
+        lineageType: 'INDEPENDENT_CORROBORATION',
+        timing: 'SCANNER_KNOWN_BEFORE_MOVE',
+      },
+    ])).toBe(false);
+  });
+
 });
 
 describe('public official adapter parsing (offline fixtures only)', () => {
@@ -371,7 +431,9 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
   });
 
 
-  it('returns a strict potential-catalyst candidate only when the complete evidence chain predates the move', async () => {
+  it(
+    'returns a strict potential-catalyst candidate only when the complete evidence chain predates the move',
+    async () => {
     const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
     const assetId = await createAsset('VERIFIED');
     const observation = await recordSourceObservation(runtimeDb(), observationInput(sourceId, {
@@ -418,7 +480,9 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     expect(item.summary).toBeUndefined();
   });
 
-  it('does not treat pre-move publication as scanner knowledge when normalization/linking completed later', async () => {
+  it(
+    'does not treat pre-move publication as scanner knowledge when normalization/linking completed later',
+    async () => {
     const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
     const assetId = await createAsset('VERIFIED');
     const observation = await recordSourceObservation(runtimeDb(), observationInput(sourceId, {
@@ -471,7 +535,9 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
   });
 
 
-  it('rejects future move-start times because this endpoint is retrospective context only', async () => {
+  it(
+    'rejects future move-start times because this endpoint is retrospective context only',
+    async () => {
     const assetId = await createAsset('VERIFIED');
     const { client } = await registeredClient(ctx!.app);
     const params = new URLSearchParams({

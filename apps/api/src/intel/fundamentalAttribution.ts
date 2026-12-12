@@ -36,12 +36,16 @@ export class FundamentalAttributionError extends Error {
 
 function instant(value: string | Date, field: string): number {
   const raw = value instanceof Date ? value.toISOString() : value;
-  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u.test(raw)) {
+  const zonedIso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
+  if (typeof raw !== 'string' || !zonedIso.test(raw)) {
     throw new FundamentalAttributionError('INVALID_TIMESTAMP', field + ' must include an explicit timezone.');
   }
   const parsed = Date.parse(raw);
   if (!Number.isFinite(parsed)) {
-    throw new FundamentalAttributionError('INVALID_TIMESTAMP', field + ' must be a valid ISO-8601 timestamp.');
+    throw new FundamentalAttributionError(
+      'INVALID_TIMESTAMP',
+      field + ' must be a valid ISO-8601 timestamp.',
+    );
   }
   return parsed;
 }
@@ -181,6 +185,34 @@ export interface FundamentalAttributionResult {
   items: FundamentalAttributionItem[];
 }
 
+
+export function hasPreMoveConfidenceEvidence(
+  sourceConfidence: string,
+  evidence: Array<Pick<
+    FundamentalAttributionEvidence,
+    'sourceId' | 'sourceClass' | 'lineageType' | 'timing'
+  >>,
+): boolean {
+  const available = evidence.filter((item) => item.timing === 'SCANNER_KNOWN_BEFORE_MOVE');
+  if (sourceConfidence === 'PRIMARY_CONFIRMED') {
+    return available.some((item) =>
+      ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(item.sourceClass) &&
+      item.lineageType === 'ORIGINATES',
+    );
+  }
+  if (sourceConfidence === 'INDEPENDENTLY_CORROBORATED') {
+    const independentSources = new Set(
+      available
+        .filter((item) =>
+          item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION',
+        )
+        .map((item) => item.sourceId),
+    );
+    return independentSources.size >= 2;
+  }
+  return false;
+}
+
 function aggregateTiming(timings: AttributionTiming[]): AttributionTiming {
   if (timings.includes('SCANNER_KNOWN_BEFORE_MOVE')) return 'SCANNER_KNOWN_BEFORE_MOVE';
   if (timings.includes('PUBLISHED_PRE_MOVE_NOT_READY')) return 'PUBLISHED_PRE_MOVE_NOT_READY';
@@ -194,6 +226,7 @@ function classifyTier(input: {
   relationship: LinkRow['relationship'];
   linkConfidence: LinkRow['confidence'];
   timing: AttributionTiming;
+  confidenceEvidenceReady: boolean;
 }): AttributionTier {
   if (input.eventStatus === 'RETRACTED' || input.eventStatus === 'SUPERSEDED') {
     return 'RETRACTED_OR_SUPERSEDED';
@@ -207,7 +240,8 @@ function classifyTier(input: {
     input.eventStatus !== 'REPORTED_UNCONFIRMED' &&
     input.relationship === 'DIRECT' &&
     input.linkConfidence === 'HIGH' &&
-    ['PRIMARY_CONFIRMED', 'INDEPENDENTLY_CORROBORATED'].includes(input.sourceConfidence);
+    ['PRIMARY_CONFIRMED', 'INDEPENDENTLY_CORROBORATED'].includes(input.sourceConfidence) &&
+    input.confidenceEvidenceReady;
 
   return strongEvidence ? 'POTENTIAL_CATALYST' : 'PRE_MOVE_RELATED_CONTEXT';
 }
@@ -218,6 +252,7 @@ function tierReasonCodes(input: {
   relationship: LinkRow['relationship'];
   linkConfidence: LinkRow['confidence'];
   timing: AttributionTiming;
+  confidenceEvidenceReady: boolean;
 }): string[] {
   const reasons = [
     'CAUSALITY_NOT_ESTABLISHED',
@@ -227,6 +262,9 @@ function tierReasonCodes(input: {
     'LINK_CONFIDENCE_' + input.linkConfidence,
     'EVENT_SOURCE_' + input.sourceConfidence,
     'EVENT_STATUS_' + input.eventStatus,
+    input.confidenceEvidenceReady
+      ? 'QUALIFYING_SOURCE_EVIDENCE_PRE_MOVE'
+      : 'NO_QUALIFYING_SOURCE_EVIDENCE_PRE_MOVE',
   ];
   return reasons;
 }
@@ -258,12 +296,19 @@ export async function queryFundamentalAttribution(
 
   return withSnapshot(db, async (tx) => {
     const assetResult = await tx.query<AssetRow>(
-      "SELECT asset_id, symbol, name, chain_id FROM intel_assets WHERE asset_id = $1 AND identity_status = 'VERIFIED'",
+      [
+        'SELECT asset_id, symbol, name, chain_id',
+        '  FROM intel_assets',
+        " WHERE asset_id = $1 AND identity_status = 'VERIFIED'",
+      ].join('\n'),
       [assetId],
     );
     const asset = assetResult.rows[0];
     if (!asset) {
-      throw new FundamentalAttributionError('VERIFIED_ASSET_NOT_FOUND', 'The verified coin identity was not found.');
+      throw new FundamentalAttributionError(
+        'VERIFIED_ASSET_NOT_FOUND',
+        'The verified coin identity was not found.',
+      );
     }
 
     const linksResult = await tx.query<LinkRow>(
@@ -293,7 +338,8 @@ export async function queryFundamentalAttribution(
         ')',
         'SELECT v.event_id::text, v.version, v.category, v.status, v.severity, v.source_confidence,',
         '       v.title, v.event_occurred_at, v.time_precision, v.recorded_at AS event_version_recorded_at,',
-        '       al.link_id::text, al.relationship, al.mechanism, al.confidence, al.recorded_at AS asset_link_recorded_at',
+        '       al.link_id::text, al.relationship, al.mechanism, al.confidence,',
+        '       al.recorded_at AS asset_link_recorded_at',
         '  FROM latest_versions v',
         '  JOIN source_visibility x ON x.event_id = v.event_id AND x.event_version = v.version',
         '  JOIN intel_event_asset_links al ON al.event_id = v.event_id AND al.event_version = v.version',
@@ -335,7 +381,8 @@ export async function queryFundamentalAttribution(
         '  FROM intel_event_asset_link_evidence le',
         '  JOIN intel_source_observations o ON o.observation_id = le.observation_id',
         '  JOIN intel_event_asset_links al ON al.link_id = le.link_id',
-        '  JOIN intel_event_observations eo ON eo.event_id = al.event_id AND eo.event_version = al.event_version',
+        '  JOIN intel_event_observations eo ON eo.event_id = al.event_id',
+        '       AND eo.event_version = al.event_version',
         '                                  AND eo.observation_id = o.observation_id',
         '  JOIN intel_content_sources s ON s.source_id = o.source_id',
         '  JOIN LATERAL (',
@@ -398,6 +445,7 @@ export async function queryFundamentalAttribution(
         relationship: row.relationship,
         linkConfidence: row.confidence,
         timing,
+        confidenceEvidenceReady: hasPreMoveConfidenceEvidence(row.source_confidence, evidence),
       };
       const tier = classifyTier(classificationInput);
       const link: FundamentalAttributionLink = {
@@ -443,7 +491,8 @@ export async function queryFundamentalAttribution(
       disclaimer:
         'A pre-move event is a research candidate, not proof of causation or directional impact. ' +
         'Scanner-known status requires publication, observation, ingestion, event normalization and ' +
-        'verified-asset linking to have completed before the move start. Results are retrospective context, ' +
+        'verified-asset linking to have completed before the move start. ' +
+        'Results are retrospective context, ' +
         'not a calibrated forecast or trading instruction.',
       asset: {
         assetId: asset.asset_id,

@@ -21,7 +21,7 @@ This avoids equating an old story discovered after a move with information avail
 
 ## Candidate tiers
 
-`POTENTIAL_CATALYST` is intentionally strict. The complete evidence chain must be scanner-known before the move; the latest event must not be unconfirmed; its asset relationship must be DIRECT with HIGH confidence; and source confidence must be PRIMARY_CONFIRMED or INDEPENDENTLY_CORROBORATED.
+`POTENTIAL_CATALYST` is intentionally strict. The complete evidence chain must be scanner-known before the move; the latest event must not be unconfirmed; its asset relationship must be DIRECT with HIGH confidence; and source confidence must be PRIMARY_CONFIRMED or INDEPENDENTLY_CORROBORATED. The specific lineage that establishes this confidence must itself have been available before the move: PRIMARY_CONFIRMED requires an OFFICIAL_PRIMARY, MACRO_OFFICIAL or HAZARD_OFFICIAL ORIGINATES observation that was scanner-known before the move. INDEPENDENTLY_CORROBORATED requires at least two distinct source IDs with ORIGINATES or INDEPENDENT_CORROBORATION lineage, each scanner-known before the move. An early syndicated copy cannot make a later official confirmation look predictive.
 
 Other cases remain related context, not-ready evidence, post-move context, unknown timing, or retracted/superseded evidence. A potential-catalyst label remains a research candidate, not proof of causality.
 
@@ -55,6 +55,6 @@ The Fundamentals page includes a manual "Investigate a past move" panel. The use
 
 ## Validation
 
-Pure timing tests cover fully pre-move scanner readiness, pre-move publication with post-move processing/linking, post-move publication and unknown publication time. PostgreSQL/API tests cover a strict potential-catalyst candidate, delayed processing, unverified-asset refusal and current-rights suspension.
+Pure tests cover all timing classes and ensure that qualifying primary or independent lineage evidence itself was scanner-known before the move; an early syndicated copy cannot substitute for later official confirmation, and independent corroboration requires distinct source IDs. PostgreSQL/API tests cover a strict potential-catalyst candidate, delayed processing, future-time rejection, unverified-asset refusal and current-rights suspension.
 
 These are authored tests. They are not claimed passed until exact-head hosted CI and PostgreSQL migration/integration checks have run successfully. No migration is needed for Build 6, and no production migration or external feed activation is part of this build.
