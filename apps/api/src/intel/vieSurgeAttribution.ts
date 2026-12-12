@@ -262,8 +262,6 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       result: FundamentalAttributionResult;
       attribution_hash: string;
       event_source_policy_versions: Array<{ sourceId: string; version: number }>;
-      attribution_hash: string;
-      event_source_policy_versions: Array<{ sourceId: string; version: number }>;
       status: string;
       event_count: number;
       potential_catalyst_count: number;
