@@ -8,6 +8,14 @@ import {
 } from '../src/intel/fundamentalEvents';
 import { createFundamentalEventHandlers, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
 import type { JobContext, JobRow } from '../src/intel/jobs';
+import {
+  createPublicOfficialFundamentalAdapters,
+  parseBlsCalendarEvents,
+  parseFederalReserveMonetaryRss,
+  parseUsgsSignificantEarthquakes,
+  PUBLIC_OFFICIAL_FEEDS,
+} from '../src/intel/publicOfficialAdapters';
+import { enqueueFundamentalSource } from '../src/intel/eventIngestion';
 import { makeApp, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
@@ -98,6 +106,81 @@ describe('fundamental event contracts', () => {
     expect(classifyCatalystTiming({
       publishedAt: null, firstSeenAt: null, moveStartedAt: '2026-12-12T11:02:00.000Z',
     })).toBe('UNKNOWN_TIMING');
+  });
+});
+
+describe('public official adapter parsing (offline fixtures only)', () => {
+  it('parses BLS calendar dates in Eastern time and emits scheduled macro facts only', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:cpi-2027-02',
+      'DTSTAMP:20261201T160000Z',
+      'DTSTART;TZID=America/New_York:20270210T083000',
+      'SUMMARY:Consumer Price Index',
+      'URL:https://www.bls.gov/news.release/cpi.htm',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const [item] = parseBlsCalendarEvents(ics, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    expect(item!.observation.sourceId).toBe('bls-release-calendar');
+    expect(item!.observation.dataClass).toBe('PUBLIC_EXTERNAL');
+    expect(item!.observation.publishedAt).toBeNull();
+    expect(item!.observation.eventOccurredAt).toBe('2027-02-10T13:30:00.000Z');
+    expect(item!.event.status).toBe('SCHEDULED');
+    expect(item!.event.severity).toBe('UNKNOWN');
+    expect(item!.event.assetIdsForFingerprint).toEqual([]);
+  });
+
+  it('parses only the Federal Reserve RSS title, URL and publication timestamp', () => {
+    const rss = `<?xml version="1.0"?><rss><channel><item>
+      <title><![CDATA[Federal Reserve issues FOMC statement]]></title>
+      <link>https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm</link>
+      <guid>https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm</guid>
+      <pubDate>Wed, 09 Dec 2026 19:00:00 GMT</pubDate>
+      <description>Do not store this summary text.</description>
+    </item></channel></rss>`;
+    const [item] = parseFederalReserveMonetaryRss(rss, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    expect(item!.observation.headline).toBe('Federal Reserve issues FOMC statement');
+    expect(item!.observation.publishedAt).toBe('2026-12-09T19:00:00.000Z');
+    expect(item!.observation.eventOccurredAt).toBe(item!.observation.publishedAt);
+    expect(item!.observation.excerpt).toBeUndefined();
+    expect(item!.observation.sourceId).toBe('fed-board-monetary-policy');
+  });
+
+  it('parses USGS origin/update times and measurements without inferring a coin impact', () => {
+    const body = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature', id: 'us7000abcd',
+        properties: {
+          mag: 6.2, place: '12 km NW of Example City', time: 1790000000000,
+          updated: 1790000600000, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us7000abcd',
+          title: 'M 6.2 - 12 km NW of Example City', alert: 'orange', status: 'reviewed',
+          tsunami: 0, sig: 590, felt: 22,
+        },
+        geometry: { type: 'Point', coordinates: [12.5, 34.6, 10.2] },
+      }],
+    });
+    const [item] = parseUsgsSignificantEarthquakes(body, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    expect(item!.observation.publishedAt).toBeNull();
+    expect(item!.observation.eventOccurredAt).toBe(new Date(1790000000000).toISOString());
+    expect(item!.observation.sourceUpdatedAt).toBe(new Date(1790000600000).toISOString());
+    expect(item!.event.category).toBe('NATURAL_HAZARD');
+    expect(item!.event.assetLinks).toBeUndefined();
+    expect(item!.event.severity).toBe('UNKNOWN');
+  });
+
+  it('constructs official source adapters without fetching', () => {
+    let calls = 0;
+    const adapters = createPublicOfficialFundamentalAdapters({
+      fetchImpl: async () => { calls += 1; throw new Error('unexpected fetch'); },
+    });
+    expect(adapters.map((adapter) => adapter.sourceId).sort()).toEqual([
+      'bls-release-calendar', 'fed-board-monetary-policy', 'usgs-significant-earthquakes',
+    ]);
+    expect(PUBLIC_OFFICIAL_FEEDS.usgsSignificantEarthquakes).toContain('geojson');
+    expect(calls).toBe(0);
   });
 });
 
@@ -249,6 +332,17 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     }, NOW)).rejects.toMatchObject({ code: 'SOURCE_RIGHTS_NOT_APPROVED' });
   });
 
+  it('deduplicates within one scan but allows a later scan', async () => {
+    const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
+    expect(await enqueueFundamentalSource(runtimeDb(), sourceId, NOW, { scanId: 'scan-a' })).toBe(true);
+    expect(await enqueueFundamentalSource(runtimeDb(), sourceId, NOW, { scanId: 'scan-a' })).toBe(false);
+    expect(await enqueueFundamentalSource(runtimeDb(), sourceId, NOW, { scanId: 'scan-b' })).toBe(true);
+    expect(await count(runtimeDb(),
+      "SELECT COUNT(*) AS n FROM jobs WHERE kind = 'INGEST_FUNDAMENTAL_EVENTS' AND payload->>'sourceId' = $1",
+      [sourceId],
+    )).toBe(2);
+  });
+
   it('ingests fixture events through bounded, paginated, idempotent jobs', async () => {
     const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
     const makeEnvelope = (suffix: string, eventDate: string) => ({
@@ -283,7 +377,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
       },
     };
     const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
-    const firstJob = fixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1001');
+    const firstJob = fixtureJob({ sourceId, cursor: null, batchSize: 5, scanId: 'scan-fixture' }, '1001');
     let fencedWrites = 0;
     const firstCtx: JobContext = {
       job: firstJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
@@ -297,6 +391,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     );
     expect(queued).toHaveLength(1);
     expect(queued[0]!.payload.cursor).toBe('page-two');
+    expect(queued[0]!.payload.scanId).toBe('scan-fixture');
 
     const secondJob = fixtureJob(queued[0]!.payload, '1002');
     const secondCtx: JobContext = {

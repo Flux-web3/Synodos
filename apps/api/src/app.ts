@@ -37,6 +37,7 @@ import { registerIntelRoutes } from './intel/routes';
 import { SignalPaperService } from './intel/signalPaper';
 import { ForecastService } from './loop/forecasts';
 import { registerLoopRoutes } from './loop/routes';
+import { createPublicOfficialFundamentalAdapters } from './intel/publicOfficialAdapters';
 
 export interface AppDeps {
   config: AppConfig;
@@ -178,6 +179,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     universe,
     mode: config.INTEL_PIPELINE_MODE,
+    fundamentalEventAdapters: createPublicOfficialFundamentalAdapters(),
     cfg: pipelineConfig(config),
   });
   app.decorate('intel', intel);

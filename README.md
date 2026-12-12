@@ -110,3 +110,6 @@ Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Noti
 - **Build 1:** rights-aware source registry, append-only rights and observation evidence, canonical event versions, event lineage and verified asset links. See [Build 1 implementation notes](docs/fundamental-intelligence-build1.md).
 - **Build 2:** bounded adapter contract and durable, lease-fenced fixture ingestion/normalization path. The production adapter registry is empty; no external source is connected or enabled. See [Build 2 implementation notes](docs/fundamental-intelligence-build2.md).
 - Both builds are draft work on `feat/crypto-fundamental-event-foundation`; neither is production-deployed. Observe + Paper boundaries remain unchanged.
+
+
+- **Build 3:** adds dormant public-official adapters for the BLS release calendar, Federal Reserve Board monetary-policy RSS and USGS significant-earthquake GeoJSON. Seeded source descriptors are disabled and have no rights grants. See [Build 3 implementation notes](docs/fundamental-intelligence-build3.md).

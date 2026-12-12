@@ -31,3 +31,8 @@ SYNODOS remains Observe + Paper only. This build does not add live trading, exch
 ## Validation
 
 The added PostgreSQL integration coverage uses only synthetic fixtures and the isolated `fundamental` test database. Exact-head CI and database migration execution are still required before merge. No migration has been applied to production.
+
+
+## Scan scheduling correction
+
+Ingestion deduplication keys include a scan ID. Cursor pages within one scan share an ID; a later polling cycle receives a new ID derived from the next run time. Repeated enqueue operations within one scan remain idempotent, while later polls are not permanently suppressed.
