@@ -201,7 +201,7 @@ CREATE TABLE intel_event_asset_link_evidence (
 );
 
 -- The source descriptor is owner-editable configuration; all provider permissions remain append-only.
-CREATE FUNCTION intel_content_source_update_guard() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION intel_content_source_update_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.source_id <> OLD.source_id OR NEW.source_class <> OLD.source_class
      OR NEW.homepage_url IS DISTINCT FROM OLD.homepage_url THEN
@@ -210,7 +210,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('intel-source-rights:' || OLD.source_id, 0));
   RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER intel_content_sources_update_guard BEFORE UPDATE ON intel_content_sources
   FOR EACH ROW EXECUTE FUNCTION intel_content_source_update_guard();
 CREATE TRIGGER intel_content_sources_no_delete BEFORE DELETE ON intel_content_sources

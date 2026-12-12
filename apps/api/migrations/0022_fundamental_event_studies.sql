@@ -15,7 +15,7 @@ CREATE TABLE intel_asset_instrument_crosswalk (
   UNIQUE (asset_id,instrument_id,valid_from)
 );
 
-CREATE FUNCTION intel_asset_instrument_crosswalk_guard() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION intel_asset_instrument_crosswalk_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   identity_status text;
   instrument_kind text;
@@ -36,7 +36,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER intel_asset_instrument_crosswalk_guard
   BEFORE INSERT ON intel_asset_instrument_crosswalk
   FOR EACH ROW EXECUTE FUNCTION intel_asset_instrument_crosswalk_guard();
