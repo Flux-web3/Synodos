@@ -127,6 +127,7 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           '      FROM intel_source_rights sr WHERE sr.source_id = o.source_id ORDER BY version DESC LIMIT 1',
           '  ) r ON true',
           " WHERE eo.event_id = ANY($1::uuid[]) AND s.enabled = true AND r.status = 'APPROVED'",
+          '   AND eo.event_version = (SELECT max(v3.version) FROM intel_event_versions v3 WHERE v3.event_id = eo.event_id)',
           '   AND r.effective_at <= $2::timestamptz AND r.expires_at > $2::timestamptz',
           '   AND (r.revoked_at IS NULL OR r.revoked_at > $2::timestamptz)',
           '   AND r.can_derive = true AND r.can_display_title = true AND r.can_retain_history = true',
