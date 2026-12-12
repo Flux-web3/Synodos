@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamentalEvents';
+import { assertRightsPolicyCurrent } from './fundamentalEvents';
 import { calculateEventStudy, type EventStudyBar, type EventStudyMetrics } from './eventStudy';
 import type { Db, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
@@ -12,16 +12,14 @@ type RunInput={eventId:string;eventVersion:number;crosswalkId:string;timeframeSe
 type SourceVersion={source_id:string;version:number;policy:unknown;enabled:boolean};
 type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
 
-async function sourcePolicy(tx:Tx,sourceId:string,at:Date):Promise<SourceRightsPolicy>{
- const r=await tx.query<{policy:unknown}>(`SELECT policy FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
+async function sourcePolicy(tx:Tx,sourceId:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
+ const r=await tx.query<{policy:unknown;recorded_at:Date}>(`SELECT policy,recorded_at FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
  if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
- if(r.rows[1]&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy)&&
-   (r.rows[0] as any).recorded_at?.getTime?.()===(r.rows[1] as any).recorded_at?.getTime?.())
-   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
- const p=r.rows[0].policy as SourceRightsPolicy;
- for(const purpose of ['HISTORY','DERIVE','DISPLAY_DERIVED'] as const){
-  try{assertRightsPolicyCurrent(p,at,purpose);}catch{throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED',`Market-data policy does not permit ${purpose}.`);}
- }
+ if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
+  throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
+ const p=r.rows[0].policy as {sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null};
+ if(p.sourceId!==sourceId||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
+  throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED','Market-data policy must grant current storage, feature calculation and customer display rights.');
  return p;
 }
 async function eventSources(tx:Tx,eventId:string,version:number,at:Date){

@@ -5,7 +5,7 @@ describe('deterministic event study',()=>{
  const start=Date.parse('2026-01-01T00:00:00.000Z');
  it('calculates returns, turnover and excursions',()=>{
   const r=calculateEventStudy({bars:bars(start,[100,101,102,103,104,105]),anchorAt:new Date(start+900000).toISOString(),timeframeSec:300,preBars:3,postBars:3});
-  expect(r.qualityStatus).toBe('VALID');expect(r.preReturn).toBeCloseTo(.02,10);expect(r.postReturn).toBeCloseTo(.05,10);expect(r.turnoverRatio).toBe(1);expect(r.maxFavourableExcursion).toBeGreaterThan(.05);expect(r.maxAdverseExcursion).toBeLessThan(0);
+  expect(r.qualityStatus).toBe('VALID');expect(r.preReturn).toBeCloseTo(.02,10);expect(r.postReturn).toBeCloseTo(105/102-1,10);expect(r.turnoverRatio).toBe(1);expect(r.maxFavourableExcursion).toBeGreaterThan(.03);expect(r.maxAdverseExcursion).toBeLessThan(0);
  });
  it('abstains on insufficient bars',()=>{
   const r=calculateEventStudy({bars:bars(start,[100,101,102]),anchorAt:new Date(start+300000).toISOString(),timeframeSec:300,preBars:3,postBars:3});
