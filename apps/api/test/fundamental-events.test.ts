@@ -249,7 +249,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     }, NOW)).rejects.toMatchObject({ code: 'SOURCE_RIGHTS_NOT_APPROVED' });
   });
 
-  it('ingests fixture events through bounded, paginated, lease-fenced jobs', async () => {
+  it('ingests fixture events through bounded, paginated, idempotent jobs', async () => {
     const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
     const makeEnvelope = (suffix: string, eventDate: string) => ({
       observation: observationInput(sourceId, {
@@ -284,9 +284,10 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     };
     const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
     const firstJob = fixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1001');
+    let fencedWrites = 0;
     const firstCtx: JobContext = {
       job: firstJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
-      fence: async () => undefined, complete: async () => undefined,
+      fence: async () => { fencedWrites += 1; }, complete: async () => undefined,
     };
     await handler(firstJob, firstCtx);
 
@@ -304,6 +305,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     };
     await handler(secondJob, secondCtx);
     expect(calls).toBe(2);
+    expect(fencedWrites).toBeGreaterThanOrEqual(2);
     expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
     expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
 

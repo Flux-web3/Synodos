@@ -17,6 +17,7 @@ import {
   PermanentJobError,
   type JobContext,
   type JobHandlers,
+  type JobRow,
 } from './jobs';
 
 const sourceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,79}$/u);
