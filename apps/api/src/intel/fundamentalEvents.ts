@@ -246,6 +246,13 @@ export async function assertSourceAdapterEligible(
     await lockSourceRights(tx, [sourceId]);
     const sourceClass = await assertSourceEnabled(tx, sourceId);
     const rights = assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), at, 'INGEST');
+    assertRightsPolicyCurrent(rights, at, 'DERIVE');
+    if (!rights.canStoreHeadline) {
+      throw new FundamentalEventError(
+        'SOURCE_HEADLINE_STORAGE_BLOCKED',
+        'The source grant does not permit headline storage required by this adapter.',
+      );
+    }
     if (mode === 'SYNTHETIC_FIXTURE' && sourceClass !== 'SYNTHETIC_FIXTURE') {
       throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'A fixture adapter may only read a SYNTHETIC_FIXTURE source.');
     }
