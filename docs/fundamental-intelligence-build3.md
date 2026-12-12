@@ -47,3 +47,8 @@ SYNODOS remains Observe + Paper only. No live execution is introduced.
 ## Validation
 
 Parser and PostgreSQL integration tests are authored with offline fixtures, but have not been executed. Exact-head CI, typecheck, migration and least-privilege integration validation remain required. No production migration has been applied.
+
+
+## Operator entry point
+
+After legal/source review, an owner must create a current rights row with only permitted purposes and enable the selected source. Then an operator can run `pnpm --filter @synodos/api fundamental:scan <source-id> [batch-size]`. The CLI checks the source's current enabled state and ingest grant before enqueuing. The worker checks again before any fetch and before each persistence action. No automatic source activation or initial scan occurs at deploy time.

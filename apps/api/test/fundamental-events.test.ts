@@ -16,7 +16,7 @@ import {
   PUBLIC_OFFICIAL_FEEDS,
 } from '../src/intel/publicOfficialAdapters';
 import { enqueueFundamentalSource } from '../src/intel/eventIngestion';
-import { makeApp, type TestContext } from './helpers';
+import { count, makeApp, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
 const NOW = new Date('2026-12-12T12:00:00.000Z');
@@ -122,7 +122,7 @@ describe('public official adapter parsing (offline fixtures only)', () => {
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
-    const [item] = parseBlsCalendarEvents(ics, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    const [item] = parseBlsCalendarEvents(ics, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, unknown> }>;
     expect(item!.observation.sourceId).toBe('bls-release-calendar');
     expect(item!.observation.dataClass).toBe('PUBLIC_EXTERNAL');
     expect(item!.observation.publishedAt).toBeNull();
@@ -140,7 +140,7 @@ describe('public official adapter parsing (offline fixtures only)', () => {
       <pubDate>Wed, 09 Dec 2026 19:00:00 GMT</pubDate>
       <description>Do not store this summary text.</description>
     </item></channel></rss>`;
-    const [item] = parseFederalReserveMonetaryRss(rss, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    const [item] = parseFederalReserveMonetaryRss(rss, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, unknown> }>;
     expect(item!.observation.headline).toBe('Federal Reserve issues FOMC statement');
     expect(item!.observation.publishedAt).toBe('2026-12-09T19:00:00.000Z');
     expect(item!.observation.eventOccurredAt).toBe(item!.observation.publishedAt);
@@ -162,7 +162,7 @@ describe('public official adapter parsing (offline fixtures only)', () => {
         geometry: { type: 'Point', coordinates: [12.5, 34.6, 10.2] },
       }],
     });
-    const [item] = parseUsgsSignificantEarthquakes(body, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, any> }>;
+    const [item] = parseUsgsSignificantEarthquakes(body, NOW) as Array<{ observation: Record<string, unknown>; event: Record<string, unknown> }>;
     expect(item!.observation.publishedAt).toBeNull();
     expect(item!.observation.eventOccurredAt).toBe(new Date(1790000000000).toISOString());
     expect(item!.observation.sourceUpdatedAt).toBe(new Date(1790000600000).toISOString());
@@ -238,6 +238,29 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     );
     return assetId;
   }
+
+  it('accepts public external observations only for an official public source class', async () => {
+    const sourceId = await createSource({ sourceClass: 'MACRO_OFFICIAL' });
+    const stored = await recordSourceObservation(
+      runtimeDb(), observationInput(sourceId, { dataClass: 'PUBLIC_EXTERNAL' }), NOW,
+    );
+    expect(stored.duplicate).toBe(false);
+  });
+
+  it('does not fetch a public source while its seeded descriptor remains disabled', async () => {
+    let fetched = false;
+    const adapter = createPublicOfficialFundamentalAdapters({
+      fetchImpl: async () => { fetched = true; throw new Error('feed must not be requested'); },
+    }).find((candidate) => candidate.sourceId === 'bls-release-calendar')!;
+    const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
+    const job = fixtureJob({ sourceId: 'bls-release-calendar', cursor: null, batchSize: 5, scanId: 'blocked' }, '2001');
+    const ctx: JobContext = {
+      job, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
+      fence: async () => undefined, complete: async () => undefined,
+    };
+    await expect(handler(job, ctx)).rejects.toMatchObject({ code: 'SOURCE_DISABLED' });
+    expect(fetched).toBe(false);
+  });
 
   it('stores source observations idempotently and preserves the four distinct timestamps', async () => {
     const sourceId = await createSource();
