@@ -12,7 +12,7 @@ describe('deterministic event study',()=>{
   expect(r.qualityStatus).toBe('INSUFFICIENT');expect(r.postReturn).toBeNull();
  });
  it('flags gaps instead of filling them',()=>{
-  const b=bars(start,[100,101,102,103,104,105]);b.splice(2,1);
+  const b=bars(start,[100,101,102,103,104,105,106]);b.splice(2,1);
   const r=calculateEventStudy({bars:b,anchorAt:new Date(start+900000).toISOString(),timeframeSec:300,preBars:2,postBars:3});
   expect(r.qualityStatus).toBe('GAP');expect(r.reasonCodes).toContain('NON_CONTIGUOUS_BARS');
  });

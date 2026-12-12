@@ -10,6 +10,7 @@ export class EventStudyExecutionError extends Error {
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type RunInput={eventId:string;eventVersion:number;crosswalkId:string;timeframeSec:number;preBars:number;postBars:number;anchorBasis:'EVENT_OCCURRED'|'FIRST_PUBLISHED'|'FIRST_SEEN'};
 type SourceVersion={source_id:string;version:number;policy:unknown;enabled:boolean};
+type IntelRightsPolicy={sourceId:string;version:number;status:'APPROVED'|'SUSPENDED'|'REVOKED';effectiveAt:string;expiresAt:string;revokedAt:string|null;canIngest:boolean;canStoreMetadata:boolean;canStoreHeadline:boolean;canStoreExcerpt:boolean;canDerive:boolean;canModelProcess:boolean;canDisplayTitle:boolean;canDisplayDerived:boolean;canDisplayExcerpt:boolean;canAlert:boolean;canExport:boolean;canRetainHistory:boolean;canHistoricalReplay:boolean;maxExcerptChars:number};
 type StudyRow={study_id:string;study_fingerprint:string;data_class:'SYNTHETIC'|'VENUE_API';quality:EventStudyMetrics};
 
 async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<{sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null}>{
@@ -18,7 +19,7 @@ async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Da
  if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
  const p=r.rows[0].policy as {sourceId:string;version:string;dataClass:string;status:string;purposes:string[];approvalReference:string|null;expiresAt:string|null};
- if(p.sourceId!==sourceId||p.dataClass!==expectedDataClass||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
+ if(p.sourceId!==sourceId||p.dataClass!==expectedDataClass||p.status!=='GRANTED'||!p.approvalReference||!p.expiresAt||!Number.isFinite(Date.parse(p.expiresAt))||new Date(p.expiresAt)<=at||!['STORAGE','FEATURE_CALCULATION','CUSTOMER_DISPLAY'].every(x=>p.purposes?.includes(x)))
   throw new EventStudyExecutionError('MARKET_RIGHTS_BLOCKED','Market-data policy must grant current storage, feature calculation and customer display rights.');
  return p;
 }
@@ -48,7 +49,7 @@ async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
  for(const row of r.rows){
   if(seen.has(row.source_id))continue;seen.add(row.source_id);
   if(!row.enabled)throw new EventStudyExecutionError('EVENT_SOURCE_DISABLED','An event source is disabled.');
-  const p=row.policy as SourceRightsPolicy;
+  const p=row.policy as IntelRightsPolicy;
   for(const purpose of ['DERIVE','DISPLAY','DISPLAY_DERIVED','HISTORY'] as const){
    try{assertRightsPolicyCurrent(p,at,purpose);}catch{throw new EventStudyExecutionError('EVENT_RIGHTS_BLOCKED',`An event source does not permit ${purpose}.`);}
   }
@@ -88,10 +89,8 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   const eventPolicyVersions=await eventSources(tx,input.eventId,input.eventVersion,now);
   const dataClass=cw.data_class as 'SYNTHETIC'|'VENUE_API';
   if(!['SYNTHETIC','VENUE_API'].includes(dataClass))throw new EventStudyExecutionError('DATA_CLASS_INVALID','Unsupported market-data class.');
-  let policyVersion='INTERNAL_SYNTHETIC';
-  if(dataClass==='VENUE_API'){
-   const p=await sourcePolicy(tx,cw.source_id,dataClass,now);policyVersion=p.version;
-  }
+  const marketPolicy=await sourcePolicy(tx,cw.source_id,dataClass,now);
+  const policyVersion=marketPolicy.version;
   const step=input.timeframeSec*1000;
   const barsQ=await tx.query<any>(`
    WITH pre AS (SELECT observed_at,open,high,low,close,quote_turnover,source_id,data_class
