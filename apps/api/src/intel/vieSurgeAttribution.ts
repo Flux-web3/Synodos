@@ -8,7 +8,7 @@ import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamenta
 import { queryFundamentalAttribution, type FundamentalAttributionResult } from './fundamentalAttribution';
 
 export const VIE_SURGE_TYPES = [
-  'VOLUME_SURGE', 'PRICE_VOLUME_SURGE', 'OPEN_INTEREST_SURGE', 'FUNDING_SPIKE', 'LIQUIDITY_SHIFT',
+  'VOLUME_SURGE', 'PRICE_VOLUME_SURGE',
 ] as const;
 
 export const VIESurgeInput = z.object({
@@ -254,15 +254,22 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       marketPolicyVersion: resolved.marketPolicyVersion,
     };
     const fingerprint = sha256(fingerprintInput);
+    const eventPolicyVersions = await lockAndCheckEventSources(tx, attribution, now);
+    const attributionHash = sha256(attribution);
     const existing = await tx.query<{
       run_id: string;
       fingerprint: string;
       result: FundamentalAttributionResult;
+      attribution_hash: string;
+      event_source_policy_versions: Array<{ sourceId: string; version: number }>;
+      attribution_hash: string;
+      event_source_policy_versions: Array<{ sourceId: string; version: number }>;
       status: string;
       event_count: number;
       potential_catalyst_count: number;
     }>(
-      `SELECT run_id, fingerprint, result, status, event_count, potential_catalyst_count
+      `SELECT run_id, fingerprint, attribution_hash, event_source_policy_versions,
+              result, status, event_count, potential_catalyst_count
          FROM intel_vie_surge_attributions
         WHERE source_system = 'VIE' AND surge_id = $1`,
       [input.surgeId],
@@ -271,6 +278,15 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       const previous = existing.rows[0];
       if (previous.fingerprint !== fingerprint) {
         throw new VIESurgeAttributionError('SURGE_ID_REUSED', 'The VIE surge ID was reused with different immutable input.');
+      }
+      if (
+        previous.attribution_hash !== attributionHash ||
+        JSON.stringify(previous.event_source_policy_versions) !== JSON.stringify(eventPolicyVersions)
+      ) {
+        throw new VIESurgeAttributionError(
+          'ATTRIBUTION_CONTEXT_CHANGED',
+          'Current event visibility or rights differ from the stored surge attribution; the previous result is not returned.',
+        );
       }
       return {
         runId: previous.run_id,
@@ -321,7 +337,6 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       throw new VIESurgeAttributionError('MARKET_RIGHTS_CHANGED', 'Market-data policy version changed; retry the surge attribution.');
     }
 
-    const eventPolicyVersions = await lockAndCheckEventSources(tx, attribution, now);
     const potentialCatalystCount = attribution.items.filter((item) => item.tier === 'POTENTIAL_CATALYST').length;
     const status = potentialCatalystCount > 0
       ? 'POTENTIAL_CATALYST_CANDIDATE'
@@ -336,10 +351,10 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
         asset_id, anomaly_type, timeframe_sec, move_started_at, observed_at,
         market_source_id, market_policy_version, data_class, input_metrics,
         event_source_policy_versions, attribution_as_of, status, event_count,
-        potential_catalyst_count, result
+        potential_catalyst_count, attribution_hash, result
       ) VALUES(
         $1, 'VIE', $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+        $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
       )`,
       [
         runId, input.surgeId, fingerprint, input.instrumentId, resolved.crosswalk.crosswalk_id,
@@ -352,7 +367,7 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
           baselineQuoteTurnover: input.baselineQuoteTurnover ?? null,
         }),
         JSON.stringify(eventPolicyVersions), now.toISOString(), status,
-        attribution.items.length, potentialCatalystCount, JSON.stringify(attribution),
+        attribution.items.length, potentialCatalystCount, attributionHash, JSON.stringify(attribution),
       ],
     );
 
