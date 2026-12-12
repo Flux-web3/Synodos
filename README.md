@@ -122,3 +122,6 @@ Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Noti
 
 
 - **Build 5:** adds owner-managed verified coin identities, collision-safe alias resolution and append-only alias retirement, plus authenticated verified-asset search and Fundamentals coin filtering. See [Build 5 implementation notes](docs/fundamental-intelligence-build5.md).
+
+
+- **Build 6 — point-in-time move attribution:** adds a rights-checked manual investigation endpoint and Fundamentals UI panel. It checks whether the full event pipeline was ready before a user-entered move start and labels only strict evidence as a *potential catalyst*. It does not infer causality/direction, generate probabilities or detect live surges. See [Build 6 implementation notes](docs/fundamental-intelligence-build6.md).

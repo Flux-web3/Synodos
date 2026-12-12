@@ -6,6 +6,7 @@ import { authOf, requireAuth } from '../http/security';
 import { AppError } from '../errors';
 import { decodeCursor, encodeCursor, filterHash, PageQuery } from './cursor';
 import { FUNDAMENTAL_EVENT_CATEGORIES, EVENT_LIFECYCLE_STATES } from './fundamentalEvents';
+import { FundamentalAttributionError, queryFundamentalAttribution } from './fundamentalAttribution';
 
 const EventQuery = PageQuery.extend({
   category: z.enum(FUNDAMENTAL_EVENT_CATEGORIES).optional(),
@@ -194,6 +195,34 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           : null,
       };
     });
+  });
+
+
+  const AttributionQuery = z.object({
+    assetId: z.string().trim().min(2).max(160),
+    moveStartedAt: z.string().min(20).max(40).regex(/(?:Z|[+-]\d{2}:\d{2})$/u),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  }).strict();
+
+  app.get('/fundamental/attribution', { preHandler: requireAuth }, async (req) => {
+    const userId = authOf(req).user.id;
+    if (!userId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
+    const q = AttributionQuery.parse(req.query);
+    try {
+      return await queryFundamentalAttribution(db, {
+        assetId: q.assetId,
+        moveStartedAt: q.moveStartedAt,
+        limit: q.limit,
+      }, now());
+    } catch (error) {
+      if (error instanceof FundamentalAttributionError) {
+        if (error.code === 'VERIFIED_ASSET_NOT_FOUND') {
+          throw new AppError('NOT_FOUND', 404, 'Verified asset not found');
+        }
+        throw new AppError('VALIDATION_FAILED', 400, error.message);
+      }
+      throw error;
+    }
   });
 
   const AssetQuery = PageQuery.extend({

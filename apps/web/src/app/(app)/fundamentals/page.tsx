@@ -7,6 +7,7 @@ import { LoadMore, SkeletonList } from '@/components/Paging';
 import { dateTime } from '@/lib/format';
 import { qs } from '@/lib/intel';
 import { usePaged } from '@/lib/usePaged';
+import { api } from '@/lib/api';
 
 interface FundamentalSource {
   sourceId: string;
@@ -30,6 +31,42 @@ interface FundamentalAsset {
   relationship: string;
   mechanism: string;
   confidence: string;
+}
+interface FundamentalAttributionResult {
+  label: string;
+  disclaimer: string;
+  causality: 'NOT_ESTABLISHED';
+  directionalImpact: 'NOT_INFERRED';
+  moveStartedAt: string;
+  asset: { assetId: string; symbol: string; name: string; chainId: string | null };
+  items: {
+    eventId: string;
+    category: string;
+    status: string;
+    severity: string;
+    sourceConfidence: string;
+    title: string;
+    eventOccurredAt: string | null;
+    eventVersionRecordedAt: string;
+    tier: string;
+    links: {
+      relationship: string;
+      confidence: string;
+      mechanism: string;
+      timing: string;
+      tier: string;
+      reasonCodes: string[];
+      evidence: {
+        sourceName: string;
+        lineageType: string;
+        publishedAt: string | null;
+        firstSeenAt: string;
+        ingestedAt: string;
+        sourceUpdatedAt: string | null;
+        timing: string;
+      }[];
+    }[];
+  }[];
 }
 interface FundamentalEvent {
   eventId: string;
@@ -60,6 +97,40 @@ export default function FundamentalsPage() {
   const [assetId, setAssetId] = useState('');
   const [coinSearchInput, setCoinSearchInput] = useState('');
   const [coinSearch, setCoinSearch] = useState('');
+  const [moveStartedAt, setMoveStartedAt] = useState('');
+  const [attribution, setAttribution] = useState<FundamentalAttributionResult | null>(null);
+  const [attributionError, setAttributionError] = useState<string | null>(null);
+  const [attributionLoading, setAttributionLoading] = useState(false);
+
+  async function investigateMove() {
+    if (!assetId) {
+      setAttributionError('Select a verified coin before investigating a move.');
+      setAttribution(null);
+      return;
+    }
+    const parsedMove = new Date(moveStartedAt);
+    if (!moveStartedAt || !Number.isFinite(parsedMove.getTime())) {
+      setAttributionError('Enter the move start time in your local timezone.');
+      setAttribution(null);
+      return;
+    }
+    setAttributionLoading(true);
+    setAttributionError(null);
+    try {
+      const query = qs({
+        assetId,
+        moveStartedAt: parsedMove.toISOString(),
+        limit: '25',
+      });
+      const result = await api<FundamentalAttributionResult>('/fundamental/attribution' + query);
+      setAttribution(result);
+    } catch (error) {
+      setAttributionError(error instanceof Error ? error.message : 'Attribution request failed.');
+      setAttribution(null);
+    } finally {
+      setAttributionLoading(false);
+    }
+  }
   const coinsPath = '/fundamental/assets' + qs({ q: coinSearch || undefined, limit: '25' });
   const coins = usePaged<VerifiedCoin>(coinsPath, (coin) => coin.assetId);
   const path = '/fundamental/events' + qs({
@@ -94,7 +165,7 @@ export default function FundamentalsPage() {
           <button type="button" className="btn btn-secondary" onClick={() => setCoinSearch(coinSearchInput.trim())}>Search coins</button>
           <label className="small">
             Coin filter{' '}
-            <select value={assetId} onChange={(e) => setAssetId(e.target.value)} aria-label="Filter events by coin">
+            <select value={assetId} onChange={(e) => { setAssetId(e.target.value); setAttribution(null); setAttributionError(null); }} aria-label="Filter events by coin">
               <option value="">All verified coins</option>
               {coins.items.map((coin) => (
                 <option key={coin.assetId} value={coin.assetId}>{coin.symbol} · {coin.name}</option>
@@ -122,6 +193,73 @@ export default function FundamentalsPage() {
           </label>
         </div>
       </div>
+
+      <section className="card stack">
+        <div>
+          <h2>Investigate a past move</h2>
+          <p className="small muted">
+            Compare a move's start time with source publication, first-seen, ingestion, event-normalization
+            and verified-asset-link timestamps. This is a manual research check, not automatic surge detection.
+          </p>
+        </div>
+        <div className="row wrap">
+          <label className="small">
+            Move started at (your local time)
+            <input
+              type="datetime-local"
+              value={moveStartedAt}
+              onChange={(e) => { setMoveStartedAt(e.target.value); setAttribution(null); }}
+              aria-label="Move start time"
+            />
+          </label>
+          <button type="button" className="btn btn-secondary" onClick={investigateMove} disabled={attributionLoading}>
+            {attributionLoading ? 'Investigating…' : 'Investigate move'}
+          </button>
+        </div>
+        {attributionError && <p role="alert" className="small">{attributionError}</p>}
+        {attribution && (
+          <div className="stack">
+            <p className="small muted">
+              {attribution.asset.symbol} · move start {dateTime(attribution.moveStartedAt)} · causality not established · direction not inferred
+            </p>
+            <p className="small muted">{attribution.disclaimer}</p>
+            {attribution.items.length === 0 ? (
+              <EmptyState>No currently rights-visible event links were found for this coin.</EmptyState>
+            ) : (
+              <ul className="catalog" aria-label="Move attribution candidates">
+                {attribution.items.map((item) => (
+                  <li key={item.eventId} className="catalog-item">
+                    <div className="signal-head">
+                      <div>
+                        <strong>{item.title}</strong>
+                        <p className="small muted">{item.category.replaceAll('_', ' ')} · {item.status.replaceAll('_', ' ')}</p>
+                      </div>
+                      <Tag value={item.tier} />
+                    </div>
+                    {item.links.map((link, index) => (
+                      <div key={item.eventId + '-' + index} className="stack small">
+                        <p>{link.mechanism}</p>
+                        <p className="muted">
+                          {link.relationship} · link {link.confidence} · timing {link.timing}
+                        </p>
+                        {link.evidence.map((source, sourceIndex) => (
+                          <p key={source.sourceName + '-' + sourceIndex} className="muted">
+                            {source.sourceName} · published {source.publishedAt ? dateTime(source.publishedAt) : 'unknown'}
+                            {' · first seen '}{dateTime(source.firstSeenAt)}
+                            {' · ingested '}{dateTime(source.ingestedAt)}
+                            {' · '} {source.timing}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+
       <ErrorNotice error={list.error} />
       {list.loading && list.items.length === 0 ? (
         <SkeletonList rows={5} label="Loading fundamental events" />

@@ -8,6 +8,7 @@ import {
 } from '../src/intel/fundamentalEvents';
 import { createFundamentalEventHandlers, enqueueFundamentalSource, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
 import { resolveAssetAlias } from '../src/intel/assetRegistry';
+import { classifyAttributionTiming, type AttributionEvidenceTimestamps } from '../src/intel/fundamentalAttribution';
 import type { JobContext, JobRow } from '../src/intel/jobs';
 import {
   createPublicOfficialFundamentalAdapters,
@@ -115,6 +116,35 @@ describe('fundamental event contracts', () => {
   });
 });
 
+
+describe('point-in-time fundamental attribution timing', () => {
+  const base: AttributionEvidenceTimestamps = {
+    publishedAt: '2026-12-12T11:00:00.000Z',
+    firstSeenAt: '2026-12-12T11:01:00.000Z',
+    ingestedAt: '2026-12-12T11:02:00.000Z',
+    sourceUpdatedAt: null,
+    eventVersionRecordedAt: '2026-12-12T11:03:00.000Z',
+    assetLinkRecordedAt: '2026-12-12T11:04:00.000Z',
+  };
+
+  it('requires the full scanner pipeline to be ready before the move', () => {
+    expect(classifyAttributionTiming(base, '2026-12-12T11:05:00.000Z'))
+      .toBe('SCANNER_KNOWN_BEFORE_MOVE');
+    expect(classifyAttributionTiming({
+      ...base, assetLinkRecordedAt: '2026-12-12T11:06:00.000Z',
+    }, '2026-12-12T11:05:00.000Z')).toBe('PUBLISHED_PRE_MOVE_NOT_READY');
+    expect(classifyAttributionTiming({
+      ...base, sourceUpdatedAt: '2026-12-12T11:06:00.000Z',
+    }, '2026-12-12T11:05:00.000Z')).toBe('PUBLISHED_PRE_MOVE_NOT_READY');
+    expect(classifyAttributionTiming({
+      ...base, publishedAt: '2026-12-12T11:06:00.000Z',
+    }, '2026-12-12T11:05:00.000Z')).toBe('PUBLISHED_AFTER_MOVE');
+    expect(classifyAttributionTiming({
+      ...base, publishedAt: null,
+    }, '2026-12-12T11:05:00.000Z')).toBe('PUBLICATION_TIME_UNKNOWN');
+  });
+});
+
 describe('public official adapter parsing (offline fixtures only)', () => {
   it('parses BLS calendar dates in Eastern time and emits scheduled macro facts only', () => {
     const ics = [
@@ -206,7 +236,10 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
   };
 
   beforeAll(async () => {
-    ctx = await makeApp({ env: { DATABASE_URL: runtimeUrl, DATABASE_MIGRATION_URL: ownerUrl } });
+    ctx = await makeApp({
+      env: { DATABASE_URL: runtimeUrl, DATABASE_MIGRATION_URL: ownerUrl },
+      now: () => new Date(Date.now() + 120_000),
+    });
     owner = createPool(testConfig({ DATABASE_URL: ownerUrl, DATABASE_MIGRATION_URL: ownerUrl }));
   });
 
@@ -335,6 +368,162 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     expect(item.sources[0].attribution).toBe('Example test attribution');
     expect(item.summary).toBeUndefined();
     expect(item.facts).toBeUndefined();
+  });
+
+
+  it('returns a strict potential-catalyst candidate only when the complete evidence chain predates the move', async () => {
+    const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+    const assetId = await createAsset('VERIFIED');
+    const observation = await recordSourceObservation(runtimeDb(), observationInput(sourceId, {
+      dataClass: 'LICENSED_EXTERNAL',
+      sourceEventId: 'official-listing-candidate',
+      headline: 'Example Coin listing announcement',
+    }), NOW);
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'CEX_LISTING',
+      status: 'CORROBORATED',
+      severity: 'HIGH',
+      title: 'Example Coin exchange listing announced',
+      eventOccurredAt: '2026-12-12T12:30:00.000Z',
+      timePrecision: 'EXACT',
+      facts: [],
+      geographies: [],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [assetId],
+    }, NOW);
+    await recordEventAssetLink(runtimeDb(), {
+      eventId: saved.eventId,
+      eventVersion: saved.version,
+      assetId,
+      relationship: 'DIRECT',
+      mechanism: 'The official listing announcement explicitly identifies this verified asset.',
+      confidence: 'HIGH',
+      evidenceObservationIds: [observation.observationId],
+    }, NOW);
+
+    const { client } = await registeredClient(ctx!.app);
+    const params = new URLSearchParams({
+      assetId, moveStartedAt: new Date(Date.now() + 60_000).toISOString(), limit: '25',
+    });
+    const response = await client.get('/fundamental/attribution?' + params.toString());
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.causality).toBe('NOT_ESTABLISHED');
+    expect(body.directionalImpact).toBe('NOT_INFERRED');
+    const item = body.items.find((entry: { eventId: string }) => entry.eventId === saved.eventId);
+    expect(item.tier).toBe('POTENTIAL_CATALYST');
+    expect(item.links[0].timing).toBe('SCANNER_KNOWN_BEFORE_MOVE');
+    expect(item.links[0].evidence[0].sourceName).toBe('Test source');
+    expect(item.facts).toBeUndefined();
+    expect(item.summary).toBeUndefined();
+  });
+
+  it('does not treat pre-move publication as scanner knowledge when normalization/linking completed later', async () => {
+    const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+    const assetId = await createAsset('VERIFIED');
+    const observation = await recordSourceObservation(runtimeDb(), observationInput(sourceId, {
+      dataClass: 'LICENSED_EXTERNAL',
+      sourceEventId: 'late-processed-listing',
+      publishedAt: '2026-12-12T11:30:00.000Z',
+      firstSeenAt: '2026-12-12T12:00:00.000Z',
+    }), NOW);
+    const moveStartedAt = new Date(Date.now() - 60_000).toISOString();
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'CEX_LISTING',
+      status: 'CORROBORATED',
+      severity: 'HIGH',
+      title: 'Late processed listing announcement',
+      eventOccurredAt: '2026-12-12T12:30:00.000Z',
+      timePrecision: 'EXACT',
+      facts: [],
+      geographies: [],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [assetId],
+    }, NOW);
+    await recordEventAssetLink(runtimeDb(), {
+      eventId: saved.eventId,
+      eventVersion: saved.version,
+      assetId,
+      relationship: 'DIRECT',
+      mechanism: 'The official announcement explicitly identifies this verified asset.',
+      confidence: 'HIGH',
+      evidenceObservationIds: [observation.observationId],
+    }, NOW);
+
+    const { client } = await registeredClient(ctx!.app);
+    const params = new URLSearchParams({ assetId, moveStartedAt, limit: '25' });
+    const response = await client.get('/fundamental/attribution?' + params.toString());
+    expect(response.statusCode).toBe(200);
+    const item = response.json().items.find((entry: { eventId: string }) => entry.eventId === saved.eventId);
+    expect(item.tier).toBe('PUBLISHED_PRE_MOVE_NOT_READY');
+    expect(item.links[0].timing).toBe('PUBLISHED_PRE_MOVE_NOT_READY');
+  });
+
+  it('withholds attribution for an unknown, ambiguous or unverified coin identity', async () => {
+    const ambiguous = await createAsset('AMBIGUOUS');
+    const { client } = await registeredClient(ctx!.app);
+    const params = new URLSearchParams({
+      assetId: ambiguous,
+      moveStartedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const response = await client.get('/fundamental/attribution?' + params.toString());
+    expect(response.statusCode).toBe(404);
+  });
+
+
+  it('rejects future move-start times because this endpoint is retrospective context only', async () => {
+    const assetId = await createAsset('VERIFIED');
+    const { client } = await registeredClient(ctx!.app);
+    const params = new URLSearchParams({
+      assetId,
+      moveStartedAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    });
+    const response = await client.get('/fundamental/attribution?' + params.toString());
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('withholds attribution when current rights are suspended after the evidence was recorded', async () => {
+    const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+    const assetId = await createAsset('VERIFIED');
+    const observation = await recordSourceObservation(runtimeDb(), observationInput(sourceId, {
+      dataClass: 'LICENSED_EXTERNAL',
+      sourceEventId: 'rights-revoked-after-capture',
+    }), NOW);
+    const saved = await recordCanonicalEvent(runtimeDb(), {
+      category: 'CEX_LISTING',
+      status: 'CORROBORATED',
+      severity: 'HIGH',
+      title: 'Listing announcement before rights suspension',
+      eventOccurredAt: '2026-12-12T12:30:00.000Z',
+      timePrecision: 'EXACT',
+      facts: [],
+      geographies: [],
+      sourceObservations: [{ observationId: observation.observationId, lineageType: 'ORIGINATES' }],
+      assetIdsForFingerprint: [assetId],
+    }, NOW);
+    await recordEventAssetLink(runtimeDb(), {
+      eventId: saved.eventId,
+      eventVersion: saved.version,
+      assetId,
+      relationship: 'DIRECT',
+      mechanism: 'The official announcement explicitly identifies this verified asset.',
+      confidence: 'HIGH',
+      evidenceObservationIds: [observation.observationId],
+    }, NOW);
+    await ownerDb().query(
+      'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata, can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_derived, can_display_excerpt, can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256) VALUES ($1,2,$2,$3,$4,NULL,true,true,true,true,true,true,true,true,true,true,true,true,true,$5,4000,$6,$7)',
+      [sourceId, 'SUSPENDED', '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
+        'Suspended attribution', 'https://example.org/terms', 'e'.repeat(64)],
+    );
+
+    const { client } = await registeredClient(ctx!.app);
+    const params = new URLSearchParams({
+      assetId,
+      moveStartedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const response = await client.get('/fundamental/attribution?' + params.toString());
+    expect(response.statusCode).toBe(200);
+    expect(response.json().items.some((entry: { eventId: string }) => entry.eventId === saved.eventId)).toBe(false);
   });
 
   it('withholds event-to-asset context unless the current grant allows derived display', async () => {
