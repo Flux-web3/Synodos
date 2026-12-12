@@ -130,7 +130,7 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   if(actualSources.size>1||actualClasses.size>1||[...actualSources].some(s=>s!==cw.source_id)||[...actualClasses].some(c=>c!==dataClass))
    throw new EventStudyExecutionError('MARKET_SOURCE_MISMATCH','Historical bars do not match the instrument source and data class.');
   if(quality.qualityStatus!=='VALID')throw new EventStudyExecutionError('WINDOW_QUALITY_FAILED','Historical window is incomplete or contains gaps.');
-  const fingerprint=hash({methodologyVersion:METHODOLOGY_VERSION,eventId:input.eventId,eventVersion:input.eventVersion,crosswalkId:input.crosswalkId,timeframeSec:input.timeframeSec,preBars:input.preBars,postBars:input.postBars,anchorBasis:input.anchorBasis,anchor:anchor.toISOString(),source:cw.source_id,policyVersion,eventPolicyVersions});
+  const fingerprint=hash({methodologyVersion:METHODOLOGY_VERSION,eventId:input.eventId,eventVersion:input.eventVersion,crosswalkId:input.crosswalkId,instrumentId:cw.instrument_id,dataClass,timeframeSec:input.timeframeSec,preBars:input.preBars,postBars:input.postBars,anchorBasis:input.anchorBasis,anchor:anchor.toISOString(),source:cw.source_id,policyVersion,eventPolicyVersions});
   await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[fingerprint]);
   const existing=await tx.query<StudyRow>('SELECT study_id,study_fingerprint,data_class,quality FROM intel_event_study_runs WHERE study_fingerprint=$1',[fingerprint]);
   if(existing.rows[0])return {studyId:existing.rows[0].study_id,idempotent:true,quality:existing.rows[0].quality,dataClass:existing.rows[0].data_class};

@@ -139,6 +139,17 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)',()=>{
     [fixture.marketSourceId,JSON.stringify(policy)]);
   const res=await request();expect(res.statusCode).toBe(403);expect(res.json().error.code).toBe('DATA_RIGHTS_DENIED');
  });
+ it('blocks an event source when its latest rights version is suspended',async()=>{
+  await o().query(`INSERT INTO intel_source_rights(
+    source_id,version,status,effective_at,expires_at,revoked_at,can_ingest,can_store_metadata,
+    can_store_headline,can_store_excerpt,can_derive,can_model_process,can_display_title,
+    can_display_derived,can_display_excerpt,can_alert,can_export,can_retain_history,
+    can_historical_replay,attribution_text,max_excerpt_chars,terms_reference,terms_evidence_sha256)
+    VALUES($1,2,'SUSPENDED','2026-01-01T00:00:00Z','2027-12-31T00:00:00Z',NULL,
+      true,true,true,true,true,true,true,true,true,true,true,true,true,
+      'Suspended test attribution',4000,'https://example.org/terms',$2)`,[fixture.eventSourceId,hash('j')]);
+  const res=await request();expect(res.statusCode).toBe(403);expect(res.json().error.code).toBe('DATA_RIGHTS_DENIED');
+ });
  it('rechecks source enablement after acquiring the rights lock',async()=>{
   await o().query('UPDATE intel_content_sources SET enabled=false WHERE source_id=$1',[fixture.eventSourceId]);
   const res=await request();expect(res.statusCode).toBe(403);expect(res.json().error.code).toBe('DATA_RIGHTS_DENIED');

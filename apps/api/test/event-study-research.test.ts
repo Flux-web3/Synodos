@@ -7,4 +7,5 @@ describe('matched event-study controls',()=>{
  it('excludes same-asset and overlapping-event controls',()=>{const r=matchEventStudyControls({treated,candidates:[...controls,{...controls[0]!,instrumentId:'same',assetId:treated.assetId},{...controls[1]!,instrumentId:'overlap',overlappingEvent:true}]});expect(r.controlInstrumentIds).not.toContain('same');expect(r.controlInstrumentIds).not.toContain('overlap');});
  it('abstains below the minimum independent control count',()=>{const r=matchEventStudyControls({treated,candidates:controls.slice(0,5)});expect(r.status).toBe('INSUFFICIENT_CONTROLS');expect(r.abnormalReturn).toBeNull();});
  it('does not compare across venue, kind or quote unit',()=>{const r=matchEventStudyControls({treated,candidates:controls.map(c=>({...c,exchange:'OTHER'}))});expect(r.status).toBe('NO_COMPARABLE_CONTROLS');});
+ it('counts only one control per independent underlying asset',()=>{const dup=[...controls,...controls.map(c=>({...c,instrumentId:c.instrumentId+'-duplicate'}))];const r=matchEventStudyControls({treated,candidates:dup});expect(r.controlInstrumentIds).toHaveLength(24);});
 });
