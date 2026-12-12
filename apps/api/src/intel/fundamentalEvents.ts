@@ -123,6 +123,12 @@ export function validateSourceObservation(
 ): ValidatedSourceObservation {
   const input = sourceObservationInputSchema.parse(rawInput);
   const policy = assertRightsPolicyCurrent(rawPolicy, ingestedAt, 'INGEST');
+  if (!policy.canRetainHistory) {
+    throw new FundamentalEventError(
+      'SOURCE_HISTORY_RETENTION_BLOCKED',
+      'The source grant does not permit retaining this observation.',
+    );
+  }
   if (input.dataClass === 'REPLAY') assertRightsPolicyCurrent(policy, ingestedAt, 'HISTORY');
   if (input.sourceId !== policy.sourceId) throw new FundamentalEventError('SOURCE_ID_MISMATCH', 'Observation and rights source IDs differ.');
   if (input.canonicalUrl && !policy.canStoreMetadata) throw new FundamentalEventError('SOURCE_METADATA_BLOCKED', 'Source metadata storage is not permitted.');

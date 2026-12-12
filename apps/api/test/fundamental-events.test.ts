@@ -78,6 +78,10 @@ describe('fundamental event contracts', () => {
       observationInput('feed-a', { dataClass: 'REPLAY' }),
       policy('feed-a', { canHistoricalReplay: false }), NOW,
     )).toThrowError(/does not permit history/);
+    expect(() => validateSourceObservation(
+      observationInput('feed-a'),
+      policy('feed-a', { canRetainHistory: false }), NOW,
+    )).toThrowError(/does not permit retaining/);
   });
 
   it('builds deterministic canonical event keys and abstains without identity anchors', () => {
