@@ -39,7 +39,8 @@ export type JobKind =
   // Build 6 (0015): durable paper execution, market settlement and the SYNTHETIC resolver.
   | 'EXECUTE_PAPER_ORDER'
   | 'SETTLE_MARKET'
-  | 'RESOLVE_MARKETS';
+  | 'RESOLVE_MARKETS'
+  | 'INGEST_FUNDAMENTAL_EVENTS';
 
 /** Lower runs first. Upstream data work precedes evaluation; housekeeping last. */
 export const JOB_PRIORITY: Record<JobKind, number> = {
@@ -57,6 +58,7 @@ export const JOB_PRIORITY: Record<JobKind, number> = {
   EVALUATE_SIGNALS: 40,
   MONITOR_PAPER_EXITS: 45,
   RESOLVE_MARKETS: 48,
+  INGEST_FUNDAMENTAL_EVENTS: 12,
   SETTLE_PROPOSITIONS: 50,
   SETTLE_MARKET: 50,
   SCORE_SIGNALS: 60,

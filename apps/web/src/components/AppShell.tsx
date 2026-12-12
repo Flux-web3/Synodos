@@ -25,6 +25,7 @@ const NAV: { section: string; items: { href: string; label: string }[] }[] = [
   {
     section: 'Research',
     items: [
+      { href: '/fundamentals', label: 'Fundamentals' },
       { href: '/markets', label: 'Market discovery' },
       { href: '/probability', label: 'Probability workspace' },
       { href: '/scalp', label: 'Scalp workspace' },

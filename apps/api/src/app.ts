@@ -37,6 +37,9 @@ import { registerIntelRoutes } from './intel/routes';
 import { SignalPaperService } from './intel/signalPaper';
 import { ForecastService } from './loop/forecasts';
 import { registerLoopRoutes } from './loop/routes';
+import { createPublicOfficialFundamentalAdapters } from './intel/publicOfficialAdapters';
+import { registerFundamentalRoutes } from './intel/fundamentalRoutes';
+import { registerEventStudyRoutes } from './intel/eventStudyRoutes';
 
 export interface AppDeps {
   config: AppConfig;
@@ -165,6 +168,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerReportRoutes(app, reportService);
   registerIntelRoutes(app, db, new SignalPaperService({ db, trading, now }), now, universe);
   registerLoopRoutes(app, db, forecasts);
+  registerFundamentalRoutes(app, db, now);
+  registerEventStudyRoutes(app, db, now);
 
   const reconcile = createReconcileTrigger(db, config, app.log, deps.reconcileClock);
   app.decorate('reconcile', reconcile);
@@ -178,6 +183,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     log: app.log,
     universe,
     mode: config.INTEL_PIPELINE_MODE,
+    fundamentalEventAdapters: createPublicOfficialFundamentalAdapters(),
     cfg: pipelineConfig(config),
   });
   app.decorate('intel', intel);

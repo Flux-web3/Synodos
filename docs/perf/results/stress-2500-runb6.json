@@ -1,2606 +1,2587 @@
 {
- "profile": {
-  "propositions": 2500,
-  "seconds": 120,
-  "run": "b6",
-  "workers": 3,
-  "seed": 41,
+  "profile": {
+    "propositions": 2500,
+    "seconds": 120,
+    "run": "b6",
+    "workers": 3,
+    "seed": 41,
+    "faults": ["kill", "terminate", "restart"]
+  },
+  "environment": {
+    "node": "v22.23.5",
+    "cpus": 4,
+    "cpuModel": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "memGb": 16,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "workerEnv": {
+      "APP_ENV": "test",
+      "LOG_LEVEL": "warn",
+      "DATABASE_URL": "postgres://synodos_app:synodos_app_local@localhost:5432/synodos_load_test",
+      "DATABASE_MIGRATION_URL": "postgres://synodos:synodos_local_dev@localhost:5432/synodos_load_test",
+      "WEB_ORIGIN": "http://localhost:3000",
+      "PUBLIC_WEB_URL": "http://localhost:3000",
+      "MAIL_TRANSPORT": "memory",
+      "AUTH_RATE_LIMIT_PER_MINUTE": "10000",
+      "INTEL_UNIVERSE": "2500",
+      "INTEL_PIPELINE_MODE": "off",
+      "INTEL_EVAL_INTERVAL_MS": "60000",
+      "INTEL_MAX_QUEUED_EVALUATIONS": "20000",
+      "WORKER_CONCURRENCY": "4",
+      "WORKER_BATCH_SIZE": "20",
+      "WORKER_LEASE_MS": "15000",
+      "WORKER_POLL_MS": "250",
+      "WORKER_SHUTDOWN_GRACE_MS": "10000",
+      "WORKER_QUEUE_RUNNING_CAP": "8",
+      "DATABASE_POOL_MAX": "8"
+    },
+    "queueLimit": 4,
+    "readConcurrency": 16
+  },
+  "dataClass": "SYNTHETIC",
+  "timeline": {
+    "catalogSec": 14.6,
+    "windowStart": 17.7,
+    "windowEnd": 138.7,
+    "drainSec": 0.1,
+    "workersStopped": 3,
+    "exitCodes": [0, 0, 0]
+  },
+  "throughput": {
+    "jobsPerSecondInWindow": 44.8,
+    "maxBacklog": 2366,
+    "finalBacklog": 0
+  },
+  "jobs": {
+    "total": 6047,
+    "succeeded": 6047,
+    "queued": 0,
+    "dead": 0,
+    "retried": 10,
+    "requeues": 0,
+    "defers": 50
+  },
+  "queueWaitMs": {
+    "p50": 7507,
+    "p95": 27881,
+    "p99": 32333,
+    "max": 33510
+  },
+  "byKind": [
+    {
+      "kind": "EVALUATE_PROPOSITION",
+      "n": 4742,
+      "p50": "9257",
+      "p95": "29085",
+      "run_p95": "84",
+      "run_max": 173
+    },
+    {
+      "kind": "DELIVER_ALERTS",
+      "n": 644,
+      "p50": "45",
+      "p95": "88",
+      "run_p95": "27",
+      "run_max": 66
+    },
+    {
+      "kind": "COMPUTE_FEATURES",
+      "n": 305,
+      "p50": "6256",
+      "p95": "10213",
+      "run_p95": "156",
+      "run_max": 348
+    },
+    {
+      "kind": "INGEST_INSTRUMENT",
+      "n": 305,
+      "p50": "3174",
+      "p95": "8916",
+      "run_p95": "383",
+      "run_max": 535
+    },
+    {
+      "kind": "SYNC_CATALOG",
+      "n": 35,
+      "p50": "2",
+      "p95": "6",
+      "run_p95": "2548",
+      "run_max": 3181
+    },
+    {
+      "kind": "LIFECYCLE_CHECK",
+      "n": 5,
+      "p50": "45",
+      "p95": "113",
+      "run_p95": "63",
+      "run_max": 68
+    },
+    {
+      "kind": "MONITOR_PAPER_EXITS",
+      "n": 3,
+      "p50": "121",
+      "p95": "3375",
+      "run_p95": "31",
+      "run_max": 32
+    },
+    {
+      "kind": "PLAN_EVALUATION",
+      "n": 3,
+      "p50": "82",
+      "p95": "117",
+      "run_p95": "162",
+      "run_max": 164
+    },
+    {
+      "kind": "PURGE_JOBS",
+      "n": 1,
+      "p50": "3766",
+      "p95": "3766",
+      "run_p95": "1",
+      "run_max": 1
+    },
+    {
+      "kind": "RESOLVE_MARKETS",
+      "n": 1,
+      "p50": "3744",
+      "p95": "3744",
+      "run_p95": "3",
+      "run_max": 3
+    },
+    {
+      "kind": "SCORE_SIGNALS",
+      "n": 1,
+      "p50": "3766",
+      "p95": "3766",
+      "run_p95": "8",
+      "run_max": 8
+    },
+    {
+      "kind": "SETTLE_PROPOSITIONS",
+      "n": 1,
+      "p50": "3766",
+      "p95": "3766",
+      "run_p95": "220",
+      "run_max": 220
+    },
+    {
+      "kind": "INGEST_OBSERVATIONS",
+      "n": 1,
+      "p50": "0",
+      "p95": "0",
+      "run_p95": "19",
+      "run_max": 19
+    }
+  ],
+  "queueFairness": [
+    {
+      "queue": "category:Crypto",
+      "done": 2886,
+      "wait_p95_s": "30.8"
+    },
+    {
+      "queue": "default",
+      "done": 695,
+      "wait_p95_s": "0.1"
+    },
+    {
+      "queue": "category:Culture",
+      "done": 390,
+      "wait_p95_s": "5.8"
+    },
+    {
+      "queue": "category:Politics",
+      "done": 390,
+      "wait_p95_s": "10.2"
+    },
+    {
+      "queue": "category:Economics",
+      "done": 386,
+      "wait_p95_s": "8.3"
+    },
+    {
+      "queue": "source:synthetic-exchange-v",
+      "done": 372,
+      "wait_p95_s": "10.2"
+    },
+    {
+      "queue": "category:Sports",
+      "done": 358,
+      "wait_p95_s": "13.0"
+    },
+    {
+      "queue": "category:Technology",
+      "done": 332,
+      "wait_p95_s": "14.2"
+    },
+    {
+      "queue": "source:synthetic-fix-universe",
+      "done": 178,
+      "wait_p95_s": "7.6"
+    },
+    {
+      "queue": "source:synthetic-exchange-w",
+      "done": 28,
+      "wait_p95_s": "2.9"
+    },
+    {
+      "queue": "source:synthetic-fix-restricted",
+      "done": 22,
+      "wait_p95_s": "3.4"
+    },
+    {
+      "queue": "source:synthetic-fix",
+      "done": 4,
+      "wait_p95_s": "1.2"
+    }
+  ],
+  "deadLetters": [],
+  "integrity": {
+    "fairnessViolations": 0,
+    "maxSampledRunningPerQueue": 4,
+    "duplicateDedupeKeys": 0,
+    "duplicateEnqueueAttempts": 2220,
+    "duplicateEnqueueAccepted": 0,
+    "identicalConsecutiveSignalVersions": 0,
+    "duplicateAlerts": 0,
+    "runningAfterDrain": 0,
+    "heldByNobodyButRunning": 0
+  },
+  "api": {
+    "requests": 72010,
+    "requestsPerSecond": 595,
+    "status": {
+      "200": 71989,
+      "500": 21
+    },
+    "overall": {
+      "p50": 19.3,
+      "p95": 61.5,
+      "p99": 87.3,
+      "max": 7268.2
+    },
+    "byEndpoint": {
+      "signals:live": {
+        "n": 10288,
+        "p50": 26.1,
+        "p95": 76.2,
+        "p99": 99.9
+      },
+      "watchlist": {
+        "n": 10287,
+        "p50": 12.9,
+        "p95": 35.6,
+        "p99": 51.1
+      },
+      "signals:history": {
+        "n": 10287,
+        "p50": 26.2,
+        "p95": 74.6,
+        "p99": 98.5
+      },
+      "propositions:search": {
+        "n": 10287,
+        "p50": 17.8,
+        "p95": 47.1,
+        "p99": 65.1
+      },
+      "propositions:detail": {
+        "n": 10287,
+        "p50": 26.7,
+        "p95": 71.6,
+        "p99": 95.6
+      },
+      "propositions:page": {
+        "n": 10287,
+        "p50": 17.4,
+        "p95": 46.4,
+        "p99": 64.1
+      },
+      "alerts": {
+        "n": 10287,
+        "p50": 20,
+        "p95": 52.3,
+        "p99": 72.2
+      }
+    },
+    "errorsBySecond": {
+      "83": {
+        "n": 499,
+        "err": 8,
+        "worst": 167
+      },
+      "114": {
+        "n": 15,
+        "err": 13,
+        "worst": 7224
+      }
+    },
+    "cursorOrTransportErrors": []
+  },
+  "resources": {
+    "workerRssMbMax": 518,
+    "workerCpuPctMax": 272,
+    "postgresRssMbMax": 3306,
+    "postgresCpuPctMax": 290,
+    "harnessRssMbMax": 349,
+    "connectionsMax": 34,
+    "runtimeConnectionsMax": 30
+  },
+  "slowQueries": {
+    "over250ms": 0,
+    "worst": []
+  },
+  "plans": {
+    "claimCandidates": {
+      "ms": 0.69,
+      "nodes": ["Limit", "Sort", "Aggregate", "Seq Scan"]
+    },
+    "runningPerQueue": {
+      "ms": 0.04,
+      "nodes": ["Aggregate", "Index Scan(jobs_queue_running_idx)"]
+    },
+    "signalFeed": {
+      "ms": 0.04,
+      "nodes": ["Limit", "Index Scan(signals_feed_idx)"]
+    }
+  },
   "faults": [
-   "kill",
-   "terminate",
-   "restart"
+    {
+      "fault": "SIGKILL worker",
+      "at": 53.8,
+      "heldJobs": 3,
+      "heldJobsFreedSec": 15.1,
+      "leaseMs": 15000
+    },
+    {
+      "fault": "terminate all runtime connections",
+      "at": 83.7,
+      "terminated": 29,
+      "dbBackSec": 0.4,
+      "probeJobDoneSec": 0.6,
+      "workersHeartbeating": 3,
+      "allWorkersHeartbeatingSec": 4.2
+    },
+    {
+      "fault": "postgresql restart",
+      "at": 107.8,
+      "restartSec": 7.1,
+      "dbBackSec": 7.4,
+      "probeJobDoneSec": 7.7,
+      "workersHeartbeating": 3,
+      "allWorkersHeartbeatingSec": 7.7
+    }
+  ],
+  "counts": {
+    "propositions": 2481,
+    "listings": 4317,
+    "observations": 63313,
+    "signals": 6041,
+    "signal_versions": 7331,
+    "alerts": 242,
+    "db_bytes": "140090391"
+  },
+  "samplerErrors": [],
+  "workerLogTail": [
+    "w2: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.102Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"error\",\"message\":\"terminating connection due to administrator command\"},\"msg\":\"worker loop error (continuing)\"}",
+    "w2: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.109Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"error\",\"message\":\"the database system is shutting down\"},\"msg\":\"worker loop error (continuing)\"}",
+    "w1: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.296Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"Error\",\"message\":\"read ECONNRESET\"},\"msg\":\"worker loop error (continuing)\"}",
+    "w0: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.319Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"Error\",\"message\":\"connect ECONNREFUSED 127.0.0.1:5432\"},\"msg\":\"worker loop error (continuing)\"}"
+  ],
+  "samples": [
+    {
+      "t": 0.6,
+      "succeeded": 0,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3
+      },
+      "workerRssMb": 106,
+      "workerCpu": 200,
+      "pgRssMb": 556,
+      "pgCpu": 0,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 1.7,
+      "succeeded": 87,
+      "queued": 305,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 355,
+      "workerCpu": 230,
+      "pgRssMb": 922,
+      "pgCpu": 67,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 2.7,
+      "succeeded": 113,
+      "queued": 300,
+      "running": 8,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 426,
+      "workerCpu": 265,
+      "pgRssMb": 967,
+      "pgCpu": 42,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 3.7,
+      "succeeded": 148,
+      "queued": 296,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 444,
+      "workerCpu": 271,
+      "pgRssMb": 991,
+      "pgCpu": 39,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 4.7,
+      "succeeded": 181,
+      "queued": 287,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 463,
+      "workerCpu": 272,
+      "pgRssMb": 1009,
+      "pgCpu": 37,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 5.7,
+      "succeeded": 212,
+      "queued": 275,
+      "running": 9,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 477,
+      "workerCpu": 269,
+      "pgRssMb": 1029,
+      "pgCpu": 36,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 6.7,
+      "succeeded": 237,
+      "queued": 273,
+      "running": 10,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12,
+        "null": 1
+      },
+      "workerRssMb": 493,
+      "workerCpu": 268,
+      "pgRssMb": 1067,
+      "pgCpu": 69,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 7.8,
+      "succeeded": 270,
+      "queued": 271,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 504,
+      "workerCpu": 265,
+      "pgRssMb": 1062,
+      "pgCpu": 35,
+      "harnessRssMb": 101
+    },
+    {
+      "t": 8.8,
+      "succeeded": 297,
+      "queued": 269,
+      "running": 9,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 502,
+      "workerCpu": 265,
+      "pgRssMb": 1076,
+      "pgCpu": 35,
+      "harnessRssMb": 86
+    },
+    {
+      "t": 9.8,
+      "succeeded": 344,
+      "queued": 250,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 506,
+      "workerCpu": 266,
+      "pgRssMb": 1090,
+      "pgCpu": 35,
+      "harnessRssMb": 86
+    },
+    {
+      "t": 10.8,
+      "succeeded": 391,
+      "queued": 222,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 505,
+      "workerCpu": 267,
+      "pgRssMb": 1107,
+      "pgCpu": 36,
+      "harnessRssMb": 86
+    },
+    {
+      "t": 11.9,
+      "succeeded": 486,
+      "queued": 134,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 507,
+      "workerCpu": 263,
+      "pgRssMb": 1124,
+      "pgCpu": 37,
+      "harnessRssMb": 87
+    },
+    {
+      "t": 12.9,
+      "succeeded": 538,
+      "queued": 83,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 510,
+      "workerCpu": 258,
+      "pgRssMb": 1138,
+      "pgCpu": 37,
+      "harnessRssMb": 87
+    },
+    {
+      "t": 13.9,
+      "succeeded": 587,
+      "queued": 37,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 510,
+      "workerCpu": 252,
+      "pgRssMb": 1151,
+      "pgCpu": 37,
+      "harnessRssMb": 87
+    },
+    {
+      "t": 14.9,
+      "succeeded": 630,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 12
+      },
+      "workerRssMb": 517,
+      "workerCpu": 245,
+      "pgRssMb": 1161,
+      "pgCpu": 37,
+      "harnessRssMb": 88
+    },
+    {
+      "t": 15.9,
+      "succeeded": 633,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 518,
+      "workerCpu": 231,
+      "pgRssMb": 1206,
+      "pgCpu": 64,
+      "harnessRssMb": 121
+    },
+    {
+      "t": 17,
+      "succeeded": 637,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 518,
+      "workerCpu": 219,
+      "pgRssMb": 1218,
+      "pgCpu": 67,
+      "harnessRssMb": 137
+    },
+    {
+      "t": 18,
+      "succeeded": 640,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 518,
+      "workerCpu": 208,
+      "pgRssMb": 1570,
+      "pgCpu": 136,
+      "harnessRssMb": 159
+    },
+    {
+      "t": 19,
+      "succeeded": 643,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 518,
+      "workerCpu": 198,
+      "pgRssMb": 1618,
+      "pgCpu": 171,
+      "harnessRssMb": 198
+    },
+    {
+      "t": 20,
+      "succeeded": 646,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 518,
+      "workerCpu": 189,
+      "pgRssMb": 1646,
+      "pgCpu": 180,
+      "harnessRssMb": 223
+    },
+    {
+      "t": 21,
+      "succeeded": 649,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 513,
+      "workerCpu": 180,
+      "pgRssMb": 1671,
+      "pgCpu": 186,
+      "harnessRssMb": 223
+    },
+    {
+      "t": 22.1,
+      "succeeded": 652,
+      "queued": 0,
+      "running": 1,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 173,
+      "pgRssMb": 1701,
+      "pgCpu": 189,
+      "harnessRssMb": 237
+    },
+    {
+      "t": 23.1,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 165,
+      "pgRssMb": 1704,
+      "pgCpu": 194,
+      "harnessRssMb": 240
+    },
+    {
+      "t": 24.1,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 158,
+      "pgRssMb": 1705,
+      "pgCpu": 199,
+      "harnessRssMb": 243
+    },
+    {
+      "t": 25.1,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 152,
+      "pgRssMb": 1705,
+      "pgCpu": 203,
+      "harnessRssMb": 253
+    },
+    {
+      "t": 26.1,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 146,
+      "pgRssMb": 1705,
+      "pgCpu": 205,
+      "harnessRssMb": 254
+    },
+    {
+      "t": 27.2,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 140,
+      "pgRssMb": 1705,
+      "pgCpu": 205,
+      "harnessRssMb": 254
+    },
+    {
+      "t": 28.2,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 135,
+      "pgRssMb": 1705,
+      "pgCpu": 207,
+      "harnessRssMb": 254
+    },
+    {
+      "t": 29.2,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 130,
+      "pgRssMb": 1705,
+      "pgCpu": 207,
+      "harnessRssMb": 254
+    },
+    {
+      "t": 30.2,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 126,
+      "pgRssMb": 1705,
+      "pgCpu": 208,
+      "harnessRssMb": 254
+    },
+    {
+      "t": 31.2,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 121,
+      "pgRssMb": 1705,
+      "pgCpu": 209,
+      "harnessRssMb": 255
+    },
+    {
+      "t": 32.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 118,
+      "pgRssMb": 1705,
+      "pgCpu": 209,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 33.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 114,
+      "pgRssMb": 1705,
+      "pgCpu": 210,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 34.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 110,
+      "pgRssMb": 1706,
+      "pgCpu": 210,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 35.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 107,
+      "pgRssMb": 1705,
+      "pgCpu": 210,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 36.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 104,
+      "pgRssMb": 1706,
+      "pgCpu": 211,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 37.3,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 101,
+      "pgRssMb": 1705,
+      "pgCpu": 211,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 38.4,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 99,
+      "pgRssMb": 1705,
+      "pgCpu": 211,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 39.4,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 96,
+      "pgRssMb": 1705,
+      "pgCpu": 211,
+      "harnessRssMb": 256
+    },
+    {
+      "t": 40.4,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 94,
+      "pgRssMb": 1706,
+      "pgCpu": 211,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 41.4,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 511,
+      "workerCpu": 91,
+      "pgRssMb": 1705,
+      "pgCpu": 211,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 42.4,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 450,
+      "workerCpu": 89,
+      "pgRssMb": 1706,
+      "pgCpu": 210,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 43.5,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 21
+      },
+      "workerRssMb": 450,
+      "workerCpu": 87,
+      "pgRssMb": 1706,
+      "pgCpu": 210,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 44.5,
+      "succeeded": 653,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 19
+      },
+      "workerRssMb": 450,
+      "workerCpu": 85,
+      "pgRssMb": 1611,
+      "pgCpu": 208,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 45.5,
+      "succeeded": 664,
+      "queued": 2355,
+      "running": 8,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 19
+      },
+      "workerRssMb": 463,
+      "workerCpu": 84,
+      "pgRssMb": 1643,
+      "pgCpu": 249,
+      "harnessRssMb": 258
+    },
+    {
+      "t": 46.6,
+      "succeeded": 788,
+      "queued": 2256,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 26
+      },
+      "workerRssMb": 484,
+      "workerCpu": 84,
+      "pgRssMb": 1910,
+      "pgCpu": 282,
+      "harnessRssMb": 274
+    },
+    {
+      "t": 47.6,
+      "succeeded": 908,
+      "queued": 2148,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 485,
+      "workerCpu": 84,
+      "pgRssMb": 2079,
+      "pgCpu": 284,
+      "harnessRssMb": 297
+    },
+    {
+      "t": 48.7,
+      "succeeded": 1066,
+      "queued": 2010,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 485,
+      "workerCpu": 84,
+      "pgRssMb": 2185,
+      "pgCpu": 281,
+      "harnessRssMb": 291
+    },
+    {
+      "t": 49.7,
+      "succeeded": 1214,
+      "queued": 1879,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 485,
+      "workerCpu": 84,
+      "pgRssMb": 2271,
+      "pgCpu": 276,
+      "harnessRssMb": 311
+    },
+    {
+      "t": 50.8,
+      "succeeded": 1320,
+      "queued": 1782,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 485,
+      "workerCpu": 83,
+      "pgRssMb": 2340,
+      "pgCpu": 271,
+      "harnessRssMb": 291
+    },
+    {
+      "t": 51.8,
+      "succeeded": 1479,
+      "queued": 1633,
+      "running": 8,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 485,
+      "workerCpu": 83,
+      "pgRssMb": 2437,
+      "pgCpu": 272,
+      "harnessRssMb": 319
+    },
+    {
+      "t": 52.8,
+      "succeeded": 1633,
+      "queued": 1509,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 486,
+      "workerCpu": 83,
+      "pgRssMb": 2516,
+      "pgCpu": 269,
+      "harnessRssMb": 299
+    },
+    {
+      "t": 53.9,
+      "succeeded": 1774,
+      "queued": 1385,
+      "running": 8,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 316,
+      "workerCpu": 55,
+      "pgRssMb": 2135,
+      "pgCpu": 232,
+      "harnessRssMb": 325
+    },
+    {
+      "t": 54.9,
+      "succeeded": 1897,
+      "queued": 1279,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 324,
+      "workerCpu": 55,
+      "pgRssMb": 2188,
+      "pgCpu": 232,
+      "harnessRssMb": 308
+    },
+    {
+      "t": 55.9,
+      "succeeded": 2008,
+      "queued": 1180,
+      "running": 8,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 328,
+      "workerCpu": 55,
+      "pgRssMb": 2233,
+      "pgCpu": 232,
+      "harnessRssMb": 297
+    },
+    {
+      "t": 57,
+      "succeeded": 2110,
+      "queued": 1096,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 329,
+      "workerCpu": 55,
+      "pgRssMb": 2269,
+      "pgCpu": 231,
+      "harnessRssMb": 321
+    },
+    {
+      "t": 58,
+      "succeeded": 2186,
+      "queued": 1029,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 329,
+      "workerCpu": 55,
+      "pgRssMb": 2299,
+      "pgCpu": 231,
+      "harnessRssMb": 300
+    },
+    {
+      "t": 59,
+      "succeeded": 2273,
+      "queued": 954,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 22
+      },
+      "workerRssMb": 330,
+      "workerCpu": 54,
+      "pgRssMb": 2335,
+      "pgCpu": 230,
+      "harnessRssMb": 322
+    },
+    {
+      "t": 60.1,
+      "succeeded": 2362,
+      "queued": 883,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 330,
+      "workerCpu": 54,
+      "pgRssMb": 2418,
+      "pgCpu": 241,
+      "harnessRssMb": 303
+    },
+    {
+      "t": 61.1,
+      "succeeded": 2414,
+      "queued": 840,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 330,
+      "workerCpu": 54,
+      "pgRssMb": 2440,
+      "pgCpu": 236,
+      "harnessRssMb": 326
+    },
+    {
+      "t": 62.1,
+      "succeeded": 2462,
+      "queued": 806,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 331,
+      "workerCpu": 54,
+      "pgRssMb": 2464,
+      "pgCpu": 234,
+      "harnessRssMb": 303
+    },
+    {
+      "t": 63.2,
+      "succeeded": 2514,
+      "queued": 764,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 331,
+      "workerCpu": 54,
+      "pgRssMb": 2485,
+      "pgCpu": 234,
+      "harnessRssMb": 324
+    },
+    {
+      "t": 64.2,
+      "succeeded": 2568,
+      "queued": 722,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 331,
+      "workerCpu": 53,
+      "pgRssMb": 2507,
+      "pgCpu": 235,
+      "harnessRssMb": 310
+    },
+    {
+      "t": 65.2,
+      "succeeded": 2621,
+      "queued": 677,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 332,
+      "workerCpu": 53,
+      "pgRssMb": 2534,
+      "pgCpu": 234,
+      "harnessRssMb": 297
+    },
+    {
+      "t": 66.3,
+      "succeeded": 2677,
+      "queued": 634,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 332,
+      "workerCpu": 53,
+      "pgRssMb": 2558,
+      "pgCpu": 234,
+      "harnessRssMb": 322
+    },
+    {
+      "t": 67.3,
+      "succeeded": 2722,
+      "queued": 594,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23,
+        "null": 1
+      },
+      "workerRssMb": 332,
+      "workerCpu": 53,
+      "pgRssMb": 2688,
+      "pgCpu": 290,
+      "harnessRssMb": 295
+    },
+    {
+      "t": 68.3,
+      "succeeded": 2779,
+      "queued": 548,
+      "running": 6,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 333,
+      "workerCpu": 52,
+      "pgRssMb": 2621,
+      "pgCpu": 233,
+      "harnessRssMb": 329
+    },
+    {
+      "t": 69.4,
+      "succeeded": 2847,
+      "queued": 498,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 333,
+      "workerCpu": 52,
+      "pgRssMb": 2649,
+      "pgCpu": 233,
+      "harnessRssMb": 321
+    },
+    {
+      "t": 70.4,
+      "succeeded": 2916,
+      "queued": 445,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 333,
+      "workerCpu": 52,
+      "pgRssMb": 2681,
+      "pgCpu": 231,
+      "harnessRssMb": 315
+    },
+    {
+      "t": 71.4,
+      "succeeded": 2990,
+      "queued": 391,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 23
+      },
+      "workerRssMb": 334,
+      "workerCpu": 52,
+      "pgRssMb": 2712,
+      "pgCpu": 231,
+      "harnessRssMb": 308
+    },
+    {
+      "t": 72.5,
+      "succeeded": 3069,
+      "queued": 329,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 24
+      },
+      "workerRssMb": 426,
+      "workerCpu": 130,
+      "pgRssMb": 2764,
+      "pgCpu": 230,
+      "harnessRssMb": 341
+    },
+    {
+      "t": 73.5,
+      "succeeded": 3137,
+      "queued": 280,
+      "running": 2,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 452,
+      "workerCpu": 103,
+      "pgRssMb": 3004,
+      "pgCpu": 250,
+      "harnessRssMb": 317
+    },
+    {
+      "t": 74.6,
+      "succeeded": 3211,
+      "queued": 221,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 454,
+      "workerCpu": 92,
+      "pgRssMb": 3060,
+      "pgCpu": 246,
+      "harnessRssMb": 309
+    },
+    {
+      "t": 75.6,
+      "succeeded": 3280,
+      "queued": 168,
+      "running": 2,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 455,
+      "workerCpu": 83,
+      "pgRssMb": 3095,
+      "pgCpu": 244,
+      "harnessRssMb": 342
+    },
+    {
+      "t": 76.6,
+      "succeeded": 3348,
+      "queued": 114,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 459,
+      "workerCpu": 87,
+      "pgRssMb": 3193,
+      "pgCpu": 261,
+      "harnessRssMb": 327
+    },
+    {
+      "t": 77.7,
+      "succeeded": 3427,
+      "queued": 56,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 457,
+      "workerCpu": 83,
+      "pgRssMb": 3239,
+      "pgCpu": 253,
+      "harnessRssMb": 308
+    },
+    {
+      "t": 78.7,
+      "succeeded": 3490,
+      "queued": 7,
+      "running": 2,
+      "dead": 0,
+      "maxQueueRunning": 1,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 458,
+      "workerCpu": 83,
+      "pgRssMb": 3281,
+      "pgCpu": 255,
+      "harnessRssMb": 298
+    },
+    {
+      "t": 79.7,
+      "succeeded": 3502,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 458,
+      "workerCpu": 78,
+      "pgRssMb": 3292,
+      "pgCpu": 247,
+      "harnessRssMb": 307
+    },
+    {
+      "t": 80.7,
+      "succeeded": 3502,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 458,
+      "workerCpu": 74,
+      "pgRssMb": 3295,
+      "pgCpu": 241,
+      "harnessRssMb": 306
+    },
+    {
+      "t": 81.8,
+      "succeeded": 3502,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 458,
+      "workerCpu": 71,
+      "pgRssMb": 3302,
+      "pgCpu": 236,
+      "harnessRssMb": 306
+    },
+    {
+      "t": 82.8,
+      "succeeded": 3502,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 29
+      },
+      "workerRssMb": 458,
+      "workerCpu": 68,
+      "pgRssMb": 3306,
+      "pgCpu": 232,
+      "harnessRssMb": 311
+    },
+    {
+      "t": 83.8,
+      "succeeded": 3502,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 8
+      },
+      "workerRssMb": 458,
+      "workerCpu": 66,
+      "pgRssMb": 932,
+      "pgCpu": 57,
+      "harnessRssMb": 305
+    },
+    {
+      "t": 84.9,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 64,
+      "pgRssMb": 1506,
+      "pgCpu": 130,
+      "harnessRssMb": 305
+    },
+    {
+      "t": 85.9,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 62,
+      "pgRssMb": 1593,
+      "pgCpu": 138,
+      "harnessRssMb": 304
+    },
+    {
+      "t": 86.9,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 61,
+      "pgRssMb": 1627,
+      "pgCpu": 142,
+      "harnessRssMb": 302
+    },
+    {
+      "t": 87.9,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 59,
+      "pgRssMb": 1649,
+      "pgCpu": 143,
+      "harnessRssMb": 296
+    },
+    {
+      "t": 89,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 58,
+      "pgRssMb": 1661,
+      "pgCpu": 146,
+      "harnessRssMb": 332
+    },
+    {
+      "t": 90,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 57,
+      "pgRssMb": 1669,
+      "pgCpu": 149,
+      "harnessRssMb": 333
+    },
+    {
+      "t": 91,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 55,
+      "pgRssMb": 1675,
+      "pgCpu": 150,
+      "harnessRssMb": 325
+    },
+    {
+      "t": 92,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 54,
+      "pgRssMb": 1681,
+      "pgCpu": 151,
+      "harnessRssMb": 328
+    },
+    {
+      "t": 93.1,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 53,
+      "pgRssMb": 1684,
+      "pgCpu": 153,
+      "harnessRssMb": 330
+    },
+    {
+      "t": 94.1,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 52,
+      "pgRssMb": 1686,
+      "pgCpu": 153,
+      "harnessRssMb": 326
+    },
+    {
+      "t": 95.1,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 51,
+      "pgRssMb": 1688,
+      "pgCpu": 153,
+      "harnessRssMb": 322
+    },
+    {
+      "t": 96.1,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 51,
+      "pgRssMb": 1689,
+      "pgCpu": 153,
+      "harnessRssMb": 325
+    },
+    {
+      "t": 97.1,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 50,
+      "pgRssMb": 1690,
+      "pgCpu": 154,
+      "harnessRssMb": 317
+    },
+    {
+      "t": 98.2,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 49,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 318
+    },
+    {
+      "t": 99.2,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 48,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 316
+    },
+    {
+      "t": 100.2,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 47,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 320
+    },
+    {
+      "t": 101.2,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 47,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 327
+    },
+    {
+      "t": 102.3,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 46,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 337
+    },
+    {
+      "t": 103.3,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 46,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 331
+    },
+    {
+      "t": 104.3,
+      "succeeded": 3503,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 13
+      },
+      "workerRssMb": 458,
+      "workerCpu": 45,
+      "pgRssMb": 1691,
+      "pgCpu": 154,
+      "harnessRssMb": 335
+    },
+    {
+      "t": 105.3,
+      "succeeded": 3507,
+      "queued": 2366,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 17
+      },
+      "workerRssMb": 458,
+      "workerCpu": 44,
+      "pgRssMb": 1934,
+      "pgCpu": 235,
+      "harnessRssMb": 336
+    },
+    {
+      "t": 106.4,
+      "succeeded": 3638,
+      "queued": 2242,
+      "running": 9,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 27
+      },
+      "workerRssMb": 461,
+      "workerCpu": 45,
+      "pgRssMb": 2566,
+      "pgCpu": 262,
+      "harnessRssMb": 321
+    },
+    {
+      "t": 107.4,
+      "succeeded": 3793,
+      "queued": 2095,
+      "running": 5,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 28
+      },
+      "workerRssMb": 461,
+      "workerCpu": 46,
+      "pgRssMb": 2764,
+      "pgCpu": 260,
+      "harnessRssMb": 303
+    },
+    {
+      "t": 115,
+      "succeeded": 5008,
+      "queued": 953,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 468,
+      "workerCpu": 49,
+      "pgRssMb": 1763,
+      "pgCpu": 156,
+      "harnessRssMb": 310
+    },
+    {
+      "t": 116,
+      "succeeded": 5195,
+      "queued": 777,
+      "running": 7,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 471,
+      "workerCpu": 49,
+      "pgRssMb": 2195,
+      "pgCpu": 210,
+      "harnessRssMb": 333
+    },
+    {
+      "t": 117.1,
+      "succeeded": 5301,
+      "queued": 682,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 471,
+      "workerCpu": 50,
+      "pgRssMb": 2361,
+      "pgCpu": 223,
+      "harnessRssMb": 321
+    },
+    {
+      "t": 118.1,
+      "succeeded": 5373,
+      "queued": 613,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 472,
+      "workerCpu": 49,
+      "pgRssMb": 2437,
+      "pgCpu": 223,
+      "harnessRssMb": 311
+    },
+    {
+      "t": 119.1,
+      "succeeded": 5440,
+      "queued": 554,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30,
+        "null": 1
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2611,
+      "pgCpu": 245,
+      "harnessRssMb": 349
+    },
+    {
+      "t": 120.2,
+      "succeeded": 5490,
+      "queued": 506,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2564,
+      "pgCpu": 220,
+      "harnessRssMb": 328
+    },
+    {
+      "t": 121.2,
+      "succeeded": 5558,
+      "queued": 443,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2610,
+      "pgCpu": 219,
+      "harnessRssMb": 321
+    },
+    {
+      "t": 122.2,
+      "succeeded": 5631,
+      "queued": 377,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2652,
+      "pgCpu": 216,
+      "harnessRssMb": 310
+    },
+    {
+      "t": 123.2,
+      "succeeded": 5699,
+      "queued": 319,
+      "running": 2,
+      "dead": 0,
+      "maxQueueRunning": 2,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2682,
+      "pgCpu": 214,
+      "harnessRssMb": 301
+    },
+    {
+      "t": 124.3,
+      "succeeded": 5779,
+      "queued": 247,
+      "running": 3,
+      "dead": 0,
+      "maxQueueRunning": 3,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 473,
+      "workerCpu": 49,
+      "pgRssMb": 2730,
+      "pgCpu": 213,
+      "harnessRssMb": 329
+    },
+    {
+      "t": 125.3,
+      "succeeded": 5859,
+      "queued": 171,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 49,
+      "pgRssMb": 2769,
+      "pgCpu": 210,
+      "harnessRssMb": 318
+    },
+    {
+      "t": 126.3,
+      "succeeded": 5934,
+      "queued": 101,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 49,
+      "pgRssMb": 2807,
+      "pgCpu": 209,
+      "harnessRssMb": 304
+    },
+    {
+      "t": 127.4,
+      "succeeded": 6014,
+      "queued": 26,
+      "running": 4,
+      "dead": 0,
+      "maxQueueRunning": 4,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 49,
+      "pgRssMb": 2847,
+      "pgCpu": 208,
+      "harnessRssMb": 342
+    },
+    {
+      "t": 128.4,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 49,
+      "pgRssMb": 2879,
+      "pgCpu": 206,
+      "harnessRssMb": 334
+    },
+    {
+      "t": 129.4,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 48,
+      "pgRssMb": 2888,
+      "pgCpu": 204,
+      "harnessRssMb": 326
+    },
+    {
+      "t": 130.4,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 48,
+      "pgRssMb": 2893,
+      "pgCpu": 202,
+      "harnessRssMb": 325
+    },
+    {
+      "t": 131.5,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 47,
+      "pgRssMb": 2897,
+      "pgCpu": 201,
+      "harnessRssMb": 329
+    },
+    {
+      "t": 132.5,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 47,
+      "pgRssMb": 2899,
+      "pgCpu": 200,
+      "harnessRssMb": 332
+    },
+    {
+      "t": 133.5,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 46,
+      "pgRssMb": 2902,
+      "pgCpu": 198,
+      "harnessRssMb": 332
+    },
+    {
+      "t": 134.5,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 46,
+      "pgRssMb": 2904,
+      "pgCpu": 196,
+      "harnessRssMb": 330
+    },
+    {
+      "t": 135.6,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 45,
+      "pgRssMb": 2907,
+      "pgCpu": 195,
+      "harnessRssMb": 330
+    },
+    {
+      "t": 136.6,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 45,
+      "pgRssMb": 2909,
+      "pgCpu": 194,
+      "harnessRssMb": 318
+    },
+    {
+      "t": 137.6,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 45,
+      "pgRssMb": 2910,
+      "pgCpu": 193,
+      "harnessRssMb": 310
+    },
+    {
+      "t": 138.7,
+      "succeeded": 6047,
+      "queued": 0,
+      "running": 0,
+      "dead": 0,
+      "maxQueueRunning": 0,
+      "conns": {
+        "synodos": 3,
+        "synodos_app": 30
+      },
+      "workerRssMb": 474,
+      "workerCpu": 44,
+      "pgRssMb": 2910,
+      "pgCpu": 186,
+      "harnessRssMb": 322
+    }
   ]
- },
- "environment": {
-  "node": "v22.23.5",
-  "cpus": 4,
-  "cpuModel": "Intel(R) Xeon(R) Processor @ 2.10GHz",
-  "memGb": 16,
-  "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
-  "workerEnv": {
-   "APP_ENV": "test",
-   "LOG_LEVEL": "warn",
-   "DATABASE_URL": "postgres://synodos_app:synodos_app_local@localhost:5432/synodos_load_test",
-   "DATABASE_MIGRATION_URL": "postgres://synodos:synodos_local_dev@localhost:5432/synodos_load_test",
-   "WEB_ORIGIN": "http://localhost:3000",
-   "PUBLIC_WEB_URL": "http://localhost:3000",
-   "MAIL_TRANSPORT": "memory",
-   "AUTH_RATE_LIMIT_PER_MINUTE": "10000",
-   "INTEL_UNIVERSE": "2500",
-   "INTEL_PIPELINE_MODE": "off",
-   "INTEL_EVAL_INTERVAL_MS": "60000",
-   "INTEL_MAX_QUEUED_EVALUATIONS": "20000",
-   "WORKER_CONCURRENCY": "4",
-   "WORKER_BATCH_SIZE": "20",
-   "WORKER_LEASE_MS": "15000",
-   "WORKER_POLL_MS": "250",
-   "WORKER_SHUTDOWN_GRACE_MS": "10000",
-   "WORKER_QUEUE_RUNNING_CAP": "8",
-   "DATABASE_POOL_MAX": "8"
-  },
-  "queueLimit": 4,
-  "readConcurrency": 16
- },
- "dataClass": "SYNTHETIC",
- "timeline": {
-  "catalogSec": 14.6,
-  "windowStart": 17.7,
-  "windowEnd": 138.7,
-  "drainSec": 0.1,
-  "workersStopped": 3,
-  "exitCodes": [
-   0,
-   0,
-   0
-  ]
- },
- "throughput": {
-  "jobsPerSecondInWindow": 44.8,
-  "maxBacklog": 2366,
-  "finalBacklog": 0
- },
- "jobs": {
-  "total": 6047,
-  "succeeded": 6047,
-  "queued": 0,
-  "dead": 0,
-  "retried": 10,
-  "requeues": 0,
-  "defers": 50
- },
- "queueWaitMs": {
-  "p50": 7507,
-  "p95": 27881,
-  "p99": 32333,
-  "max": 33510
- },
- "byKind": [
-  {
-   "kind": "EVALUATE_PROPOSITION",
-   "n": 4742,
-   "p50": "9257",
-   "p95": "29085",
-   "run_p95": "84",
-   "run_max": 173
-  },
-  {
-   "kind": "DELIVER_ALERTS",
-   "n": 644,
-   "p50": "45",
-   "p95": "88",
-   "run_p95": "27",
-   "run_max": 66
-  },
-  {
-   "kind": "COMPUTE_FEATURES",
-   "n": 305,
-   "p50": "6256",
-   "p95": "10213",
-   "run_p95": "156",
-   "run_max": 348
-  },
-  {
-   "kind": "INGEST_INSTRUMENT",
-   "n": 305,
-   "p50": "3174",
-   "p95": "8916",
-   "run_p95": "383",
-   "run_max": 535
-  },
-  {
-   "kind": "SYNC_CATALOG",
-   "n": 35,
-   "p50": "2",
-   "p95": "6",
-   "run_p95": "2548",
-   "run_max": 3181
-  },
-  {
-   "kind": "LIFECYCLE_CHECK",
-   "n": 5,
-   "p50": "45",
-   "p95": "113",
-   "run_p95": "63",
-   "run_max": 68
-  },
-  {
-   "kind": "MONITOR_PAPER_EXITS",
-   "n": 3,
-   "p50": "121",
-   "p95": "3375",
-   "run_p95": "31",
-   "run_max": 32
-  },
-  {
-   "kind": "PLAN_EVALUATION",
-   "n": 3,
-   "p50": "82",
-   "p95": "117",
-   "run_p95": "162",
-   "run_max": 164
-  },
-  {
-   "kind": "PURGE_JOBS",
-   "n": 1,
-   "p50": "3766",
-   "p95": "3766",
-   "run_p95": "1",
-   "run_max": 1
-  },
-  {
-   "kind": "RESOLVE_MARKETS",
-   "n": 1,
-   "p50": "3744",
-   "p95": "3744",
-   "run_p95": "3",
-   "run_max": 3
-  },
-  {
-   "kind": "SCORE_SIGNALS",
-   "n": 1,
-   "p50": "3766",
-   "p95": "3766",
-   "run_p95": "8",
-   "run_max": 8
-  },
-  {
-   "kind": "SETTLE_PROPOSITIONS",
-   "n": 1,
-   "p50": "3766",
-   "p95": "3766",
-   "run_p95": "220",
-   "run_max": 220
-  },
-  {
-   "kind": "INGEST_OBSERVATIONS",
-   "n": 1,
-   "p50": "0",
-   "p95": "0",
-   "run_p95": "19",
-   "run_max": 19
-  }
- ],
- "queueFairness": [
-  {
-   "queue": "category:Crypto",
-   "done": 2886,
-   "wait_p95_s": "30.8"
-  },
-  {
-   "queue": "default",
-   "done": 695,
-   "wait_p95_s": "0.1"
-  },
-  {
-   "queue": "category:Culture",
-   "done": 390,
-   "wait_p95_s": "5.8"
-  },
-  {
-   "queue": "category:Politics",
-   "done": 390,
-   "wait_p95_s": "10.2"
-  },
-  {
-   "queue": "category:Economics",
-   "done": 386,
-   "wait_p95_s": "8.3"
-  },
-  {
-   "queue": "source:synthetic-exchange-v",
-   "done": 372,
-   "wait_p95_s": "10.2"
-  },
-  {
-   "queue": "category:Sports",
-   "done": 358,
-   "wait_p95_s": "13.0"
-  },
-  {
-   "queue": "category:Technology",
-   "done": 332,
-   "wait_p95_s": "14.2"
-  },
-  {
-   "queue": "source:synthetic-fix-universe",
-   "done": 178,
-   "wait_p95_s": "7.6"
-  },
-  {
-   "queue": "source:synthetic-exchange-w",
-   "done": 28,
-   "wait_p95_s": "2.9"
-  },
-  {
-   "queue": "source:synthetic-fix-restricted",
-   "done": 22,
-   "wait_p95_s": "3.4"
-  },
-  {
-   "queue": "source:synthetic-fix",
-   "done": 4,
-   "wait_p95_s": "1.2"
-  }
- ],
- "deadLetters": [],
- "integrity": {
-  "fairnessViolations": 0,
-  "maxSampledRunningPerQueue": 4,
-  "duplicateDedupeKeys": 0,
-  "duplicateEnqueueAttempts": 2220,
-  "duplicateEnqueueAccepted": 0,
-  "identicalConsecutiveSignalVersions": 0,
-  "duplicateAlerts": 0,
-  "runningAfterDrain": 0,
-  "heldByNobodyButRunning": 0
- },
- "api": {
-  "requests": 72010,
-  "requestsPerSecond": 595,
-  "status": {
-   "200": 71989,
-   "500": 21
-  },
-  "overall": {
-   "p50": 19.3,
-   "p95": 61.5,
-   "p99": 87.3,
-   "max": 7268.2
-  },
-  "byEndpoint": {
-   "signals:live": {
-    "n": 10288,
-    "p50": 26.1,
-    "p95": 76.2,
-    "p99": 99.9
-   },
-   "watchlist": {
-    "n": 10287,
-    "p50": 12.9,
-    "p95": 35.6,
-    "p99": 51.1
-   },
-   "signals:history": {
-    "n": 10287,
-    "p50": 26.2,
-    "p95": 74.6,
-    "p99": 98.5
-   },
-   "propositions:search": {
-    "n": 10287,
-    "p50": 17.8,
-    "p95": 47.1,
-    "p99": 65.1
-   },
-   "propositions:detail": {
-    "n": 10287,
-    "p50": 26.7,
-    "p95": 71.6,
-    "p99": 95.6
-   },
-   "propositions:page": {
-    "n": 10287,
-    "p50": 17.4,
-    "p95": 46.4,
-    "p99": 64.1
-   },
-   "alerts": {
-    "n": 10287,
-    "p50": 20,
-    "p95": 52.3,
-    "p99": 72.2
-   }
-  },
-  "errorsBySecond": {
-   "83": {
-    "n": 499,
-    "err": 8,
-    "worst": 167
-   },
-   "114": {
-    "n": 15,
-    "err": 13,
-    "worst": 7224
-   }
-  },
-  "cursorOrTransportErrors": []
- },
- "resources": {
-  "workerRssMbMax": 518,
-  "workerCpuPctMax": 272,
-  "postgresRssMbMax": 3306,
-  "postgresCpuPctMax": 290,
-  "harnessRssMbMax": 349,
-  "connectionsMax": 34,
-  "runtimeConnectionsMax": 30
- },
- "slowQueries": {
-  "over250ms": 0,
-  "worst": []
- },
- "plans": {
-  "claimCandidates": {
-   "ms": 0.69,
-   "nodes": [
-    "Limit",
-    "Sort",
-    "Aggregate",
-    "Seq Scan"
-   ]
-  },
-  "runningPerQueue": {
-   "ms": 0.04,
-   "nodes": [
-    "Aggregate",
-    "Index Scan(jobs_queue_running_idx)"
-   ]
-  },
-  "signalFeed": {
-   "ms": 0.04,
-   "nodes": [
-    "Limit",
-    "Index Scan(signals_feed_idx)"
-   ]
-  }
- },
- "faults": [
-  {
-   "fault": "SIGKILL worker",
-   "at": 53.8,
-   "heldJobs": 3,
-   "heldJobsFreedSec": 15.1,
-   "leaseMs": 15000
-  },
-  {
-   "fault": "terminate all runtime connections",
-   "at": 83.7,
-   "terminated": 29,
-   "dbBackSec": 0.4,
-   "probeJobDoneSec": 0.6,
-   "workersHeartbeating": 3,
-   "allWorkersHeartbeatingSec": 4.2
-  },
-  {
-   "fault": "postgresql restart",
-   "at": 107.8,
-   "restartSec": 7.1,
-   "dbBackSec": 7.4,
-   "probeJobDoneSec": 7.7,
-   "workersHeartbeating": 3,
-   "allWorkersHeartbeatingSec": 7.7
-  }
- ],
- "counts": {
-  "propositions": 2481,
-  "listings": 4317,
-  "observations": 63313,
-  "signals": 6041,
-  "signal_versions": 7331,
-  "alerts": 242,
-  "db_bytes": "140090391"
- },
- "samplerErrors": [],
- "workerLogTail": [
-  "w2: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.102Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"error\",\"message\":\"terminating connection due to administrator command\"},\"msg\":\"worker loop error (continuing)\"}",
-  "w2: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.109Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"error\",\"message\":\"the database system is shutting down\"},\"msg\":\"worker loop error (continuing)\"}",
-  "w1: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.296Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"Error\",\"message\":\"read ECONNRESET\"},\"msg\":\"worker loop error (continuing)\"}",
-  "w0: {\"level\":\"error\",\"time\":\"2026-11-30T22:22:03.319Z\",\"service\":\"synodos-worker\",\"err\":{\"name\":\"Error\",\"message\":\"connect ECONNREFUSED 127.0.0.1:5432\"},\"msg\":\"worker loop error (continuing)\"}"
- ],
- "samples": [
-  {
-   "t": 0.6,
-   "succeeded": 0,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3
-   },
-   "workerRssMb": 106,
-   "workerCpu": 200,
-   "pgRssMb": 556,
-   "pgCpu": 0,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 1.7,
-   "succeeded": 87,
-   "queued": 305,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 355,
-   "workerCpu": 230,
-   "pgRssMb": 922,
-   "pgCpu": 67,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 2.7,
-   "succeeded": 113,
-   "queued": 300,
-   "running": 8,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 426,
-   "workerCpu": 265,
-   "pgRssMb": 967,
-   "pgCpu": 42,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 3.7,
-   "succeeded": 148,
-   "queued": 296,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 444,
-   "workerCpu": 271,
-   "pgRssMb": 991,
-   "pgCpu": 39,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 4.7,
-   "succeeded": 181,
-   "queued": 287,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 463,
-   "workerCpu": 272,
-   "pgRssMb": 1009,
-   "pgCpu": 37,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 5.7,
-   "succeeded": 212,
-   "queued": 275,
-   "running": 9,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 477,
-   "workerCpu": 269,
-   "pgRssMb": 1029,
-   "pgCpu": 36,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 6.7,
-   "succeeded": 237,
-   "queued": 273,
-   "running": 10,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12,
-    "null": 1
-   },
-   "workerRssMb": 493,
-   "workerCpu": 268,
-   "pgRssMb": 1067,
-   "pgCpu": 69,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 7.8,
-   "succeeded": 270,
-   "queued": 271,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 504,
-   "workerCpu": 265,
-   "pgRssMb": 1062,
-   "pgCpu": 35,
-   "harnessRssMb": 101
-  },
-  {
-   "t": 8.8,
-   "succeeded": 297,
-   "queued": 269,
-   "running": 9,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 502,
-   "workerCpu": 265,
-   "pgRssMb": 1076,
-   "pgCpu": 35,
-   "harnessRssMb": 86
-  },
-  {
-   "t": 9.8,
-   "succeeded": 344,
-   "queued": 250,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 506,
-   "workerCpu": 266,
-   "pgRssMb": 1090,
-   "pgCpu": 35,
-   "harnessRssMb": 86
-  },
-  {
-   "t": 10.8,
-   "succeeded": 391,
-   "queued": 222,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 505,
-   "workerCpu": 267,
-   "pgRssMb": 1107,
-   "pgCpu": 36,
-   "harnessRssMb": 86
-  },
-  {
-   "t": 11.9,
-   "succeeded": 486,
-   "queued": 134,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 507,
-   "workerCpu": 263,
-   "pgRssMb": 1124,
-   "pgCpu": 37,
-   "harnessRssMb": 87
-  },
-  {
-   "t": 12.9,
-   "succeeded": 538,
-   "queued": 83,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 510,
-   "workerCpu": 258,
-   "pgRssMb": 1138,
-   "pgCpu": 37,
-   "harnessRssMb": 87
-  },
-  {
-   "t": 13.9,
-   "succeeded": 587,
-   "queued": 37,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 510,
-   "workerCpu": 252,
-   "pgRssMb": 1151,
-   "pgCpu": 37,
-   "harnessRssMb": 87
-  },
-  {
-   "t": 14.9,
-   "succeeded": 630,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 12
-   },
-   "workerRssMb": 517,
-   "workerCpu": 245,
-   "pgRssMb": 1161,
-   "pgCpu": 37,
-   "harnessRssMb": 88
-  },
-  {
-   "t": 15.9,
-   "succeeded": 633,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 518,
-   "workerCpu": 231,
-   "pgRssMb": 1206,
-   "pgCpu": 64,
-   "harnessRssMb": 121
-  },
-  {
-   "t": 17,
-   "succeeded": 637,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 518,
-   "workerCpu": 219,
-   "pgRssMb": 1218,
-   "pgCpu": 67,
-   "harnessRssMb": 137
-  },
-  {
-   "t": 18,
-   "succeeded": 640,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 518,
-   "workerCpu": 208,
-   "pgRssMb": 1570,
-   "pgCpu": 136,
-   "harnessRssMb": 159
-  },
-  {
-   "t": 19,
-   "succeeded": 643,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 518,
-   "workerCpu": 198,
-   "pgRssMb": 1618,
-   "pgCpu": 171,
-   "harnessRssMb": 198
-  },
-  {
-   "t": 20,
-   "succeeded": 646,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 518,
-   "workerCpu": 189,
-   "pgRssMb": 1646,
-   "pgCpu": 180,
-   "harnessRssMb": 223
-  },
-  {
-   "t": 21,
-   "succeeded": 649,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 513,
-   "workerCpu": 180,
-   "pgRssMb": 1671,
-   "pgCpu": 186,
-   "harnessRssMb": 223
-  },
-  {
-   "t": 22.1,
-   "succeeded": 652,
-   "queued": 0,
-   "running": 1,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 173,
-   "pgRssMb": 1701,
-   "pgCpu": 189,
-   "harnessRssMb": 237
-  },
-  {
-   "t": 23.1,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 165,
-   "pgRssMb": 1704,
-   "pgCpu": 194,
-   "harnessRssMb": 240
-  },
-  {
-   "t": 24.1,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 158,
-   "pgRssMb": 1705,
-   "pgCpu": 199,
-   "harnessRssMb": 243
-  },
-  {
-   "t": 25.1,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 152,
-   "pgRssMb": 1705,
-   "pgCpu": 203,
-   "harnessRssMb": 253
-  },
-  {
-   "t": 26.1,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 146,
-   "pgRssMb": 1705,
-   "pgCpu": 205,
-   "harnessRssMb": 254
-  },
-  {
-   "t": 27.2,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 140,
-   "pgRssMb": 1705,
-   "pgCpu": 205,
-   "harnessRssMb": 254
-  },
-  {
-   "t": 28.2,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 135,
-   "pgRssMb": 1705,
-   "pgCpu": 207,
-   "harnessRssMb": 254
-  },
-  {
-   "t": 29.2,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 130,
-   "pgRssMb": 1705,
-   "pgCpu": 207,
-   "harnessRssMb": 254
-  },
-  {
-   "t": 30.2,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 126,
-   "pgRssMb": 1705,
-   "pgCpu": 208,
-   "harnessRssMb": 254
-  },
-  {
-   "t": 31.2,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 121,
-   "pgRssMb": 1705,
-   "pgCpu": 209,
-   "harnessRssMb": 255
-  },
-  {
-   "t": 32.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 118,
-   "pgRssMb": 1705,
-   "pgCpu": 209,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 33.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 114,
-   "pgRssMb": 1705,
-   "pgCpu": 210,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 34.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 110,
-   "pgRssMb": 1706,
-   "pgCpu": 210,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 35.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 107,
-   "pgRssMb": 1705,
-   "pgCpu": 210,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 36.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 104,
-   "pgRssMb": 1706,
-   "pgCpu": 211,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 37.3,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 101,
-   "pgRssMb": 1705,
-   "pgCpu": 211,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 38.4,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 99,
-   "pgRssMb": 1705,
-   "pgCpu": 211,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 39.4,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 96,
-   "pgRssMb": 1705,
-   "pgCpu": 211,
-   "harnessRssMb": 256
-  },
-  {
-   "t": 40.4,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 94,
-   "pgRssMb": 1706,
-   "pgCpu": 211,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 41.4,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 511,
-   "workerCpu": 91,
-   "pgRssMb": 1705,
-   "pgCpu": 211,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 42.4,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 450,
-   "workerCpu": 89,
-   "pgRssMb": 1706,
-   "pgCpu": 210,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 43.5,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 21
-   },
-   "workerRssMb": 450,
-   "workerCpu": 87,
-   "pgRssMb": 1706,
-   "pgCpu": 210,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 44.5,
-   "succeeded": 653,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 19
-   },
-   "workerRssMb": 450,
-   "workerCpu": 85,
-   "pgRssMb": 1611,
-   "pgCpu": 208,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 45.5,
-   "succeeded": 664,
-   "queued": 2355,
-   "running": 8,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 19
-   },
-   "workerRssMb": 463,
-   "workerCpu": 84,
-   "pgRssMb": 1643,
-   "pgCpu": 249,
-   "harnessRssMb": 258
-  },
-  {
-   "t": 46.6,
-   "succeeded": 788,
-   "queued": 2256,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 26
-   },
-   "workerRssMb": 484,
-   "workerCpu": 84,
-   "pgRssMb": 1910,
-   "pgCpu": 282,
-   "harnessRssMb": 274
-  },
-  {
-   "t": 47.6,
-   "succeeded": 908,
-   "queued": 2148,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 485,
-   "workerCpu": 84,
-   "pgRssMb": 2079,
-   "pgCpu": 284,
-   "harnessRssMb": 297
-  },
-  {
-   "t": 48.7,
-   "succeeded": 1066,
-   "queued": 2010,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 485,
-   "workerCpu": 84,
-   "pgRssMb": 2185,
-   "pgCpu": 281,
-   "harnessRssMb": 291
-  },
-  {
-   "t": 49.7,
-   "succeeded": 1214,
-   "queued": 1879,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 485,
-   "workerCpu": 84,
-   "pgRssMb": 2271,
-   "pgCpu": 276,
-   "harnessRssMb": 311
-  },
-  {
-   "t": 50.8,
-   "succeeded": 1320,
-   "queued": 1782,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 485,
-   "workerCpu": 83,
-   "pgRssMb": 2340,
-   "pgCpu": 271,
-   "harnessRssMb": 291
-  },
-  {
-   "t": 51.8,
-   "succeeded": 1479,
-   "queued": 1633,
-   "running": 8,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 485,
-   "workerCpu": 83,
-   "pgRssMb": 2437,
-   "pgCpu": 272,
-   "harnessRssMb": 319
-  },
-  {
-   "t": 52.8,
-   "succeeded": 1633,
-   "queued": 1509,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 486,
-   "workerCpu": 83,
-   "pgRssMb": 2516,
-   "pgCpu": 269,
-   "harnessRssMb": 299
-  },
-  {
-   "t": 53.9,
-   "succeeded": 1774,
-   "queued": 1385,
-   "running": 8,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 316,
-   "workerCpu": 55,
-   "pgRssMb": 2135,
-   "pgCpu": 232,
-   "harnessRssMb": 325
-  },
-  {
-   "t": 54.9,
-   "succeeded": 1897,
-   "queued": 1279,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 324,
-   "workerCpu": 55,
-   "pgRssMb": 2188,
-   "pgCpu": 232,
-   "harnessRssMb": 308
-  },
-  {
-   "t": 55.9,
-   "succeeded": 2008,
-   "queued": 1180,
-   "running": 8,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 328,
-   "workerCpu": 55,
-   "pgRssMb": 2233,
-   "pgCpu": 232,
-   "harnessRssMb": 297
-  },
-  {
-   "t": 57,
-   "succeeded": 2110,
-   "queued": 1096,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 329,
-   "workerCpu": 55,
-   "pgRssMb": 2269,
-   "pgCpu": 231,
-   "harnessRssMb": 321
-  },
-  {
-   "t": 58,
-   "succeeded": 2186,
-   "queued": 1029,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 329,
-   "workerCpu": 55,
-   "pgRssMb": 2299,
-   "pgCpu": 231,
-   "harnessRssMb": 300
-  },
-  {
-   "t": 59,
-   "succeeded": 2273,
-   "queued": 954,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 22
-   },
-   "workerRssMb": 330,
-   "workerCpu": 54,
-   "pgRssMb": 2335,
-   "pgCpu": 230,
-   "harnessRssMb": 322
-  },
-  {
-   "t": 60.1,
-   "succeeded": 2362,
-   "queued": 883,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 330,
-   "workerCpu": 54,
-   "pgRssMb": 2418,
-   "pgCpu": 241,
-   "harnessRssMb": 303
-  },
-  {
-   "t": 61.1,
-   "succeeded": 2414,
-   "queued": 840,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 330,
-   "workerCpu": 54,
-   "pgRssMb": 2440,
-   "pgCpu": 236,
-   "harnessRssMb": 326
-  },
-  {
-   "t": 62.1,
-   "succeeded": 2462,
-   "queued": 806,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 331,
-   "workerCpu": 54,
-   "pgRssMb": 2464,
-   "pgCpu": 234,
-   "harnessRssMb": 303
-  },
-  {
-   "t": 63.2,
-   "succeeded": 2514,
-   "queued": 764,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 331,
-   "workerCpu": 54,
-   "pgRssMb": 2485,
-   "pgCpu": 234,
-   "harnessRssMb": 324
-  },
-  {
-   "t": 64.2,
-   "succeeded": 2568,
-   "queued": 722,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 331,
-   "workerCpu": 53,
-   "pgRssMb": 2507,
-   "pgCpu": 235,
-   "harnessRssMb": 310
-  },
-  {
-   "t": 65.2,
-   "succeeded": 2621,
-   "queued": 677,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 332,
-   "workerCpu": 53,
-   "pgRssMb": 2534,
-   "pgCpu": 234,
-   "harnessRssMb": 297
-  },
-  {
-   "t": 66.3,
-   "succeeded": 2677,
-   "queued": 634,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 332,
-   "workerCpu": 53,
-   "pgRssMb": 2558,
-   "pgCpu": 234,
-   "harnessRssMb": 322
-  },
-  {
-   "t": 67.3,
-   "succeeded": 2722,
-   "queued": 594,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23,
-    "null": 1
-   },
-   "workerRssMb": 332,
-   "workerCpu": 53,
-   "pgRssMb": 2688,
-   "pgCpu": 290,
-   "harnessRssMb": 295
-  },
-  {
-   "t": 68.3,
-   "succeeded": 2779,
-   "queued": 548,
-   "running": 6,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 333,
-   "workerCpu": 52,
-   "pgRssMb": 2621,
-   "pgCpu": 233,
-   "harnessRssMb": 329
-  },
-  {
-   "t": 69.4,
-   "succeeded": 2847,
-   "queued": 498,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 333,
-   "workerCpu": 52,
-   "pgRssMb": 2649,
-   "pgCpu": 233,
-   "harnessRssMb": 321
-  },
-  {
-   "t": 70.4,
-   "succeeded": 2916,
-   "queued": 445,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 333,
-   "workerCpu": 52,
-   "pgRssMb": 2681,
-   "pgCpu": 231,
-   "harnessRssMb": 315
-  },
-  {
-   "t": 71.4,
-   "succeeded": 2990,
-   "queued": 391,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 23
-   },
-   "workerRssMb": 334,
-   "workerCpu": 52,
-   "pgRssMb": 2712,
-   "pgCpu": 231,
-   "harnessRssMb": 308
-  },
-  {
-   "t": 72.5,
-   "succeeded": 3069,
-   "queued": 329,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 24
-   },
-   "workerRssMb": 426,
-   "workerCpu": 130,
-   "pgRssMb": 2764,
-   "pgCpu": 230,
-   "harnessRssMb": 341
-  },
-  {
-   "t": 73.5,
-   "succeeded": 3137,
-   "queued": 280,
-   "running": 2,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 452,
-   "workerCpu": 103,
-   "pgRssMb": 3004,
-   "pgCpu": 250,
-   "harnessRssMb": 317
-  },
-  {
-   "t": 74.6,
-   "succeeded": 3211,
-   "queued": 221,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 454,
-   "workerCpu": 92,
-   "pgRssMb": 3060,
-   "pgCpu": 246,
-   "harnessRssMb": 309
-  },
-  {
-   "t": 75.6,
-   "succeeded": 3280,
-   "queued": 168,
-   "running": 2,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 455,
-   "workerCpu": 83,
-   "pgRssMb": 3095,
-   "pgCpu": 244,
-   "harnessRssMb": 342
-  },
-  {
-   "t": 76.6,
-   "succeeded": 3348,
-   "queued": 114,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 459,
-   "workerCpu": 87,
-   "pgRssMb": 3193,
-   "pgCpu": 261,
-   "harnessRssMb": 327
-  },
-  {
-   "t": 77.7,
-   "succeeded": 3427,
-   "queued": 56,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 457,
-   "workerCpu": 83,
-   "pgRssMb": 3239,
-   "pgCpu": 253,
-   "harnessRssMb": 308
-  },
-  {
-   "t": 78.7,
-   "succeeded": 3490,
-   "queued": 7,
-   "running": 2,
-   "dead": 0,
-   "maxQueueRunning": 1,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 458,
-   "workerCpu": 83,
-   "pgRssMb": 3281,
-   "pgCpu": 255,
-   "harnessRssMb": 298
-  },
-  {
-   "t": 79.7,
-   "succeeded": 3502,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 458,
-   "workerCpu": 78,
-   "pgRssMb": 3292,
-   "pgCpu": 247,
-   "harnessRssMb": 307
-  },
-  {
-   "t": 80.7,
-   "succeeded": 3502,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 458,
-   "workerCpu": 74,
-   "pgRssMb": 3295,
-   "pgCpu": 241,
-   "harnessRssMb": 306
-  },
-  {
-   "t": 81.8,
-   "succeeded": 3502,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 458,
-   "workerCpu": 71,
-   "pgRssMb": 3302,
-   "pgCpu": 236,
-   "harnessRssMb": 306
-  },
-  {
-   "t": 82.8,
-   "succeeded": 3502,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 29
-   },
-   "workerRssMb": 458,
-   "workerCpu": 68,
-   "pgRssMb": 3306,
-   "pgCpu": 232,
-   "harnessRssMb": 311
-  },
-  {
-   "t": 83.8,
-   "succeeded": 3502,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 8
-   },
-   "workerRssMb": 458,
-   "workerCpu": 66,
-   "pgRssMb": 932,
-   "pgCpu": 57,
-   "harnessRssMb": 305
-  },
-  {
-   "t": 84.9,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 64,
-   "pgRssMb": 1506,
-   "pgCpu": 130,
-   "harnessRssMb": 305
-  },
-  {
-   "t": 85.9,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 62,
-   "pgRssMb": 1593,
-   "pgCpu": 138,
-   "harnessRssMb": 304
-  },
-  {
-   "t": 86.9,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 61,
-   "pgRssMb": 1627,
-   "pgCpu": 142,
-   "harnessRssMb": 302
-  },
-  {
-   "t": 87.9,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 59,
-   "pgRssMb": 1649,
-   "pgCpu": 143,
-   "harnessRssMb": 296
-  },
-  {
-   "t": 89,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 58,
-   "pgRssMb": 1661,
-   "pgCpu": 146,
-   "harnessRssMb": 332
-  },
-  {
-   "t": 90,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 57,
-   "pgRssMb": 1669,
-   "pgCpu": 149,
-   "harnessRssMb": 333
-  },
-  {
-   "t": 91,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 55,
-   "pgRssMb": 1675,
-   "pgCpu": 150,
-   "harnessRssMb": 325
-  },
-  {
-   "t": 92,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 54,
-   "pgRssMb": 1681,
-   "pgCpu": 151,
-   "harnessRssMb": 328
-  },
-  {
-   "t": 93.1,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 53,
-   "pgRssMb": 1684,
-   "pgCpu": 153,
-   "harnessRssMb": 330
-  },
-  {
-   "t": 94.1,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 52,
-   "pgRssMb": 1686,
-   "pgCpu": 153,
-   "harnessRssMb": 326
-  },
-  {
-   "t": 95.1,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 51,
-   "pgRssMb": 1688,
-   "pgCpu": 153,
-   "harnessRssMb": 322
-  },
-  {
-   "t": 96.1,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 51,
-   "pgRssMb": 1689,
-   "pgCpu": 153,
-   "harnessRssMb": 325
-  },
-  {
-   "t": 97.1,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 50,
-   "pgRssMb": 1690,
-   "pgCpu": 154,
-   "harnessRssMb": 317
-  },
-  {
-   "t": 98.2,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 49,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 318
-  },
-  {
-   "t": 99.2,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 48,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 316
-  },
-  {
-   "t": 100.2,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 47,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 320
-  },
-  {
-   "t": 101.2,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 47,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 327
-  },
-  {
-   "t": 102.3,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 46,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 337
-  },
-  {
-   "t": 103.3,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 46,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 331
-  },
-  {
-   "t": 104.3,
-   "succeeded": 3503,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 13
-   },
-   "workerRssMb": 458,
-   "workerCpu": 45,
-   "pgRssMb": 1691,
-   "pgCpu": 154,
-   "harnessRssMb": 335
-  },
-  {
-   "t": 105.3,
-   "succeeded": 3507,
-   "queued": 2366,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 17
-   },
-   "workerRssMb": 458,
-   "workerCpu": 44,
-   "pgRssMb": 1934,
-   "pgCpu": 235,
-   "harnessRssMb": 336
-  },
-  {
-   "t": 106.4,
-   "succeeded": 3638,
-   "queued": 2242,
-   "running": 9,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 27
-   },
-   "workerRssMb": 461,
-   "workerCpu": 45,
-   "pgRssMb": 2566,
-   "pgCpu": 262,
-   "harnessRssMb": 321
-  },
-  {
-   "t": 107.4,
-   "succeeded": 3793,
-   "queued": 2095,
-   "running": 5,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 28
-   },
-   "workerRssMb": 461,
-   "workerCpu": 46,
-   "pgRssMb": 2764,
-   "pgCpu": 260,
-   "harnessRssMb": 303
-  },
-  {
-   "t": 115,
-   "succeeded": 5008,
-   "queued": 953,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 468,
-   "workerCpu": 49,
-   "pgRssMb": 1763,
-   "pgCpu": 156,
-   "harnessRssMb": 310
-  },
-  {
-   "t": 116,
-   "succeeded": 5195,
-   "queued": 777,
-   "running": 7,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 471,
-   "workerCpu": 49,
-   "pgRssMb": 2195,
-   "pgCpu": 210,
-   "harnessRssMb": 333
-  },
-  {
-   "t": 117.1,
-   "succeeded": 5301,
-   "queued": 682,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 471,
-   "workerCpu": 50,
-   "pgRssMb": 2361,
-   "pgCpu": 223,
-   "harnessRssMb": 321
-  },
-  {
-   "t": 118.1,
-   "succeeded": 5373,
-   "queued": 613,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 472,
-   "workerCpu": 49,
-   "pgRssMb": 2437,
-   "pgCpu": 223,
-   "harnessRssMb": 311
-  },
-  {
-   "t": 119.1,
-   "succeeded": 5440,
-   "queued": 554,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30,
-    "null": 1
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2611,
-   "pgCpu": 245,
-   "harnessRssMb": 349
-  },
-  {
-   "t": 120.2,
-   "succeeded": 5490,
-   "queued": 506,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2564,
-   "pgCpu": 220,
-   "harnessRssMb": 328
-  },
-  {
-   "t": 121.2,
-   "succeeded": 5558,
-   "queued": 443,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2610,
-   "pgCpu": 219,
-   "harnessRssMb": 321
-  },
-  {
-   "t": 122.2,
-   "succeeded": 5631,
-   "queued": 377,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2652,
-   "pgCpu": 216,
-   "harnessRssMb": 310
-  },
-  {
-   "t": 123.2,
-   "succeeded": 5699,
-   "queued": 319,
-   "running": 2,
-   "dead": 0,
-   "maxQueueRunning": 2,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2682,
-   "pgCpu": 214,
-   "harnessRssMb": 301
-  },
-  {
-   "t": 124.3,
-   "succeeded": 5779,
-   "queued": 247,
-   "running": 3,
-   "dead": 0,
-   "maxQueueRunning": 3,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 473,
-   "workerCpu": 49,
-   "pgRssMb": 2730,
-   "pgCpu": 213,
-   "harnessRssMb": 329
-  },
-  {
-   "t": 125.3,
-   "succeeded": 5859,
-   "queued": 171,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 49,
-   "pgRssMb": 2769,
-   "pgCpu": 210,
-   "harnessRssMb": 318
-  },
-  {
-   "t": 126.3,
-   "succeeded": 5934,
-   "queued": 101,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 49,
-   "pgRssMb": 2807,
-   "pgCpu": 209,
-   "harnessRssMb": 304
-  },
-  {
-   "t": 127.4,
-   "succeeded": 6014,
-   "queued": 26,
-   "running": 4,
-   "dead": 0,
-   "maxQueueRunning": 4,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 49,
-   "pgRssMb": 2847,
-   "pgCpu": 208,
-   "harnessRssMb": 342
-  },
-  {
-   "t": 128.4,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 49,
-   "pgRssMb": 2879,
-   "pgCpu": 206,
-   "harnessRssMb": 334
-  },
-  {
-   "t": 129.4,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 48,
-   "pgRssMb": 2888,
-   "pgCpu": 204,
-   "harnessRssMb": 326
-  },
-  {
-   "t": 130.4,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 48,
-   "pgRssMb": 2893,
-   "pgCpu": 202,
-   "harnessRssMb": 325
-  },
-  {
-   "t": 131.5,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 47,
-   "pgRssMb": 2897,
-   "pgCpu": 201,
-   "harnessRssMb": 329
-  },
-  {
-   "t": 132.5,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 47,
-   "pgRssMb": 2899,
-   "pgCpu": 200,
-   "harnessRssMb": 332
-  },
-  {
-   "t": 133.5,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 46,
-   "pgRssMb": 2902,
-   "pgCpu": 198,
-   "harnessRssMb": 332
-  },
-  {
-   "t": 134.5,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 46,
-   "pgRssMb": 2904,
-   "pgCpu": 196,
-   "harnessRssMb": 330
-  },
-  {
-   "t": 135.6,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 45,
-   "pgRssMb": 2907,
-   "pgCpu": 195,
-   "harnessRssMb": 330
-  },
-  {
-   "t": 136.6,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 45,
-   "pgRssMb": 2909,
-   "pgCpu": 194,
-   "harnessRssMb": 318
-  },
-  {
-   "t": 137.6,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 45,
-   "pgRssMb": 2910,
-   "pgCpu": 193,
-   "harnessRssMb": 310
-  },
-  {
-   "t": 138.7,
-   "succeeded": 6047,
-   "queued": 0,
-   "running": 0,
-   "dead": 0,
-   "maxQueueRunning": 0,
-   "conns": {
-    "synodos": 3,
-    "synodos_app": 30
-   },
-   "workerRssMb": 474,
-   "workerCpu": 44,
-   "pgRssMb": 2910,
-   "pgCpu": 186,
-   "harnessRssMb": 322
-  }
- ]
 }

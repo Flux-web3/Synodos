@@ -11,11 +11,18 @@ export const TEST_ADMIN_DATABASE_URL =
   'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
 
 /**
- * A per-file clone of the migrated test database (globalSetup copies it before any test runs). Use it for
- * files whose assertions depend on pipeline state that other files change by moving the injected clock
- * (the shared database is not monotonic in time across files). Names keep the `_test` suffix guard.
+ * Per-file database clones: each suite gets a migrated and seeded isolated database.
+ * Names keep the mandatory _test suffix.
  */
-export const ISOLATED_DATABASES = ['rights', 'platform', 'fairness', 'alerts', 'loop'] as const;
+export const ISOLATED_DATABASES = [
+  'rights',
+  'platform',
+  'fairness',
+  'alerts',
+  'loop',
+  'fundamental',
+  'eventstudy',
+] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);
   u.pathname = u.pathname.replace(/_test$/, `_${name}_test`);
@@ -33,7 +40,6 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     MAIL_TRANSPORT: 'memory',
     AUTH_RATE_LIMIT_PER_MINUTE: '1000',
     PROVIDER_TIMEOUT_MS: '500',
-    // Lets the whole suite run through a transaction-mode pooler (CI: PgBouncer, see ci.yml).
     ...(process.env.DATABASE_POOL_MODE
       ? { DATABASE_POOL_MODE: process.env.DATABASE_POOL_MODE }
       : {}),
