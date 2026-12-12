@@ -123,7 +123,7 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           '  JOIN intel_source_observations o ON o.observation_id = eo.observation_id',
           '  JOIN intel_content_sources s ON s.source_id = o.source_id',
           '  JOIN LATERAL (',
-          '    SELECT status, effective_at, expires_at, revoked_at, can_derive, can_display_title, can_retain_history, attribution_text',
+          '    SELECT status, effective_at, expires_at, revoked_at, can_derive, can_display_title, can_display_derived, can_retain_history, attribution_text',
           '      FROM intel_source_rights sr WHERE sr.source_id = o.source_id ORDER BY version DESC LIMIT 1',
           '  ) r ON true',
           " WHERE eo.event_id = ANY($1::uuid[]) AND s.enabled = true AND r.status = 'APPROVED'",
