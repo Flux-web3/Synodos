@@ -36,6 +36,21 @@ describe('deterministic event study', () => {
     expect(result.maxAdverseExcursion).toBeLessThan(0);
   });
 
+  it('excludes a candle that straddles an intra-candle event anchor', () => {
+    const result = calculateEventStudy({
+      bars: bars(start, [100, 101, 102, 103, 104, 105, 106, 107]),
+      anchorAt: new Date(start + 7 * 60_000).toISOString(),
+      timeframeSec: 300,
+      preBars: 2,
+      postBars: 2,
+    });
+
+    expect(result.qualityStatus).toBe('VALID');
+    expect(result.preBarCount).toBe(2);
+    expect(result.postBarCount).toBe(2);
+    expect(result.postReturn).toBeCloseTo(104 / 101 - 1, 10);
+  });
+
   it('abstains on insufficient bars and does not expose partial metrics', () => {
     const result = calculateEventStudy({
       bars: bars(start, [100, 101, 102]),

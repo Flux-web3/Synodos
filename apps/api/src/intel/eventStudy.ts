@@ -81,19 +81,26 @@ export function calculateEventStudy(input: {
     seen.add(timestamp);
   }
 
-  // observed_at is the candle close time; the first post-event candle must close strictly after the anchor.
-  const firstPostIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) > anchor);
+  // observed_at is the candle close time. Exclude a candle that straddles the event anchor;
+  // the first post-event bar must cover a full interval after the event.
+  const stepMs = input.timeframeSec * 1000;
+  const firstPostIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) >= anchor + stepMs);
   const pre = firstPostIndex < 0
     ? []
     : bars.slice(Math.max(0, firstPostIndex - input.preBars), firstPostIndex);
   const post = firstPostIndex < 0 ? [] : bars.slice(firstPostIndex, firstPostIndex + input.postBars);
-  const combined = [...pre, ...post];
-  const stepMs = input.timeframeSec * 1000;
-  const contiguous = combined.every(
-    (bar, index) =>
-      index === 0 ||
-      Date.parse(bar.observedAt) - Date.parse(combined[index - 1]!.observedAt) === stepMs,
-  );
+  const seriesContiguous = (series: EventStudyBar[]) =>
+    series.every(
+      (bar, index) =>
+        index === 0 ||
+        Date.parse(bar.observedAt) - Date.parse(series[index - 1]!.observedAt) === stepMs,
+    );
+  const boundarySteps = pre.length > 0 && post.length > 0
+    ? (Date.parse(post[0]!.observedAt) - Date.parse(pre[pre.length - 1]!.observedAt)) / stepMs
+    : null;
+  // The boundary spans one interval for an aligned event or two when the straddling candle is skipped.
+  const boundaryContiguous = boundarySteps === null || (Number.isInteger(boundarySteps) && boundarySteps >= 1 && boundarySteps <= 2);
+  const contiguous = seriesContiguous(pre) && seriesContiguous(post) && boundaryContiguous;
   const incomplete = pre.length !== input.preBars || post.length !== input.postBars;
   const gap = !contiguous || incomplete;
 

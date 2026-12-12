@@ -562,7 +562,7 @@ export async function executeEventStudy(
            FROM market_observations
           WHERE instrument_id = $1
             AND timeframe_sec = $2
-            AND observed_at > $3
+            AND observed_at >= ($3::timestamptz + ($2 * interval '1 second'))
             AND observed_at <= $4
           ORDER BY observed_at ASC
           LIMIT $6
