@@ -6,8 +6,8 @@ import {
   recordCanonicalEvent, recordEventAssetLink, recordSourceObservation, validateSourceObservation,
   type CanonicalEventInput, type SourceRightsPolicy,
 } from '../src/intel/fundamentalEvents';
-import { createFundamentalEventHandlers, makeFundamentalFixtureJob, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
-import type { JobContext } from '../src/intel/jobs';
+import { createFundamentalEventHandlers, type FundamentalEventAdapter } from '../src/intel/eventIngestion';
+import type { JobContext, JobRow } from '../src/intel/jobs';
 import { makeApp, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
@@ -36,6 +36,15 @@ function observationInput(sourceId: string, overrides: Record<string, unknown> =
   };
 }
 
+function fixtureJob(payload: Record<string, unknown>, id: string): JobRow {
+  return {
+    id, kind: 'INGEST_FUNDAMENTAL_EVENTS', payload, attempts: 1, max_attempts: 5,
+    lease_token: '00000000-0000-4000-8000-000000000001',
+    queue: 'fundamental:fixture', priority: 12,
+    correlation_id: 'fundamental-fixture', defer_count: 0,
+  };
+}
+
 describe('fundamental event contracts', () => {
   it('fails closed for suspended, expired and purpose-incomplete rights', () => {
     expect(() => assertRightsPolicyCurrent(policy('feed-a', { status: 'SUSPENDED' }), NOW, 'INGEST'))
@@ -58,6 +67,10 @@ describe('fundamental event contracts', () => {
     expect(() => validateSourceObservation(
       { ...observationInput('feed-a'), rawArticleBody: 'must not be accepted' }, policy('feed-a'), NOW,
     )).toThrow();
+    expect(() => validateSourceObservation(
+      observationInput('feed-a', { dataClass: 'REPLAY' }),
+      policy('feed-a', { canHistoricalReplay: false }), NOW,
+    )).toThrowError(/does not permit history/);
   });
 
   it('builds deterministic canonical event keys and abstains without identity anchors', () => {
@@ -270,7 +283,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
       },
     };
     const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
-    const firstJob = makeFundamentalFixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1001');
+    const firstJob = fixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1001');
     const firstCtx: JobContext = {
       job: firstJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
       fence: async () => undefined, complete: async () => undefined,
@@ -284,7 +297,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     expect(queued).toHaveLength(1);
     expect(queued[0]!.payload.cursor).toBe('page-two');
 
-    const secondJob = makeFundamentalFixtureJob(queued[0]!.payload, '1002');
+    const secondJob = fixtureJob(queued[0]!.payload, '1002');
     const secondCtx: JobContext = {
       job: secondJob, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
       fence: async () => undefined, complete: async () => undefined,
@@ -308,7 +321,7 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
       async fetchBatch() { fetched = true; return { items: [], nextCursor: null }; },
     };
     const handler = createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!;
-    const job = makeFundamentalFixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1003');
+    const job = fixtureJob({ sourceId, cursor: null, batchSize: 5 }, '1003');
     const ctx: JobContext = {
       job, workerId: 'fixture-test', now: () => NOW, signal: new AbortController().signal,
       fence: async () => undefined, complete: async () => undefined,

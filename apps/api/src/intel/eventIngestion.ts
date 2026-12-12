@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { Db, Queryable } from '../db/pool';
+import { withTransaction, type Db, type Queryable } from '../db/pool';
 import {
   assertSourceAdapterEligible,
   EVENT_LIFECYCLE_STATES,
   FUNDAMENTAL_EVENT_CATEGORIES,
-  FundamentalEventError,
   recordCanonicalEvent,
   recordEventAssetLink,
   recordSourceObservation,
@@ -18,12 +17,12 @@ import {
   PermanentJobError,
   type JobContext,
   type JobHandlers,
-  type JobRow,
 } from './jobs';
 
+const sourceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,79}$/u);
 const cursorSchema = z.string().min(1).max(512).refine(
-  (value) => !/[\\u0000-\\u001f\\u007f]/u.test(value) && !/https?:\\/\\//iu.test(value) &&
-    !/(?:bearer\\s+|api[_-]?key\\s*=|secret\\s*=|token\\s*=)/iu.test(value),
+  (value) => !/[\x00-\x1f\x7f]/u.test(value) && !/^https?:/iu.test(value) &&
+    !/(?:bearer\s+|api[_-]?key\s*=|secret\s*=|token\s*=)/iu.test(value),
   'Cursor must be opaque pagination state, not a URL or credential.',
 ).nullable();
 
@@ -81,6 +80,7 @@ export async function enqueueFundamentalSource(
   now: Date = new Date(),
   options: { cursor?: string | null; batchSize?: number; correlationId?: string } = {},
 ): Promise<boolean> {
+  sourceIdSchema.parse(sourceId);
   const cursor = options.cursor ?? null;
   if (cursor !== null) cursorSchema.parse(cursor);
   const batchSize = options.batchSize ?? 20;
@@ -114,7 +114,7 @@ export function createFundamentalEventHandlers(
 
   return {
     INGEST_FUNDAMENTAL_EVENTS: async (job: JobRow, ctx: JobContext) => {
-      const sourceId = z.string().min(2).max(80).parse(job.payload.sourceId);
+      const sourceId = sourceIdSchema.parse(job.payload.sourceId);
       const adapter = registry.get(sourceId);
       if (!adapter) throw new PermanentJobError(`No fundamental event adapter is registered for source ${sourceId}.`);
       const cursor = cursorSchema.parse((job.payload.cursor as string | null | undefined) ?? null);
@@ -166,7 +166,7 @@ export function createFundamentalEventHandlers(
       }
 
       if (nextCursor !== null) {
-        await (await import('../db/pool')).withTransaction(db, async (tx) => {
+        await withTransaction(db, async (tx) => {
           await ctx.fence(tx);
           await enqueueFundamentalSource(tx, sourceId, ctx.now(), {
             cursor: nextCursor, batchSize: limit, correlationId: job.correlation_id ?? undefined,
@@ -177,12 +177,3 @@ export function createFundamentalEventHandlers(
   };
 }
 
-/** Small fixture context helper exported only for type-safe adapter tests. */
-export function makeFundamentalFixtureJob(payload: Record<string, unknown>, id: string): JobRow {
-  return {
-    id, kind: 'INGEST_FUNDAMENTAL_EVENTS', payload, attempts: 1, max_attempts: 5,
-    lease_token: '00000000-0000-4000-8000-000000000001',
-    queue: 'fundamental:fixture', priority: JOB_PRIORITY.INGEST_FUNDAMENTAL_EVENTS,
-    correlation_id: 'fundamental-fixture', defer_count: 0,
-  };
-}
