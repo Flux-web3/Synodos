@@ -231,7 +231,7 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           'AND (aa.valid_to IS NULL OR aa.valid_to > now()) ' +
           'AND NOT EXISTS (SELECT 1 FROM intel_asset_alias_retirements ar WHERE ar.alias_id = aa.alias_id AND ar.retired_at <= now())' +
           '))',
-        );;
+        );
       }
       if (after) {
         const symbol = bind(after[0]);
