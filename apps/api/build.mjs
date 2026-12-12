@@ -17,6 +17,8 @@ await build({
     'src/admin/jobsCli.ts',
     'src/admin/resolutionCli.ts',
     'src/admin/fundamentalScanCli.ts',
+    'src/admin/fundamentalAssetCli.ts',
+    'src/admin/fundamentalAliasRetireCli.ts',
     'src/worker.ts',
   ],
   outdir: 'dist',
