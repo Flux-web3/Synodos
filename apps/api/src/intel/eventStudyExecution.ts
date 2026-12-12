@@ -27,11 +27,13 @@ export function assertMarketStudyPolicy(raw:unknown,sourceId:string,expectedData
 }
 async function sourcePolicy(tx:Tx,sourceId:string,expectedDataClass:string,at:Date):Promise<MarketStudyPolicy>{
  await lockSources(tx,[{kind:'UNDERLYING',id:sourceId}],'shared');
- const r=await tx.query<{policy:unknown;recorded_at:Date}>(`SELECT policy,recorded_at FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
+ const r=await tx.query<{policy:unknown;recorded_at:Date;version:string;status:string}>(`SELECT policy,recorded_at,version,status FROM data_source_policies WHERE source_id=$1 ORDER BY recorded_at DESC,version DESC LIMIT 2`,[sourceId]);
  if(!r.rows[0])throw new EventStudyExecutionError('MARKET_RIGHTS_MISSING','No current market-data source policy exists.');
  if(r.rows[1]&&r.rows[0].recorded_at.getTime()===r.rows[1].recorded_at.getTime()&&JSON.stringify(r.rows[0].policy)!==JSON.stringify(r.rows[1].policy))
   throw new EventStudyExecutionError('MARKET_RIGHTS_AMBIGUOUS','Market-data policy is ambiguous.');
- return assertMarketStudyPolicy(r.rows[0].policy,sourceId,expectedDataClass,at);
+ const policy=assertMarketStudyPolicy(r.rows[0].policy,sourceId,expectedDataClass,at);
+ if(r.rows[0].version!==policy.version||r.rows[0].status!==policy.status)throw new EventStudyExecutionError('MARKET_RIGHTS_ROW_MISMATCH','The stored market policy metadata does not match its policy document.');
+ return policy;
 }
 async function eventSources(tx:Tx,eventId:string,version:number,at:Date){
  const sources=await tx.query<{source_id:string;enabled:boolean}>(`
@@ -126,7 +128,7 @@ export async function executeEventStudy(db:Db,input:RunInput,now:Date=new Date()
   await tx.query(`INSERT INTO intel_event_study_runs(study_id,methodology_version,asset_id,event_id,event_version,instrument_id,crosswalk_id,source_id,source_policy_version,data_class,timeframe_sec,event_anchor_at,anchor_basis,window_spec,quality,study_fingerprint,event_source_policy_versions)
    VALUES($1,'event-study-v2',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
    [studyId,cw.asset_id,input.eventId,input.eventVersion,cw.instrument_id,input.crosswalkId,cw.source_id,policyVersion,dataClass,input.timeframeSec,anchor.toISOString(),input.anchorBasis,
-    JSON.stringify({preBars:input.preBars,postBars:input.postBars}),JSON.stringify({qualityStatus:quality.qualityStatus,reasonCodes:quality.reasonCodes}),fingerprint,JSON.stringify(eventPolicyVersions)]);
+    JSON.stringify({preBars:input.preBars,postBars:input.postBars}),JSON.stringify(quality),fingerprint,JSON.stringify(eventPolicyVersions)]);
   await tx.query(`INSERT INTO intel_event_study_results(study_id,horizon_sec,pre_return,post_return,pre_quote_turnover,post_quote_turnover,turnover_ratio,pre_realized_vol,post_realized_vol,realized_vol_ratio,max_favourable_excursion,max_adverse_excursion,pre_bar_count,post_bar_count,quality_status,reason_codes)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
    [studyId,input.postBars*input.timeframeSec,quality.preReturn,quality.postReturn,quality.preQuoteTurnover,quality.postQuoteTurnover,quality.turnoverRatio,quality.preRealizedVol,quality.postRealizedVol,quality.realizedVolRatio,quality.maxFavourableExcursion,quality.maxAdverseExcursion,quality.preBarCount,quality.postBarCount,quality.qualityStatus,quality.reasonCodes]);
