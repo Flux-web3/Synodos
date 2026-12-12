@@ -53,3 +53,26 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+CREATE FUNCTION intel_event_asset_link_insert_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('intel-event-version:' || NEW.event_id::text || ':' || NEW.event_version::text,0));
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER intel_event_asset_link_insert_lock
+  BEFORE INSERT ON intel_event_asset_links
+  FOR EACH ROW EXECUTE FUNCTION intel_event_asset_link_insert_lock();
+
+CREATE FUNCTION intel_event_asset_link_evidence_insert_lock() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE event_key record;
+BEGIN
+  SELECT event_id,event_version INTO event_key FROM intel_event_asset_links WHERE link_id=NEW.link_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'event asset link not found' USING ERRCODE='foreign_key_violation'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('intel-event-version:' || event_key.event_id::text || ':' || event_key.event_version::text,0));
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER intel_event_asset_link_evidence_insert_lock
+  BEFORE INSERT ON intel_event_asset_link_evidence
+  FOR EACH ROW EXECUTE FUNCTION intel_event_asset_link_evidence_insert_lock();

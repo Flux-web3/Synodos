@@ -18,7 +18,7 @@ export function registerEventStudyRoutes(app:FastifyInstance,db:Db,now:()=>Date)
   catch(e){if(e instanceof EventStudyExecutionError){
    const notFound=['EVENT_VERSION_NOT_FOUND','CROSSWALK_UNVERIFIED','CROSSWALK_RETIRED','EVENT_SOURCE_MISSING','EVENT_SOURCE_POLICY_MISSING','EVENT_ASSET_LINK_MISSING','ANCHOR_UNAVAILABLE'].includes(e.code);
    const forbidden=['MARKET_RIGHTS_MISSING','MARKET_RIGHTS_AMBIGUOUS','MARKET_RIGHTS_MALFORMED','MARKET_RIGHTS_BLOCKED','MARKET_RIGHTS_ROW_MISMATCH','EVENT_RIGHTS_BLOCKED','EVENT_SOURCE_DISABLED'].includes(e.code);
-   const invalid=['INVALID_CLOCK','INVALID_ID','INVALID_WINDOW','FUTURE_ANCHOR','EVENT_ANCHOR_PRECISION_UNSUPPORTED'].includes(e.code);
+   const invalid=['INVALID_CLOCK','INVALID_ID','INVALID_WINDOW','FUTURE_ANCHOR','EVENT_ANCHOR_PRECISION_UNSUPPORTED','EVENT_SOURCE_SET_CHANGED'].includes(e.code);
    throw new AppError(forbidden?'DATA_RIGHTS_DENIED':notFound?'NOT_FOUND':invalid?'VALIDATION_FAILED':'CONFLICT',forbidden?403:notFound?404:invalid?400:409,e.message);
   }throw e;}
  });
