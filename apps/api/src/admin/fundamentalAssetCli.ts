@@ -48,6 +48,7 @@ const input = parsed.data;
 const aliasInputs = [
   'TICKER=' + input.symbol,
   'NAME=' + input.name,
+  ...(input.contract ? ['CONTRACT=' + input.contract] : []),
   ...input.aliases,
 ].map((item) => {
   const eq = item.indexOf('=');
