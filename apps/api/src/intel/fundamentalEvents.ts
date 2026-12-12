@@ -56,6 +56,7 @@ export const sourceRightsPolicySchema = z.object({
   canDerive: z.boolean(),
   canModelProcess: z.boolean(),
   canDisplayTitle: z.boolean(),
+  canDisplayDerived: z.boolean(),
   canDisplayExcerpt: z.boolean(),
   canAlert: z.boolean(),
   canExport: z.boolean(),
@@ -90,7 +91,7 @@ export interface ValidatedSourceObservation extends SourceObservationInput {
 export function assertRightsPolicyCurrent(
   rawPolicy: SourceRightsPolicy,
   at: Date,
-  purpose: 'INGEST' | 'DERIVE' | 'MODEL' | 'DISPLAY' | 'ALERT' | 'EXPORT' | 'HISTORY',
+  purpose: 'INGEST' | 'DERIVE' | 'MODEL' | 'DISPLAY' | 'DISPLAY_DERIVED' | 'ALERT' | 'EXPORT' | 'HISTORY',
 ): SourceRightsPolicy {
   const policy = sourceRightsPolicySchema.parse(rawPolicy);
   const time = at.getTime();
@@ -108,6 +109,7 @@ export function assertRightsPolicyCurrent(
     DERIVE: policy.canDerive,
     MODEL: policy.canModelProcess,
     DISPLAY: policy.canDisplayTitle,
+    DISPLAY_DERIVED: policy.canDisplayDerived,
     ALERT: policy.canAlert,
     EXPORT: policy.canExport,
     HISTORY: policy.canRetainHistory && policy.canHistoricalReplay,
@@ -178,6 +180,7 @@ function mapRightsRow(row: RightsRow): SourceRightsPolicy {
     canDerive: Boolean(row.canDerive),
     canModelProcess: Boolean(row.canModelProcess),
     canDisplayTitle: Boolean(row.canDisplayTitle),
+    canDisplayDerived: Boolean(row.canDisplayDerived),
     canDisplayExcerpt: Boolean(row.canDisplayExcerpt),
     canAlert: Boolean(row.canAlert),
     canExport: Boolean(row.canExport),
@@ -207,7 +210,7 @@ const RIGHTS_SELECT = [
   '       revoked_at AS "revokedAt", can_ingest AS "canIngest", can_store_metadata AS "canStoreMetadata",',
   '       can_store_headline AS "canStoreHeadline", can_store_excerpt AS "canStoreExcerpt",',
   '       can_derive AS "canDerive", can_model_process AS "canModelProcess",',
-  '       can_display_title AS "canDisplayTitle", can_display_excerpt AS "canDisplayExcerpt",',
+  '       can_display_title AS "canDisplayTitle", can_display_derived AS "canDisplayDerived", can_display_excerpt AS "canDisplayExcerpt",',
   '       can_alert AS "canAlert", can_export AS "canExport", can_retain_history AS "canRetainHistory",',
   '       can_historical_replay AS "canHistoricalReplay", max_excerpt_chars AS "maxExcerptChars"',
   '  FROM intel_source_rights WHERE source_id = $1 ORDER BY version DESC LIMIT 1 FOR SHARE',

@@ -116,3 +116,6 @@ Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Noti
 
 
 **Manual activation path:** once an owner has approved the applicable source-rights row and enabled a source, run `pnpm --filter @synodos/api fundamental:scan <source-id> [batch-size]`. The CLI validates source eligibility before queuing; the worker rechecks it before each fetch. The first scan schedules later scans using that adapter's polling interval.
+
+
+- **Build 4:** adds a rights-checked `/fundamental/events` API and a Fundamentals page. Derived event/asset context requires a separate `can_display_derived` permission; existing grants default to denied. See [Build 4 implementation notes](docs/fundamental-intelligence-build4.md).

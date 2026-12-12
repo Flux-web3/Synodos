@@ -27,7 +27,7 @@ function policy(sourceId: string, overrides: Partial<SourceRightsPolicy> = {}): 
     effectiveAt: '2026-01-01T00:00:00.000Z', expiresAt: '2027-01-01T00:00:00.000Z',
     revokedAt: null, canIngest: true, canStoreMetadata: true, canStoreHeadline: true,
     canStoreExcerpt: true, canDerive: true, canModelProcess: true, canDisplayTitle: true,
-    canDisplayExcerpt: true, canAlert: true, canExport: true, canRetainHistory: true,
+    canDisplayDerived: true, canDisplayExcerpt: true, canAlert: true, canExport: true, canRetainHistory: true,
     canHistoricalReplay: true, maxExcerptChars: 4000, ...overrides,
   };
 }
@@ -62,6 +62,8 @@ describe('fundamental event contracts', () => {
       .toThrowError(/does not permit model/);
     expect(() => assertRightsPolicyCurrent(policy('feed-a', { canDisplayTitle: false }), NOW, 'DISPLAY'))
       .toThrowError(/does not permit display/);
+    expect(() => assertRightsPolicyCurrent(policy('feed-a', { canDisplayDerived: false }), NOW, 'DISPLAY_DERIVED'))
+      .toThrowError(/does not permit display_derived/);
   });
 
   it('rejects headline/excerpt storage without permission and rejects unzoned timestamps', () => {
@@ -221,9 +223,9 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     await ownerDb().query(
       [
         'INSERT INTO intel_source_rights (source_id, version, status, effective_at, expires_at, revoked_at, can_ingest, can_store_metadata,',
-        ' can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_excerpt,',
+        ' can_store_headline, can_store_excerpt, can_derive, can_model_process, can_display_title, can_display_derived, can_display_excerpt,',
         ' can_alert, can_export, can_retain_history, can_historical_replay, attribution_text, max_excerpt_chars, terms_reference, terms_evidence_sha256)',
-        ' VALUES ($1,1,$2,$3,$4,NULL,true,true,true,true,true,true,true,true,true,true,true,true,$5,4000,$6,$7)',
+        ' VALUES ($1,1,$2,$3,$4,NULL,true,true,true,true,true,true,true,true,true,true,true,true,true,$5,4000,$6,$7)',
       ].join('\n'),
       [sourceId, 'APPROVED', '2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
         'Example test attribution', 'https://example.org/terms', 'a'.repeat(64)],
