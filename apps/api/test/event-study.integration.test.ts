@@ -36,7 +36,7 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
 
   async function addEventRights(version: number, status: 'APPROVED' | 'SUSPENDED', evidence: string) {
     await db().query(
-      \`INSERT INTO intel_source_rights(
+      `INSERT INTO intel_source_rights(
         source_id, version, status, effective_at, expires_at, revoked_at,
         can_ingest, can_store_metadata, can_store_headline, can_store_excerpt,
         can_derive, can_model_process, can_display_title, can_display_derived,
@@ -48,7 +48,7 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
         true, true, true, true, true, true, true, true,
         true, true, true, true, true, 'Synthetic test attribution',
         4000, 'https://example.org/terms', $4
-      )\`,
+      )`,
       [fixture.eventSourceId, version, status, evidence],
     );
   }
@@ -67,8 +67,8 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
       notes: 'Synthetic-only fixture',
     };
     await db().query(
-      \`INSERT INTO data_source_policies(source_id, version, status, policy)
-       VALUES($1, $2, $3, $4)\`,
+      `INSERT INTO data_source_policies(source_id, version, status, policy)
+       VALUES($1, $2, $3, $4)`,
       [fixture.marketSourceId, version, status, JSON.stringify(policy)],
     );
   }
@@ -97,33 +97,33 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     fixture = { eventId, crosswalkId, assetId, instrumentId, eventSourceId, marketSourceId };
 
     await db().query(
-      \`INSERT INTO intel_content_sources(source_id, display_name, source_class, homepage_url, enabled)
-       VALUES($1, 'Event study fixture', 'SYNTHETIC_FIXTURE', 'https://example.org', true)\`,
+      `INSERT INTO intel_content_sources(source_id, display_name, source_class, homepage_url, enabled)
+       VALUES($1, 'Event study fixture', 'SYNTHETIC_FIXTURE', 'https://example.org', true)`,
       [eventSourceId],
     );
     await addEventRights(1, 'APPROVED', hash('a'));
 
     await db().query(
-      \`INSERT INTO intel_assets(
+      `INSERT INTO intel_assets(
         asset_id, symbol, name, chain_id, contract_address, identity_status, identity_evidence
-      ) VALUES($1, 'TST', 'Test Coin', 'eip155:1', $2, 'VERIFIED', 'Controlled synthetic fixture')\`,
+      ) VALUES($1, 'TST', 'Test Coin', 'eip155:1', $2, 'VERIFIED', 'Controlled synthetic fixture')`,
       ['asset-event-study-' + suffix, '0x' + suffix.slice(0, 40)],
     );
     await db().query(
-      \`INSERT INTO underlying_assets(asset_id, symbol, name, data_class)
-       VALUES($1, 'TST', 'Test Underlying', 'SYNTHETIC')\`,
+      `INSERT INTO underlying_assets(asset_id, symbol, name, data_class)
+       VALUES($1, 'TST', 'Test Underlying', 'SYNTHETIC')`,
       [underlyingId],
     );
     await db().query(
-      \`INSERT INTO instruments(
+      `INSERT INTO instruments(
         instrument_id, asset_id, kind, exchange, price_unit, base_unit, quote_unit, source_id, data_class
-      ) VALUES($1, $2, 'SPOT', 'Test Exchange', 'USD', 'TST', 'USD', $3, 'SYNTHETIC')\`,
+      ) VALUES($1, $2, 'SPOT', 'Test Exchange', 'USD', 'TST', 'USD', $3, 'SYNTHETIC')`,
       [instrumentId, underlyingId, marketSourceId],
     );
     await addMarketPolicy('v1', 'GRANTED');
 
     await db().query(
-      \`INSERT INTO intel_source_observations(
+      `INSERT INTO intel_source_observations(
         observation_id, source_id, rights_version, source_event_id, publisher, headline,
         content_sha256, language, observed_category, published_at, event_occurred_at,
         first_seen_at, ingested_at, data_class
@@ -132,46 +132,46 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
         $3, 'en', 'PROTOCOL_UPGRADE', '2026-12-12T16:00:00Z',
         '2026-12-12T16:00:00Z', '2026-12-12T16:01:00Z',
         '2026-12-12T16:02:00Z', 'SYNTHETIC'
-      )\`,
+      )`,
       [observationId, eventSourceId, hash('b')],
     );
     await db().query(
-      \`INSERT INTO intel_events(event_id, canonical_key, canonical_key_version)
-       VALUES($1, $2, 'event-key-v1')\`,
+      `INSERT INTO intel_events(event_id, canonical_key, canonical_key_version)
+       VALUES($1, $2, 'event-key-v1')`,
       [eventId, hash('c')],
     );
     await db().query(
-      \`INSERT INTO intel_event_versions(
+      `INSERT INTO intel_event_versions(
         event_id, version, category, status, severity, source_confidence,
         title, event_occurred_at, time_precision, content_sha256
       ) VALUES(
         $1, 1, 'PROTOCOL_UPGRADE', 'REPORTED_UNCONFIRMED', 'MEDIUM',
         'SINGLE_SOURCE', 'Test protocol upgrade', '2026-12-12T16:00:00Z', 'EXACT', $2
-      )\`,
+      )`,
       [eventId, hash('d')],
     );
     await db().query(
-      \`INSERT INTO intel_event_observations(event_id, event_version, observation_id, lineage_type)
-       VALUES($1, 1, $2, 'ORIGINATES')\`,
+      `INSERT INTO intel_event_observations(event_id, event_version, observation_id, lineage_type)
+       VALUES($1, 1, $2, 'ORIGINATES')`,
       [eventId, observationId],
     );
     await db().query(
-      \`INSERT INTO intel_event_asset_links(
+      `INSERT INTO intel_event_asset_links(
         link_id, link_fingerprint, event_id, event_version, asset_id,
         relationship, mechanism, confidence
-      ) VALUES($1, $2, $3, 1, $4, 'DIRECT', 'Protocol upgrade directly affects the asset', 'HIGH')\`,
+      ) VALUES($1, $2, $3, 1, $4, 'DIRECT', 'Protocol upgrade directly affects the asset', 'HIGH')`,
       [linkId, hash('e'), eventId, assetId],
     );
     await db().query(
-      \`INSERT INTO intel_event_asset_link_evidence(link_id, observation_id) VALUES($1, $2)\`,
+      `INSERT INTO intel_event_asset_link_evidence(link_id, observation_id) VALUES($1, $2)`,
       [linkId, observationId],
     );
     await db().query(
-      \`INSERT INTO intel_asset_instrument_crosswalk(
+      `INSERT INTO intel_asset_instrument_crosswalk(
         crosswalk_id, asset_id, instrument_id, relationship, verification_status,
         evidence_url, evidence_sha256, valid_from
       ) VALUES($1, $2, $3, 'SAME_ASSET_SPOT', 'VERIFIED',
-        'https://example.org/identity', $4, '2026-01-01T00:00:00Z')\`,
+        'https://example.org/identity', $4, '2026-01-01T00:00:00Z')`,
       [crosswalkId, assetId, instrumentId, hash('f')],
     );
 
@@ -181,10 +181,10 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
       const close = prices[index]!;
       const observedAt = '2026-12-12T' + times[index] + 'Z';
       await db().query(
-        \`INSERT INTO market_observations(
+        `INSERT INTO market_observations(
           instrument_id, timeframe_sec, observed_at, received_at, open, high, low, close,
           base_volume, quote_turnover, trade_count, units, source_id, data_class, transform_version
-        ) VALUES($1, 300, $2, $3, $4, $5, $6, $4, 10, 1000, 10, $7, $8, 'SYNTHETIC', 'test-event-study-v1')\`,
+        ) VALUES($1, 300, $2, $3, $4, $5, $6, $4, 10, 1000, 10, $7, $8, 'SYNTHETIC', 'test-event-study-v1')`,
         [
           instrumentId,
           observedAt,
@@ -222,6 +222,7 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     const response = await api().app.inject({
       method: 'POST',
       url: '/fundamental/event-studies',
+      headers: { 'x-synodos-csrf': '1', origin: 'http://localhost:3000' },
       payload: {
         eventId: fixture.eventId,
         eventVersion: 1,
@@ -265,11 +266,11 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
   it('rejects a crosswalk that was not valid at the event anchor', async () => {
     const crosswalkId = uuid();
     await db().query(
-      \`INSERT INTO intel_asset_instrument_crosswalk(
+      `INSERT INTO intel_asset_instrument_crosswalk(
         crosswalk_id, asset_id, instrument_id, relationship, verification_status,
         evidence_url, evidence_sha256, valid_from
       ) VALUES($1, $2, $3, 'SAME_ASSET_SPOT', 'VERIFIED',
-        'https://example.org/identity', $4, '2026-12-13T00:00:00Z')\`,
+        'https://example.org/identity', $4, '2026-12-13T00:00:00Z')`,
       [crosswalkId, fixture.assetId, fixture.instrumentId, hash('g')],
     );
     expect((await request({ crosswalkId })).statusCode).toBe(409);
@@ -278,17 +279,17 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
   it('rejects a retired crosswalk', async () => {
     const crosswalkId = uuid();
     await db().query(
-      \`INSERT INTO intel_asset_instrument_crosswalk(
+      `INSERT INTO intel_asset_instrument_crosswalk(
         crosswalk_id, asset_id, instrument_id, relationship, verification_status,
         evidence_url, evidence_sha256, valid_from
       ) VALUES($1, $2, $3, 'SAME_ASSET_SPOT', 'VERIFIED',
-        'https://example.org/identity', $4, '2026-02-01T00:00:00Z')\`,
+        'https://example.org/identity', $4, '2026-02-01T00:00:00Z')`,
       [crosswalkId, fixture.assetId, fixture.instrumentId, hash('h')],
     );
     await db().query(
-      \`INSERT INTO intel_asset_instrument_crosswalk_retirements(
+      `INSERT INTO intel_asset_instrument_crosswalk_retirements(
         retirement_id, crosswalk_id, reason, evidence_url, evidence_sha256
-      ) VALUES($1, $2, 'Superseded mapping evidence', 'https://example.org/retirement', $3)\`,
+      ) VALUES($1, $2, 'Superseded mapping evidence', 'https://example.org/retirement', $3)`,
       [uuid(), crosswalkId, hash('i')],
     );
     expect((await request({ crosswalkId })).statusCode).toBe(404);
