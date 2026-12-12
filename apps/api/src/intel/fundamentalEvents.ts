@@ -3,18 +3,47 @@ import { z } from 'zod';
 import { withTransaction, type Db, type Queryable } from '../db/pool';
 
 export const FUNDAMENTAL_EVENT_CATEGORIES = [
-  'CEX_LISTING', 'CEX_DELISTING', 'CEX_RESTRICTION', 'TOKEN_LAUNCH', 'TOKEN_UNLOCK',
-  'TOKEN_EMISSION', 'TOKEN_BURN', 'TOKEN_BUYBACK', 'TREASURY_ACTIVITY', 'PROTOCOL_LAUNCH',
-  'PROTOCOL_UPGRADE', 'INTEGRATION', 'GOVERNANCE', 'EXPLOIT', 'OUTAGE', 'REGULATORY',
-  'MACRO', 'INSTITUTIONAL_FLOW', 'ONCHAIN_FLOW', 'DERIVATIVES_POSITIONING', 'GEOPOLITICAL',
-  'NATURAL_HAZARD', 'OTHER',
+  'CEX_LISTING',
+  'CEX_DELISTING',
+  'CEX_RESTRICTION',
+  'TOKEN_LAUNCH',
+  'TOKEN_UNLOCK',
+  'TOKEN_EMISSION',
+  'TOKEN_BURN',
+  'TOKEN_BUYBACK',
+  'TREASURY_ACTIVITY',
+  'PROTOCOL_LAUNCH',
+  'PROTOCOL_UPGRADE',
+  'INTEGRATION',
+  'GOVERNANCE',
+  'EXPLOIT',
+  'OUTAGE',
+  'REGULATORY',
+  'MACRO',
+  'INSTITUTIONAL_FLOW',
+  'ONCHAIN_FLOW',
+  'DERIVATIVES_POSITIONING',
+  'GEOPOLITICAL',
+  'NATURAL_HAZARD',
+  'OTHER',
 ] as const;
 export const EVENT_LIFECYCLE_STATES = [
-  'SCHEDULED', 'REPORTED_UNCONFIRMED', 'CORROBORATED', 'ESCALATED',
-  'UPDATED', 'RESOLVED', 'RETRACTED', 'SUPERSEDED',
+  'SCHEDULED',
+  'REPORTED_UNCONFIRMED',
+  'CORROBORATED',
+  'ESCALATED',
+  'UPDATED',
+  'RESOLVED',
+  'RETRACTED',
+  'SUPERSEDED',
 ] as const;
 export const SOURCE_LINEAGE_TYPES = [
-  'ORIGINATES', 'SYNDICATED_COPY', 'INDEPENDENT_CORROBORATION', 'UPDATES', 'CORRECTS', 'RETRACTS',
+  'ORIGINATES',
+  'SYNDICATED_COPY',
+  'INDEPENDENT_CORROBORATION',
+  'UPDATES',
+  'CORRECTS',
+  'RETRACTS',
 ] as const;
 
 const HASH = /^[a-f0-9]{64}$/u;
@@ -35,53 +64,77 @@ export class FundamentalEventError extends Error {
 
 function parseInstant(value: string, field: string): number {
   if (!/(?:Z|[+-]\d{2}:\d{2})$/u.test(value)) {
-    throw new FundamentalEventError('INVALID_TIMESTAMP', field + ' must include an explicit timezone.');
+    throw new FundamentalEventError(
+      'INVALID_TIMESTAMP',
+      field + ' must include an explicit timezone.',
+    );
   }
   const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) throw new FundamentalEventError('INVALID_TIMESTAMP', field + ' must be valid ISO-8601.');
+  if (!Number.isFinite(parsed))
+    throw new FundamentalEventError('INVALID_TIMESTAMP', field + ' must be valid ISO-8601.');
   return parsed;
 }
 
-export const sourceRightsPolicySchema = z.object({
-  sourceId: z.string().regex(SOURCE_ID),
-  version: z.number().int().positive(),
-  status: z.enum(['APPROVED', 'SUSPENDED', 'REVOKED']),
-  effectiveAt: instant,
-  expiresAt: instant,
-  revokedAt: nullableInstant,
-  canIngest: z.boolean(),
-  canStoreMetadata: z.boolean(),
-  canStoreHeadline: z.boolean(),
-  canStoreExcerpt: z.boolean(),
-  canDerive: z.boolean(),
-  canModelProcess: z.boolean(),
-  canDisplayTitle: z.boolean(),
-  canDisplayDerived: z.boolean(),
-  canDisplayExcerpt: z.boolean(),
-  canAlert: z.boolean(),
-  canExport: z.boolean(),
-  canRetainHistory: z.boolean(),
-  canHistoricalReplay: z.boolean(),
-  maxExcerptChars: z.number().int().min(0).max(4000),
-}).strict();
+export const sourceRightsPolicySchema = z
+  .object({
+    sourceId: z.string().regex(SOURCE_ID),
+    version: z.number().int().positive(),
+    status: z.enum(['APPROVED', 'SUSPENDED', 'REVOKED']),
+    effectiveAt: instant,
+    expiresAt: instant,
+    revokedAt: nullableInstant,
+    canIngest: z.boolean(),
+    canStoreMetadata: z.boolean(),
+    canStoreHeadline: z.boolean(),
+    canStoreExcerpt: z.boolean(),
+    canDerive: z.boolean(),
+    canModelProcess: z.boolean(),
+    canDisplayTitle: z.boolean(),
+    canDisplayDerived: z.boolean(),
+    canDisplayExcerpt: z.boolean(),
+    canAlert: z.boolean(),
+    canExport: z.boolean(),
+    canRetainHistory: z.boolean(),
+    canHistoricalReplay: z.boolean(),
+    maxExcerptChars: z.number().int().min(0).max(4000),
+  })
+  .strict();
 export type SourceRightsPolicy = z.infer<typeof sourceRightsPolicySchema>;
 
-export const sourceObservationInputSchema = z.object({
-  sourceId: z.string().regex(SOURCE_ID),
-  sourceEventId: z.string().trim().min(1).max(240),
-  canonicalUrl: z.string().url().max(2048).refine((value) => value.startsWith('https://')).nullable().optional(),
-  publisher: z.string().trim().min(1).max(160).nullable().optional(),
-  headline: z.string().trim().min(1).max(500).nullable().optional(),
-  excerpt: z.string().trim().min(1).max(4000).nullable().optional(),
-  contentSha256: z.string().regex(HASH),
-  language: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/u).nullable().optional(),
-  observedCategory: z.enum(FUNDAMENTAL_EVENT_CATEGORIES),
-  publishedAt: nullableInstant,
-  eventOccurredAt: nullableInstant,
-  sourceUpdatedAt: nullableInstant,
-  firstSeenAt: instant,
-  dataClass: z.enum(['SYNTHETIC', 'REPLAY', 'LICENSED_EXTERNAL', 'PUBLIC_EXTERNAL', 'USER_SUBMITTED']),
-}).strict();
+export const sourceObservationInputSchema = z
+  .object({
+    sourceId: z.string().regex(SOURCE_ID),
+    sourceEventId: z.string().trim().min(1).max(240),
+    canonicalUrl: z
+      .string()
+      .url()
+      .max(2048)
+      .refine((value) => value.startsWith('https://'))
+      .nullable()
+      .optional(),
+    publisher: z.string().trim().min(1).max(160).nullable().optional(),
+    headline: z.string().trim().min(1).max(500).nullable().optional(),
+    excerpt: z.string().trim().min(1).max(4000).nullable().optional(),
+    contentSha256: z.string().regex(HASH),
+    language: z
+      .string()
+      .regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/u)
+      .nullable()
+      .optional(),
+    observedCategory: z.enum(FUNDAMENTAL_EVENT_CATEGORIES),
+    publishedAt: nullableInstant,
+    eventOccurredAt: nullableInstant,
+    sourceUpdatedAt: nullableInstant,
+    firstSeenAt: instant,
+    dataClass: z.enum([
+      'SYNTHETIC',
+      'REPLAY',
+      'LICENSED_EXTERNAL',
+      'PUBLIC_EXTERNAL',
+      'USER_SUBMITTED',
+    ]),
+  })
+  .strict();
 export type SourceObservationInput = z.infer<typeof sourceObservationInputSchema>;
 export interface ValidatedSourceObservation extends SourceObservationInput {
   rightsVersion: number;
@@ -91,18 +144,30 @@ export interface ValidatedSourceObservation extends SourceObservationInput {
 export function assertRightsPolicyCurrent(
   rawPolicy: SourceRightsPolicy,
   at: Date,
-  purpose: 'INGEST' | 'DERIVE' | 'MODEL' | 'DISPLAY' | 'DISPLAY_DERIVED' | 'ALERT' | 'EXPORT' | 'HISTORY',
+  purpose:
+    'INGEST' | 'DERIVE' | 'MODEL' | 'DISPLAY' | 'DISPLAY_DERIVED' | 'ALERT' | 'EXPORT' | 'HISTORY',
 ): SourceRightsPolicy {
   const policy = sourceRightsPolicySchema.parse(rawPolicy);
   const time = at.getTime();
   const effective = parseInstant(policy.effectiveAt, 'effectiveAt');
   const expires = parseInstant(policy.expiresAt, 'expiresAt');
   const revoked = policy.revokedAt ? parseInstant(policy.revokedAt, 'revokedAt') : null;
-  if (!Number.isFinite(time) || effective > time || expires <= time || (revoked !== null && revoked <= time)) {
-    throw new FundamentalEventError('SOURCE_RIGHTS_OUT_OF_WINDOW', 'The source grant is not effective at this time.');
+  if (
+    !Number.isFinite(time) ||
+    effective > time ||
+    expires <= time ||
+    (revoked !== null && revoked <= time)
+  ) {
+    throw new FundamentalEventError(
+      'SOURCE_RIGHTS_OUT_OF_WINDOW',
+      'The source grant is not effective at this time.',
+    );
   }
   if (policy.status !== 'APPROVED') {
-    throw new FundamentalEventError('SOURCE_RIGHTS_NOT_APPROVED', 'The source is suspended or revoked.');
+    throw new FundamentalEventError(
+      'SOURCE_RIGHTS_NOT_APPROVED',
+      'The source is suspended or revoked.',
+    );
   }
   const allowed = {
     INGEST: policy.canIngest && policy.canStoreMetadata,
@@ -114,7 +179,11 @@ export function assertRightsPolicyCurrent(
     EXPORT: policy.canExport,
     HISTORY: policy.canRetainHistory && policy.canHistoricalReplay,
   }[purpose];
-  if (!allowed) throw new FundamentalEventError('SOURCE_RIGHTS_BLOCKED', 'The source grant does not permit ' + purpose.toLowerCase() + '.');
+  if (!allowed)
+    throw new FundamentalEventError(
+      'SOURCE_RIGHTS_BLOCKED',
+      'The source grant does not permit ' + purpose.toLowerCase() + '.',
+    );
   return policy;
 }
 
@@ -132,21 +201,50 @@ export function validateSourceObservation(
     );
   }
   if (input.dataClass === 'REPLAY') assertRightsPolicyCurrent(policy, ingestedAt, 'HISTORY');
-  if (input.sourceId !== policy.sourceId) throw new FundamentalEventError('SOURCE_ID_MISMATCH', 'Observation and rights source IDs differ.');
-  if (input.canonicalUrl && !policy.canStoreMetadata) throw new FundamentalEventError('SOURCE_METADATA_BLOCKED', 'Source metadata storage is not permitted.');
-  if (input.publisher && !policy.canStoreMetadata) throw new FundamentalEventError('SOURCE_METADATA_BLOCKED', 'Publisher metadata storage is not permitted.');
-  if (input.headline && !policy.canStoreHeadline) throw new FundamentalEventError('SOURCE_HEADLINE_BLOCKED', 'Headline storage is not permitted.');
+  if (input.sourceId !== policy.sourceId)
+    throw new FundamentalEventError(
+      'SOURCE_ID_MISMATCH',
+      'Observation and rights source IDs differ.',
+    );
+  if (input.canonicalUrl && !policy.canStoreMetadata)
+    throw new FundamentalEventError(
+      'SOURCE_METADATA_BLOCKED',
+      'Source metadata storage is not permitted.',
+    );
+  if (input.publisher && !policy.canStoreMetadata)
+    throw new FundamentalEventError(
+      'SOURCE_METADATA_BLOCKED',
+      'Publisher metadata storage is not permitted.',
+    );
+  if (input.headline && !policy.canStoreHeadline)
+    throw new FundamentalEventError(
+      'SOURCE_HEADLINE_BLOCKED',
+      'Headline storage is not permitted.',
+    );
   if (input.excerpt && (!policy.canStoreExcerpt || input.excerpt.length > policy.maxExcerptChars)) {
-    throw new FundamentalEventError('SOURCE_EXCERPT_BLOCKED', 'Excerpt storage or its requested length is not permitted.');
+    throw new FundamentalEventError(
+      'SOURCE_EXCERPT_BLOCKED',
+      'Excerpt storage or its requested length is not permitted.',
+    );
   }
   const firstSeen = parseInstant(input.firstSeenAt, 'firstSeenAt');
   const ingested = ingestedAt.getTime();
-  if (!Number.isFinite(ingested) || firstSeen > ingested) throw new FundamentalEventError('INVALID_TIMESTAMP_ORDER', 'firstSeenAt must not follow ingestedAt.');
+  if (!Number.isFinite(ingested) || firstSeen > ingested)
+    throw new FundamentalEventError(
+      'INVALID_TIMESTAMP_ORDER',
+      'firstSeenAt must not follow ingestedAt.',
+    );
   if (input.publishedAt && parseInstant(input.publishedAt, 'publishedAt') > firstSeen) {
-    throw new FundamentalEventError('INVALID_TIMESTAMP_ORDER', 'publishedAt must not follow firstSeenAt.');
+    throw new FundamentalEventError(
+      'INVALID_TIMESTAMP_ORDER',
+      'publishedAt must not follow firstSeenAt.',
+    );
   }
   if (input.sourceUpdatedAt && parseInstant(input.sourceUpdatedAt, 'sourceUpdatedAt') > ingested) {
-    throw new FundamentalEventError('INVALID_TIMESTAMP_ORDER', 'sourceUpdatedAt must not follow ingestedAt.');
+    throw new FundamentalEventError(
+      'INVALID_TIMESTAMP_ORDER',
+      'sourceUpdatedAt must not follow ingestedAt.',
+    );
   }
   if (input.eventOccurredAt) parseInstant(input.eventOccurredAt, 'eventOccurredAt');
   return {
@@ -192,7 +290,10 @@ function mapRightsRow(row: RightsRow): SourceRightsPolicy {
 
 async function lockSourceRights(tx: Queryable, sourceIds: string[]): Promise<void> {
   for (const id of [...new Set(sourceIds)].sort()) {
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-source-rights:' || $1, 0))", [id]);
+    await tx.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('intel-source-rights:' || $1, 0))",
+      [id],
+    );
   }
 }
 
@@ -201,7 +302,11 @@ async function assertSourceEnabled(tx: Queryable, sourceId: string): Promise<str
     'SELECT enabled, source_class FROM intel_content_sources WHERE source_id = $1',
     [sourceId],
   );
-  if (rows[0]?.enabled !== true) throw new FundamentalEventError('SOURCE_DISABLED', 'This source is not enabled for ingestion or derivation.');
+  if (rows[0]?.enabled !== true)
+    throw new FundamentalEventError(
+      'SOURCE_DISABLED',
+      'This source is not enabled for ingestion or derivation.',
+    );
   return rows[0].source_class;
 }
 
@@ -218,23 +323,36 @@ const RIGHTS_SELECT = [
 
 async function currentSourceRights(tx: Queryable, sourceId: string): Promise<SourceRightsPolicy> {
   const { rows } = await tx.query<RightsRow>(RIGHTS_SELECT, [sourceId]);
-  if (!rows[0]) throw new FundamentalEventError('SOURCE_RIGHTS_MISSING', 'No source-rights grant exists.');
+  if (!rows[0])
+    throw new FundamentalEventError('SOURCE_RIGHTS_MISSING', 'No source-rights grant exists.');
   return mapRightsRow(rows[0]);
 }
 
-export type FundamentalSourceAdapterMode = 'SYNTHETIC_FIXTURE' | 'LICENSED_EXTERNAL' | 'PUBLIC_EXTERNAL';
+export type FundamentalSourceAdapterMode =
+  'SYNTHETIC_FIXTURE' | 'LICENSED_EXTERNAL' | 'PUBLIC_EXTERNAL';
 
 const LICENSED_SOURCE_CLASSES = new Set([
-  'OFFICIAL_PRIMARY', 'LICENSED_NEWS', 'AGGREGATOR', 'ONCHAIN_PROVIDER', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL',
+  'OFFICIAL_PRIMARY',
+  'LICENSED_NEWS',
+  'AGGREGATOR',
+  'ONCHAIN_PROVIDER',
+  'MACRO_OFFICIAL',
+  'HAZARD_OFFICIAL',
 ]);
 const PUBLIC_SOURCE_CLASSES = new Set(['MACRO_OFFICIAL', 'HAZARD_OFFICIAL']);
 
-function assertSourceDataClass(sourceClass: string, dataClass: SourceObservationInput['dataClass']): void {
+function assertSourceDataClass(
+  sourceClass: string,
+  dataClass: SourceObservationInput['dataClass'],
+): void {
   const allowed =
     (dataClass === 'SYNTHETIC' && sourceClass === 'SYNTHETIC_FIXTURE') ||
     (dataClass === 'LICENSED_EXTERNAL' && LICENSED_SOURCE_CLASSES.has(sourceClass)) ||
     (dataClass === 'PUBLIC_EXTERNAL' && PUBLIC_SOURCE_CLASSES.has(sourceClass)) ||
-    (dataClass === 'REPLAY' && (LICENSED_SOURCE_CLASSES.has(sourceClass) || PUBLIC_SOURCE_CLASSES.has(sourceClass) || sourceClass === 'SYNTHETIC_FIXTURE')) ||
+    (dataClass === 'REPLAY' &&
+      (LICENSED_SOURCE_CLASSES.has(sourceClass) ||
+        PUBLIC_SOURCE_CLASSES.has(sourceClass) ||
+        sourceClass === 'SYNTHETIC_FIXTURE')) ||
     (dataClass === 'USER_SUBMITTED' && sourceClass === 'USER_SUBMITTED');
   if (!allowed) {
     throw new FundamentalEventError(
@@ -269,13 +387,22 @@ export async function assertSourceAdapterEligible(
       );
     }
     if (mode === 'SYNTHETIC_FIXTURE' && sourceClass !== 'SYNTHETIC_FIXTURE') {
-      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'A fixture adapter may only read a SYNTHETIC_FIXTURE source.');
+      throw new FundamentalEventError(
+        'SOURCE_CLASS_MISMATCH',
+        'A fixture adapter may only read a SYNTHETIC_FIXTURE source.',
+      );
     }
     if (mode === 'LICENSED_EXTERNAL' && !LICENSED_SOURCE_CLASSES.has(sourceClass)) {
-      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'An external adapter requires an approved licensed source class.');
+      throw new FundamentalEventError(
+        'SOURCE_CLASS_MISMATCH',
+        'An external adapter requires an approved licensed source class.',
+      );
     }
     if (mode === 'PUBLIC_EXTERNAL' && !PUBLIC_SOURCE_CLASSES.has(sourceClass)) {
-      throw new FundamentalEventError('SOURCE_CLASS_MISMATCH', 'A public-data adapter requires an approved official public source class.');
+      throw new FundamentalEventError(
+        'SOURCE_CLASS_MISMATCH',
+        'A public-data adapter requires an approved official public source class.',
+      );
     }
     return { sourceClass, rightsVersion: rights.version };
   });
@@ -305,14 +432,31 @@ export async function recordSourceObservation(
         ' ON CONFLICT DO NOTHING RETURNING observation_id::text',
       ].join('\n'),
       [
-        randomUUID(), observation.sourceId, observation.rightsVersion, observation.sourceEventId,
-        observation.canonicalUrl, observation.publisher, observation.headline, observation.excerpt,
-        observation.contentSha256, observation.language, observation.observedCategory, observation.publishedAt,
-        observation.eventOccurredAt, observation.sourceUpdatedAt, observation.firstSeenAt,
-        observation.ingestedAt, observation.dataClass,
+        randomUUID(),
+        observation.sourceId,
+        observation.rightsVersion,
+        observation.sourceEventId,
+        observation.canonicalUrl,
+        observation.publisher,
+        observation.headline,
+        observation.excerpt,
+        observation.contentSha256,
+        observation.language,
+        observation.observedCategory,
+        observation.publishedAt,
+        observation.eventOccurredAt,
+        observation.sourceUpdatedAt,
+        observation.firstSeenAt,
+        observation.ingestedAt,
+        observation.dataClass,
       ],
     );
-    if (inserted.rows[0]) return { observationId: inserted.rows[0].observation_id, rightsVersion: observation.rightsVersion, duplicate: false };
+    if (inserted.rows[0])
+      return {
+        observationId: inserted.rows[0].observation_id,
+        rightsVersion: observation.rightsVersion,
+        duplicate: false,
+      };
     const existing = await tx.query<{ observation_id: string }>(
       [
         'SELECT observation_id::text FROM intel_source_observations',
@@ -320,43 +464,74 @@ export async function recordSourceObservation(
         " AND COALESCE(source_updated_at, '-infinity'::timestamptz) = COALESCE($3::timestamptz, '-infinity'::timestamptz)",
         ' AND content_sha256 = $4',
       ].join('\n'),
-      [observation.sourceId, observation.sourceEventId, observation.sourceUpdatedAt, observation.contentSha256],
+      [
+        observation.sourceId,
+        observation.sourceEventId,
+        observation.sourceUpdatedAt,
+        observation.contentSha256,
+      ],
     );
-    if (!existing.rows[0]) throw new FundamentalEventError('OBSERVATION_CONFLICT', 'Observation conflicted but could not be read back.');
-    return { observationId: existing.rows[0].observation_id, rightsVersion: observation.rightsVersion, duplicate: true };
+    if (!existing.rows[0])
+      throw new FundamentalEventError(
+        'OBSERVATION_CONFLICT',
+        'Observation conflicted but could not be read back.',
+      );
+    return {
+      observationId: existing.rows[0].observation_id,
+      rightsVersion: observation.rightsVersion,
+      duplicate: true,
+    };
   });
 }
 
-const structuredFactSchema = z.object({
-  factType: z.string().trim().min(1).max(80),
-  subject: z.string().trim().min(1).max(160),
-  valueText: z.string().trim().min(1).max(1000),
-  observationId: z.string().regex(UUID),
-}).strict();
-
-const eventInputSchema = z.object({
-  category: z.enum(FUNDAMENTAL_EVENT_CATEGORIES),
-  status: z.enum(EVENT_LIFECYCLE_STATES),
-  severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'UNKNOWN']),
-  title: z.string().trim().min(1).max(500),
-  summary: z.string().trim().max(4000).nullable().optional(),
-  eventOccurredAt: nullableInstant,
-  timePrecision: z.enum(['EXACT', 'DATE', 'ESTIMATED', 'UNKNOWN']),
-  facts: z.array(structuredFactSchema).max(100).default([]),
-  geographies: z.array(z.string().trim().min(2).max(120)).max(50).default([]),
-  sourceObservations: z.array(z.object({
+const structuredFactSchema = z
+  .object({
+    factType: z.string().trim().min(1).max(80),
+    subject: z.string().trim().min(1).max(160),
+    valueText: z.string().trim().min(1).max(1000),
     observationId: z.string().regex(UUID),
-    lineageType: z.enum(SOURCE_LINEAGE_TYPES),
-  }).strict()).min(1).max(100),
-  assetIdsForFingerprint: z.array(z.string().regex(ASSET_ID)).max(100).default([]),
-}).strict();
+  })
+  .strict();
+
+const eventInputSchema = z
+  .object({
+    category: z.enum(FUNDAMENTAL_EVENT_CATEGORIES),
+    status: z.enum(EVENT_LIFECYCLE_STATES),
+    severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'UNKNOWN']),
+    title: z.string().trim().min(1).max(500),
+    summary: z.string().trim().max(4000).nullable().optional(),
+    eventOccurredAt: nullableInstant,
+    timePrecision: z.enum(['EXACT', 'DATE', 'ESTIMATED', 'UNKNOWN']),
+    facts: z.array(structuredFactSchema).max(100).default([]),
+    geographies: z.array(z.string().trim().min(2).max(120)).max(50).default([]),
+    sourceObservations: z
+      .array(
+        z
+          .object({
+            observationId: z.string().regex(UUID),
+            lineageType: z.enum(SOURCE_LINEAGE_TYPES),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+    assetIdsForFingerprint: z.array(z.string().regex(ASSET_ID)).max(100).default([]),
+  })
+  .strict();
 export type CanonicalEventInput = z.input<typeof eventInputSchema>;
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>;
-    return '{' + Object.keys(record).sort().map((key) => JSON.stringify(key) + ':' + stableJson(record[key])).join(',') + '}';
+    return (
+      '{' +
+      Object.keys(record)
+        .sort()
+        .map((key) => JSON.stringify(key) + ':' + stableJson(record[key]))
+        .join(',') +
+      '}'
+    );
   }
   return JSON.stringify(value) ?? 'null';
 }
@@ -370,17 +545,26 @@ export function canonicalEventFingerprint(input: {
   eventOccurredAt?: string | null;
   assetIds: readonly string[];
 }): string | null {
-  const title = input.title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const title = input.title
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
   if (!title || (!input.eventOccurredAt && input.assetIds.length === 0)) return null;
   const eventDay = input.eventOccurredAt
     ? new Date(parseInstant(input.eventOccurredAt, 'eventOccurredAt')).toISOString().slice(0, 10)
     : null;
   const assetIds = [...new Set(input.assetIds)].sort();
-  return sha256(stableJson({ version: 'event-key-v1', category: input.category, title, eventDay, assetIds }));
+  return sha256(
+    stableJson({ version: 'event-key-v1', category: input.category, title, eventDay, assetIds }),
+  );
 }
 
 type EventSourceRow = { observation_id: string; source_id: string; source_class: string };
-type EventLineageInput = { observationId: string; lineageType: (typeof SOURCE_LINEAGE_TYPES)[number] };
+type EventLineageInput = {
+  observationId: string;
+  lineageType: (typeof SOURCE_LINEAGE_TYPES)[number];
+};
 
 function confidenceFromLineage(
   observations: EventSourceRow[],
@@ -391,9 +575,18 @@ function confidenceFromLineage(
   let primaryOrigin = false;
   for (const item of lineage) {
     const source = byObservation.get(item.observationId);
-    if (!source) throw new FundamentalEventError('SOURCE_OBSERVATION_MISSING', 'Source observation is not available.');
-    if (item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION') independent.add(source.source_id);
-    if (['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(source.source_class) && item.lineageType === 'ORIGINATES') primaryOrigin = true;
+    if (!source)
+      throw new FundamentalEventError(
+        'SOURCE_OBSERVATION_MISSING',
+        'Source observation is not available.',
+      );
+    if (item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION')
+      independent.add(source.source_id);
+    if (
+      ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(source.source_class) &&
+      item.lineageType === 'ORIGINATES'
+    )
+      primaryOrigin = true;
   }
   if (primaryOrigin) return 'PRIMARY_CONFIRMED';
   if (independent.size >= 2) return 'INDEPENDENTLY_CORROBORATED';
@@ -406,20 +599,40 @@ export async function recordCanonicalEvent(
   rawInput: CanonicalEventInput,
   now: Date = new Date(),
   fence?: (tx: Queryable) => Promise<void>,
-): Promise<{ eventId: string; version: number; duplicateVersion: boolean; canonicalKey: string; sourceConfidence: string }> {
+): Promise<{
+  eventId: string;
+  version: number;
+  duplicateVersion: boolean;
+  canonicalKey: string;
+  sourceConfidence: string;
+}> {
   const input = eventInputSchema.parse(rawInput);
-  const sourceObservationIds = [...new Set(input.sourceObservations.map((item) => item.observationId))];
+  const sourceObservationIds = [
+    ...new Set(input.sourceObservations.map((item) => item.observationId)),
+  ];
   if (sourceObservationIds.length !== input.sourceObservations.length) {
-    throw new FundamentalEventError('DUPLICATE_EVENT_OBSERVATION', 'Each source observation can be linked only once per event version.');
+    throw new FundamentalEventError(
+      'DUPLICATE_EVENT_OBSERVATION',
+      'Each source observation can be linked only once per event version.',
+    );
   }
   const canonicalKey = canonicalEventFingerprint({
-    category: input.category, title: input.title, eventOccurredAt: input.eventOccurredAt ?? null,
+    category: input.category,
+    title: input.title,
+    eventOccurredAt: input.eventOccurredAt ?? null,
     assetIds: input.assetIdsForFingerprint,
   });
-  if (!canonicalKey) throw new FundamentalEventError('INSUFFICIENT_CANONICAL_IDENTITY', 'A canonical event needs an event date or resolved asset identity.');
+  if (!canonicalKey)
+    throw new FundamentalEventError(
+      'INSUFFICIENT_CANONICAL_IDENTITY',
+      'A canonical event needs an event date or resolved asset identity.',
+    );
   const factObservationIds = new Set(input.facts.map((fact) => fact.observationId));
   if ([...factObservationIds].some((id) => !sourceObservationIds.includes(id))) {
-    throw new FundamentalEventError('FACT_WITHOUT_SOURCE', 'Every extracted fact must reference an observation linked to this event.');
+    throw new FundamentalEventError(
+      'FACT_WITHOUT_SOURCE',
+      'Every extracted fact must reference an observation linked to this event.',
+    );
   }
 
   return withTransaction(db, async (tx) => {
@@ -433,27 +646,45 @@ export async function recordCanonicalEvent(
       [sourceObservationIds],
     );
     if (observed.rows.length !== sourceObservationIds.length) {
-      throw new FundamentalEventError('SOURCE_OBSERVATION_MISSING', 'One or more source observations do not exist.');
+      throw new FundamentalEventError(
+        'SOURCE_OBSERVATION_MISSING',
+        'One or more source observations do not exist.',
+      );
     }
-    await lockSourceRights(tx, observed.rows.map((item) => item.source_id));
+    await lockSourceRights(
+      tx,
+      observed.rows.map((item) => item.source_id),
+    );
     for (const sourceId of [...new Set(observed.rows.map((item) => item.source_id))]) {
       await assertSourceEnabled(tx, sourceId);
       assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
     }
     const sourceConfidence = confidenceFromLineage(observed.rows, input.sourceObservations);
-    if (input.status === 'CORROBORATED' && !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)) {
-      throw new FundamentalEventError('CORROBORATION_NOT_INDEPENDENT', 'A corroborated event requires independent sources or an official primary origin.');
+    if (
+      input.status === 'CORROBORATED' &&
+      !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)
+    ) {
+      throw new FundamentalEventError(
+        'CORROBORATION_NOT_INDEPENDENT',
+        'A corroborated event requires independent sources or an official primary origin.',
+      );
     }
     for (const assetId of input.assetIdsForFingerprint) {
       const asset = await tx.query<{ identity_status: string }>(
-        'SELECT identity_status FROM intel_assets WHERE asset_id = $1', [assetId],
+        'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
+        [assetId],
       );
       if (asset.rows[0]?.identity_status !== 'VERIFIED') {
-        throw new FundamentalEventError('ASSET_IDENTITY_UNVERIFIED', 'Fingerprint assets must have verified identities.');
+        throw new FundamentalEventError(
+          'ASSET_IDENTITY_UNVERIFIED',
+          'Fingerprint assets must have verified identities.',
+        );
       }
     }
 
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [canonicalKey]);
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [
+      canonicalKey,
+    ]);
     await fence?.(tx);
     const candidateId = randomUUID();
     await tx.query(
@@ -465,12 +696,23 @@ export async function recordCanonicalEvent(
       [canonicalKey],
     );
     const eventId = found.rows[0]?.event_id;
-    if (!eventId) throw new FundamentalEventError('EVENT_WRITE_FAILED', 'Canonical event identity could not be created.');
+    if (!eventId)
+      throw new FundamentalEventError(
+        'EVENT_WRITE_FAILED',
+        'Canonical event identity could not be created.',
+      );
 
     const versionContent = {
-      category: input.category, status: input.status, severity: input.severity, sourceConfidence,
-      title: input.title, summary: input.summary ?? null, eventOccurredAt: input.eventOccurredAt ?? null,
-      timePrecision: input.timePrecision, facts: input.facts, geographies: input.geographies,
+      category: input.category,
+      status: input.status,
+      severity: input.severity,
+      sourceConfidence,
+      title: input.title,
+      summary: input.summary ?? null,
+      eventOccurredAt: input.eventOccurredAt ?? null,
+      timePrecision: input.timePrecision,
+      facts: input.facts,
+      geographies: input.geographies,
     };
     const contentHash = sha256(stableJson(versionContent));
     const prior = await tx.query<{ version: number; content_sha256: string }>(
@@ -490,9 +732,19 @@ export async function recordCanonicalEvent(
           ' VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13)',
         ].join('\n'),
         [
-          eventId, version, input.category, input.status, input.severity, sourceConfidence, input.title,
-          input.summary ?? null, input.eventOccurredAt ?? null, input.timePrecision,
-          JSON.stringify(input.facts), JSON.stringify(input.geographies), contentHash,
+          eventId,
+          version,
+          input.category,
+          input.status,
+          input.severity,
+          sourceConfidence,
+          input.title,
+          input.summary ?? null,
+          input.eventOccurredAt ?? null,
+          input.timePrecision,
+          JSON.stringify(input.facts),
+          JSON.stringify(input.geographies),
+          contentHash,
         ],
       );
     }
@@ -506,15 +758,17 @@ export async function recordCanonicalEvent(
   });
 }
 
-const eventAssetLinkSchema = z.object({
-  eventId: z.string().regex(UUID),
-  eventVersion: z.number().int().positive(),
-  assetId: z.string().regex(ASSET_ID),
-  relationship: z.enum(['DIRECT', 'INDIRECT', 'SPECULATIVE']),
-  mechanism: z.string().trim().min(12).max(1200),
-  confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']),
-  evidenceObservationIds: z.array(z.string().regex(UUID)).min(1).max(100),
-}).strict();
+const eventAssetLinkSchema = z
+  .object({
+    eventId: z.string().regex(UUID),
+    eventVersion: z.number().int().positive(),
+    assetId: z.string().regex(ASSET_ID),
+    relationship: z.enum(['DIRECT', 'INDIRECT', 'SPECULATIVE']),
+    mechanism: z.string().trim().min(12).max(1200),
+    confidence: z.enum(['HIGH', 'MEDIUM', 'LOW']),
+    evidenceObservationIds: z.array(z.string().regex(UUID)).min(1).max(100),
+  })
+  .strict();
 
 export async function recordEventAssetLink(
   db: Db,
@@ -525,14 +779,21 @@ export async function recordEventAssetLink(
   const input = eventAssetLinkSchema.parse(rawInput);
   const evidenceIds = [...new Set(input.evidenceObservationIds)];
   if (evidenceIds.length !== input.evidenceObservationIds.length) {
-    throw new FundamentalEventError('DUPLICATE_LINK_EVIDENCE', 'Evidence observations must be unique.');
+    throw new FundamentalEventError(
+      'DUPLICATE_LINK_EVIDENCE',
+      'Evidence observations must be unique.',
+    );
   }
   return withTransaction(db, async (tx) => {
     const asset = await tx.query<{ identity_status: string }>(
-      'SELECT identity_status FROM intel_assets WHERE asset_id = $1', [input.assetId],
+      'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
+      [input.assetId],
     );
     if (asset.rows[0]?.identity_status !== 'VERIFIED') {
-      throw new FundamentalEventError('ASSET_IDENTITY_UNVERIFIED', 'An event cannot be linked to an ambiguous or unverified coin identity.');
+      throw new FundamentalEventError(
+        'ASSET_IDENTITY_UNVERIFIED',
+        'An event cannot be linked to an ambiguous or unverified coin identity.',
+      );
     }
     const observations = await tx.query<{ observation_id: string; source_id: string }>(
       [
@@ -544,29 +805,55 @@ export async function recordEventAssetLink(
       [input.eventId, input.eventVersion, evidenceIds],
     );
     if (observations.rows.length !== evidenceIds.length) {
-      throw new FundamentalEventError('EVENT_LINK_EVIDENCE_MISMATCH', 'Every link evidence item must support this event version.');
+      throw new FundamentalEventError(
+        'EVENT_LINK_EVIDENCE_MISMATCH',
+        'Every link evidence item must support this event version.',
+      );
     }
-    await lockSourceRights(tx, observations.rows.map((item) => item.source_id));
+    await lockSourceRights(
+      tx,
+      observations.rows.map((item) => item.source_id),
+    );
     for (const sourceId of [...new Set(observations.rows.map((item) => item.source_id))]) {
       await assertSourceEnabled(tx, sourceId);
       assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
     }
     await fence?.(tx);
-    const fingerprint = sha256(stableJson({
-      eventId: input.eventId, eventVersion: input.eventVersion, assetId: input.assetId,
-      relationship: input.relationship, mechanism: input.mechanism, confidence: input.confidence,
-      evidenceIds: [...evidenceIds].sort(),
-    }));
+    const fingerprint = sha256(
+      stableJson({
+        eventId: input.eventId,
+        eventVersion: input.eventVersion,
+        assetId: input.assetId,
+        relationship: input.relationship,
+        mechanism: input.mechanism,
+        confidence: input.confidence,
+        evidenceIds: [...evidenceIds].sort(),
+      }),
+    );
     const linkId = randomUUID();
     const inserted = await tx.query<{ link_id: string }>(
       'INSERT INTO intel_event_asset_links (link_id, link_fingerprint, event_id, event_version, asset_id, relationship, mechanism, confidence) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (link_fingerprint) DO NOTHING RETURNING link_id::text',
-      [linkId, fingerprint, input.eventId, input.eventVersion, input.assetId, input.relationship, input.mechanism, input.confidence],
+      [
+        linkId,
+        fingerprint,
+        input.eventId,
+        input.eventVersion,
+        input.assetId,
+        input.relationship,
+        input.mechanism,
+        input.confidence,
+      ],
     );
     if (!inserted.rows[0]) {
       const existing = await tx.query<{ link_id: string }>(
-        'SELECT link_id::text FROM intel_event_asset_links WHERE link_fingerprint = $1', [fingerprint],
+        'SELECT link_id::text FROM intel_event_asset_links WHERE link_fingerprint = $1',
+        [fingerprint],
       );
-      if (!existing.rows[0]) throw new FundamentalEventError('EVENT_LINK_CONFLICT', 'Could not read back the existing asset link.');
+      if (!existing.rows[0])
+        throw new FundamentalEventError(
+          'EVENT_LINK_CONFLICT',
+          'Could not read back the existing asset link.',
+        );
       return { linkId: existing.rows[0].link_id, duplicate: true };
     }
     for (const observationId of evidenceIds) {
@@ -588,6 +875,12 @@ export function classifyCatalystTiming(input: {
   const published = parseInstant(input.publishedAt, 'publishedAt');
   const firstSeen = parseInstant(input.firstSeenAt, 'firstSeenAt');
   const moveStarted = parseInstant(input.moveStartedAt, 'moveStartedAt');
-  if (published > firstSeen) throw new FundamentalEventError('INVALID_TIMESTAMP_ORDER', 'publishedAt cannot be later than firstSeenAt.');
-  return published <= moveStarted && firstSeen <= moveStarted ? 'PRE_MOVE_EVIDENCE' : 'POST_MOVE_CONTEXT_ONLY';
+  if (published > firstSeen)
+    throw new FundamentalEventError(
+      'INVALID_TIMESTAMP_ORDER',
+      'publishedAt cannot be later than firstSeenAt.',
+    );
+  return published <= moveStarted && firstSeen <= moveStarted
+    ? 'PRE_MOVE_EVIDENCE'
+    : 'POST_MOVE_CONTEXT_ONLY';
 }

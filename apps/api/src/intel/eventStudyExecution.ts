@@ -1,15 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { withTransaction, type Db, type Tx } from '../db/pool';
 import { lockSources } from './currentRights';
-import {
-  assertRightsPolicyCurrent,
-  type SourceRightsPolicy,
-} from './fundamentalEvents';
-import {
-  calculateEventStudy,
-  type EventStudyBar,
-  type EventStudyMetrics,
-} from './eventStudy';
+import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamentalEvents';
+import { calculateEventStudy, type EventStudyBar, type EventStudyMetrics } from './eventStudy';
 
 export class EventStudyExecutionError extends Error {
   constructor(
@@ -21,8 +14,7 @@ export class EventStudyExecutionError extends Error {
 }
 
 const METHODOLOGY_VERSION = 'event-study-v2';
-const hash = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 type RunInput = {
   eventId: string;
@@ -173,12 +165,7 @@ async function sourcePolicy(
     );
   }
 
-  const policy = assertMarketStudyPolicy(
-    current.policy,
-    sourceId,
-    expectedDataClass,
-    at,
-  );
+  const policy = assertMarketStudyPolicy(current.policy, sourceId, expectedDataClass, at);
 
   if (current.version !== policy.version || current.status !== policy.status) {
     throw new EventStudyExecutionError(
@@ -277,10 +264,7 @@ async function eventSources(
     seen.add(row.source_id);
 
     if (!row.enabled) {
-      throw new EventStudyExecutionError(
-        'EVENT_SOURCE_DISABLED',
-        'An event source is disabled.',
-      );
+      throw new EventStudyExecutionError('EVENT_SOURCE_DISABLED', 'An event source is disabled.');
     }
 
     const policy = row.policy as SourceRightsPolicy;
@@ -314,17 +298,12 @@ async function eventSources(
   return versions;
 }
 
-export async function executeEventStudy(
-  db: Db,
-  input: RunInput,
-  now: Date = new Date(),
-) {
+export async function executeEventStudy(db: Db, input: RunInput, now: Date = new Date()) {
   if (!Number.isFinite(now.getTime())) {
     throw new EventStudyExecutionError('INVALID_CLOCK', 'Invalid execution clock.');
   }
 
-  const uuid =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
   if (
     !uuid.test(input.eventId) ||
     !uuid.test(input.crosswalkId) ||
@@ -415,18 +394,10 @@ export async function executeEventStudy(
       [input.eventId, input.eventVersion],
     );
     if (versionExists.rows.length === 0) {
-      throw new EventStudyExecutionError(
-        'EVENT_VERSION_NOT_FOUND',
-        'Event version not found.',
-      );
+      throw new EventStudyExecutionError('EVENT_VERSION_NOT_FOUND', 'Event version not found.');
     }
 
-    const eventPolicyVersions = await eventSources(
-      tx,
-      input.eventId,
-      input.eventVersion,
-      now,
-    );
+    const eventPolicyVersions = await eventSources(tx, input.eventId, input.eventVersion, now);
 
     const eventResult = await tx.query<EventAnchorRow>(
       `SELECT v.event_id,
@@ -455,10 +426,7 @@ export async function executeEventStudy(
 
     const event = eventResult.rows[0];
     if (!event) {
-      throw new EventStudyExecutionError(
-        'EVENT_VERSION_NOT_FOUND',
-        'Event version not found.',
-      );
+      throw new EventStudyExecutionError('EVENT_VERSION_NOT_FOUND', 'Event version not found.');
     }
 
     const link = await tx.query(
@@ -489,10 +457,7 @@ export async function executeEventStudy(
       );
     }
 
-    if (
-      input.anchorBasis === 'EVENT_OCCURRED' &&
-      event.time_precision !== 'EXACT'
-    ) {
+    if (input.anchorBasis === 'EVENT_OCCURRED' && event.time_precision !== 'EXACT') {
       throw new EventStudyExecutionError(
         'EVENT_ANCHOR_PRECISION_UNSUPPORTED',
         'Event-occurrence anchors require an exact timestamp.',
@@ -515,10 +480,7 @@ export async function executeEventStudy(
 
     const anchor = new Date(anchorValue);
     if (anchor > now) {
-      throw new EventStudyExecutionError(
-        'FUTURE_ANCHOR',
-        'Event anchor is in the future.',
-      );
+      throw new EventStudyExecutionError('FUTURE_ANCHOR', 'Event anchor is in the future.');
     }
 
     if (
@@ -533,18 +495,10 @@ export async function executeEventStudy(
 
     const dataClass = crosswalk.data_class;
     if (dataClass !== 'SYNTHETIC' && dataClass !== 'VENUE_API') {
-      throw new EventStudyExecutionError(
-        'DATA_CLASS_INVALID',
-        'Unsupported market-data class.',
-      );
+      throw new EventStudyExecutionError('DATA_CLASS_INVALID', 'Unsupported market-data class.');
     }
 
-    const marketPolicy = await sourcePolicy(
-      tx,
-      crosswalk.source_id,
-      dataClass,
-      now,
-    );
+    const marketPolicy = await sourcePolicy(tx, crosswalk.source_id, dataClass, now);
 
     const barsResult = await tx.query<MarketBarRow>(
       `WITH pre AS (
@@ -646,10 +600,7 @@ export async function executeEventStudy(
       eventPolicyVersions,
     });
 
-    await tx.query(
-      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
-      [fingerprint],
-    );
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [fingerprint]);
 
     const existing = await tx.query<StudyRow>(
       `SELECT study_id, study_fingerprint, data_class, quality

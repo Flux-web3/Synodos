@@ -80,28 +80,34 @@ describe('out-of-sample forecast research evaluation', () => {
 
   it('rejects in-sample leakage and overlapping holdout windows', () => {
     const base = makeSamples('UPSIDE', 'VENUE_API', 2);
-    expect(() => evaluateForecastResearch({
-      modelVersion: 'leaky-model',
-      methodologyVersion: 'oos-calibration-v1',
-      samples: [{
-        ...base[0]!,
-        trainingCutoffAt: '2026-01-03T00:00:00.000Z',
-      }],
-    })).toThrow(ForecastResearchError);
+    expect(() =>
+      evaluateForecastResearch({
+        modelVersion: 'leaky-model',
+        methodologyVersion: 'oos-calibration-v1',
+        samples: [
+          {
+            ...base[0]!,
+            trainingCutoffAt: '2026-01-03T00:00:00.000Z',
+          },
+        ],
+      }),
+    ).toThrow(ForecastResearchError);
 
-    expect(() => evaluateForecastResearch({
-      modelVersion: 'overlap-model',
-      methodologyVersion: 'oos-calibration-v1',
-      samples: [
-        { ...base[0]!, sampleId: 'one', assetId: 'same-asset' },
-        {
-          ...base[1]!,
-          sampleId: 'two',
-          assetId: 'same-asset',
-          targetWindowStart: '2026-01-02T12:00:00.000Z',
-        },
-      ],
-    })).toThrow(ForecastResearchError);
+    expect(() =>
+      evaluateForecastResearch({
+        modelVersion: 'overlap-model',
+        methodologyVersion: 'oos-calibration-v1',
+        samples: [
+          { ...base[0]!, sampleId: 'one', assetId: 'same-asset' },
+          {
+            ...base[1]!,
+            sampleId: 'two',
+            assetId: 'same-asset',
+            targetWindowStart: '2026-01-02T12:00:00.000Z',
+          },
+        ],
+      }),
+    ).toThrow(ForecastResearchError);
   });
 
   it('uses ten bounded calibration bins and stable log loss at probabilities 0 and 1', () => {

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, type Db } from '../src/db/pool';
-import { ForecastResearchError, persistForecastResearchEvaluation } from '../src/intel/forecastResearch';
+import {
+  ForecastResearchError,
+  persistForecastResearchEvaluation,
+} from '../src/intel/forecastResearch';
 import { makeApp, registeredClient, type TestContext } from './helpers';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
@@ -36,7 +39,11 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     return ctx;
   };
 
-  async function addEventRights(version: number, status: 'APPROVED' | 'SUSPENDED', evidence: string) {
+  async function addEventRights(
+    version: number,
+    status: 'APPROVED' | 'SUSPENDED',
+    evidence: string,
+  ) {
     await db().query(
       `INSERT INTO intel_source_rights(
         source_id, version, status, effective_at, expires_at, revoked_at,
@@ -61,9 +68,10 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
       version,
       dataClass: 'SYNTHETIC',
       status,
-      purposes: status === 'GRANTED'
-        ? ['INGESTION', 'STORAGE', 'FEATURE_CALCULATION', 'CUSTOMER_DISPLAY']
-        : [],
+      purposes:
+        status === 'GRANTED'
+          ? ['INGESTION', 'STORAGE', 'FEATURE_CALCULATION', 'CUSTOMER_DISPLAY']
+          : [],
       approvalReference: status === 'GRANTED' ? 'INTERNAL-SYNTHETIC-TEST' : null,
       expiresAt: status === 'GRANTED' ? '2027-12-31T00:00:00.000Z' : null,
       notes: 'Synthetic-only fixture',
@@ -80,10 +88,12 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
       env: { DATABASE_URL: runtimeUrl, DATABASE_MIGRATION_URL: ownerUrl },
       now: () => NOW,
     });
-    owner = createPool(testConfig({
-      DATABASE_URL: ownerUrl,
-      DATABASE_MIGRATION_URL: ownerUrl,
-    }));
+    owner = createPool(
+      testConfig({
+        DATABASE_URL: ownerUrl,
+        DATABASE_MIGRATION_URL: ownerUrl,
+      }),
+    );
 
     const suffix = uuid().replaceAll('-', '');
     const eventSourceId = 'event-study-source-' + suffix;
@@ -405,8 +415,8 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
   });
 
   it('persists rights-checked forecast research without releasing synthetic probabilities', async () => {
-    const samples = (['UPSIDE', 'DOWNSIDE', 'VOLATILITY_EXPANSION'] as const).flatMap(
-      (target) => Array.from({ length: 100 }, (_, index) => {
+    const samples = (['UPSIDE', 'DOWNSIDE', 'VOLATILITY_EXPANSION'] as const).flatMap((target) =>
+      Array.from({ length: 100 }, (_, index) => {
         const outcome = index % 2 === 0;
         return {
           sampleId: target + '-sample-' + index,
@@ -435,9 +445,11 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     expect(first.idempotent).toBe(false);
     expect(first.evaluation.releaseStatus).toBe('NOT_RELEASED');
     expect(first.evaluation.targets).toHaveLength(3);
-    expect(first.evaluation.targets.every(
-      (target) => target.reviewStatus === 'SYNTHETIC_ONLY_NOT_ELIGIBLE',
-    )).toBe(true);
+    expect(
+      first.evaluation.targets.every(
+        (target) => target.reviewStatus === 'SYNTHETIC_ONLY_NOT_ELIGIBLE',
+      ),
+    ).toBe(true);
 
     const retry = await persistForecastResearchEvaluation(api().db, input, NOW);
     expect(retry.idempotent).toBe(true);
@@ -449,17 +461,16 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
     expect(saved.rows[0].n).toBe(3);
 
     await addMarketPolicy('v4', 'UNKNOWN');
-    await expect(
-      persistForecastResearchEvaluation(api().db, input, NOW),
-    ).rejects.toThrow(ForecastResearchError);
+    await expect(persistForecastResearchEvaluation(api().db, input, NOW)).rejects.toThrow(
+      ForecastResearchError,
+    );
     await addMarketPolicy('v5', 'GRANTED');
   });
 
   it('rechecks source enablement after acquiring the rights lock', async () => {
-    await db().query(
-      'UPDATE intel_content_sources SET enabled = false WHERE source_id = $1',
-      [fixture.eventSourceId],
-    );
+    await db().query('UPDATE intel_content_sources SET enabled = false WHERE source_id = $1', [
+      fixture.eventSourceId,
+    ]);
     const response = await request();
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('DATA_RIGHTS_DENIED');

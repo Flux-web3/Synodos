@@ -86,21 +86,24 @@ export function calculateEventStudy(input: {
   const stepMs = input.timeframeSec * 1000;
   const preEndIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) > anchor);
   const firstPostIndex = bars.findIndex((bar) => Date.parse(bar.observedAt) >= anchor + stepMs);
-  const pre = preEndIndex < 0
-    ? []
-    : bars.slice(Math.max(0, preEndIndex - input.preBars), preEndIndex);
-  const post = firstPostIndex < 0 ? [] : bars.slice(firstPostIndex, firstPostIndex + input.postBars);
+  const pre =
+    preEndIndex < 0 ? [] : bars.slice(Math.max(0, preEndIndex - input.preBars), preEndIndex);
+  const post =
+    firstPostIndex < 0 ? [] : bars.slice(firstPostIndex, firstPostIndex + input.postBars);
   const seriesContiguous = (series: EventStudyBar[]) =>
     series.every(
       (bar, index) =>
         index === 0 ||
         Date.parse(bar.observedAt) - Date.parse(series[index - 1]!.observedAt) === stepMs,
     );
-  const boundarySteps = pre.length > 0 && post.length > 0
-    ? (Date.parse(post[0]!.observedAt) - Date.parse(pre[pre.length - 1]!.observedAt)) / stepMs
-    : null;
+  const boundarySteps =
+    pre.length > 0 && post.length > 0
+      ? (Date.parse(post[0]!.observedAt) - Date.parse(pre[pre.length - 1]!.observedAt)) / stepMs
+      : null;
   // The boundary spans one interval for an aligned event or two when the straddling candle is skipped.
-  const boundaryContiguous = boundarySteps === null || (Number.isInteger(boundarySteps) && boundarySteps >= 1 && boundarySteps <= 2);
+  const boundaryContiguous =
+    boundarySteps === null ||
+    (Number.isInteger(boundarySteps) && boundarySteps >= 1 && boundarySteps <= 2);
   const contiguous = seriesContiguous(pre) && seriesContiguous(post) && boundaryContiguous;
   const incomplete = pre.length !== input.preBars || post.length !== input.postBars;
   const gap = !contiguous || incomplete;
@@ -122,17 +125,19 @@ export function calculateEventStudy(input: {
     preRealizedVol: volatility(pre.map((bar) => bar.close)),
     postRealizedVol: volatility(post.map((bar) => bar.close)),
     realizedVolRatio: null,
-    maxFavourableExcursion:
-      postBase === null || postHigh === null ? null : postHigh / postBase - 1,
-    maxAdverseExcursion:
-      postBase === null || postLow === null ? null : postLow / postBase - 1,
+    maxFavourableExcursion: postBase === null || postHigh === null ? null : postHigh / postBase - 1,
+    maxAdverseExcursion: postBase === null || postLow === null ? null : postLow / postBase - 1,
     preBarCount: pre.length,
     postBarCount: post.length,
     qualityStatus: 'VALID',
     reasonCodes: [],
   };
 
-  if (result.preRealizedVol !== null && result.postRealizedVol !== null && result.preRealizedVol > 0) {
+  if (
+    result.preRealizedVol !== null &&
+    result.postRealizedVol !== null &&
+    result.preRealizedVol > 0
+  ) {
     result.realizedVolRatio = result.postRealizedVol / result.preRealizedVol;
   }
 

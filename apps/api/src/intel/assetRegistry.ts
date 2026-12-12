@@ -1,13 +1,21 @@
 import { z } from 'zod';
 import type { Queryable } from '../db/pool';
 
-export const ASSET_ALIAS_TYPES = ['TICKER', 'NAME', 'EXCHANGE_SYMBOL', 'CONTRACT', 'LEGACY_SYMBOL'] as const;
+export const ASSET_ALIAS_TYPES = [
+  'TICKER',
+  'NAME',
+  'EXCHANGE_SYMBOL',
+  'CONTRACT',
+  'LEGACY_SYMBOL',
+] as const;
 const AliasType = z.enum(ASSET_ALIAS_TYPES);
 
-const AliasLookup = z.object({
-  alias: z.string().trim().min(1).max(160),
-  aliasType: AliasType,
-}).strict();
+const AliasLookup = z
+  .object({
+    alias: z.string().trim().min(1).max(160),
+    aliasType: AliasType,
+  })
+  .strict();
 
 export type AssetAliasResolution = {
   status: 'RESOLVED' | 'AMBIGUOUS' | 'NOT_FOUND';

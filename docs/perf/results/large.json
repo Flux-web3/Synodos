@@ -69,20 +69,13 @@
         "executionMs": 0.04,
         "sharedHit": 3,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Only Scan(propositions_discovery_idx)"
-        ]
+        "nodes": ["Limit", "Index Only Scan(propositions_discovery_idx)"]
       },
       "without": {
         "executionMs": 1.39,
         "sharedHit": 249,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -92,19 +85,13 @@
         "executionMs": 0.04,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Only Scan(propositions_category_idx)"
-        ]
+        "nodes": ["Limit", "Index Only Scan(propositions_category_idx)"]
       },
       "without": {
         "executionMs": 0.15,
         "sharedHit": 125,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Scan(propositions_discovery_idx)"
-        ]
+        "nodes": ["Limit", "Index Scan(propositions_discovery_idx)"]
       }
     },
     {
@@ -114,11 +101,7 @@
         "executionMs": 1.14,
         "sharedHit": 249,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       },
       "without": null
     },
@@ -129,20 +112,13 @@
         "executionMs": 0.04,
         "sharedHit": 28,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Scan(signals_feed_idx)"
-        ]
+        "nodes": ["Limit", "Index Scan(signals_feed_idx)"]
       },
       "without": {
         "executionMs": 1.5,
         "sharedHit": 150,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -152,20 +128,13 @@
         "executionMs": 0.22,
         "sharedHit": 48,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Only Scan(jobs_claim_idx)"
-        ]
+        "nodes": ["Limit", "Index Only Scan(jobs_claim_idx)"]
       },
       "without": {
         "executionMs": 6.34,
         "sharedHit": 603,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {

@@ -54,11 +54,28 @@ export function registerInternalRoutes(
       return await processVIESurge(db, req.body);
     } catch (error) {
       if (!(error instanceof VIESurgeAttributionError)) throw error;
-      const notFound = ['VERIFIED_CROSSWALK_NOT_FOUND', 'SURGE_MARKET_EVIDENCE_MISSING'].includes(error.code);
-      const forbidden = ['MARKET_RIGHTS_MISSING', 'MARKET_RIGHTS_BLOCKED', 'MARKET_RIGHTS_CHANGED', 'EVENT_RIGHTS_CHANGED'].includes(error.code);
+      const notFound = ['VERIFIED_CROSSWALK_NOT_FOUND', 'SURGE_MARKET_EVIDENCE_MISSING'].includes(
+        error.code,
+      );
+      const forbidden = [
+        'MARKET_RIGHTS_MISSING',
+        'MARKET_RIGHTS_BLOCKED',
+        'MARKET_RIGHTS_CHANGED',
+        'EVENT_RIGHTS_CHANGED',
+      ].includes(error.code);
       const invalid = ['INVALID_CLOCK', 'FUTURE_SURGE_TIME'].includes(error.code);
-      const code = forbidden ? 'DATA_RIGHTS_DENIED' : notFound ? 'NOT_FOUND' : invalid ? 'VALIDATION_FAILED' : 'CONFLICT';
-      throw new AppError(code, forbidden ? 403 : notFound ? 404 : invalid ? 400 : 409, error.message);
+      const code = forbidden
+        ? 'DATA_RIGHTS_DENIED'
+        : notFound
+          ? 'NOT_FOUND'
+          : invalid
+            ? 'VALIDATION_FAILED'
+            : 'CONFLICT';
+      throw new AppError(
+        code,
+        forbidden ? 403 : notFound ? 404 : invalid ? 400 : 409,
+        error.message,
+      );
     }
   });
 

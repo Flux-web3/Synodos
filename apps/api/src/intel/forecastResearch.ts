@@ -9,29 +9,33 @@ export const FORECAST_RESEARCH_TARGETS = ['UPSIDE', 'DOWNSIDE', 'VOLATILITY_EXPA
 export type ForecastResearchTarget = (typeof FORECAST_RESEARCH_TARGETS)[number];
 const Instant = z.string().datetime({ offset: true });
 
-const Sample = z.object({
-  sampleId: z.string().trim().min(1).max(160),
-  assetId: z.string().trim().min(1).max(160),
-  eventClusterId: z.string().trim().min(1).max(160),
-  sourceId: z.string().trim().min(1).max(160),
-  sourcePolicyVersion: z.string().trim().min(1).max(80),
-  dataClass: z.enum(['SYNTHETIC', 'VENUE_API']),
-  target: z.enum(FORECAST_RESEARCH_TARGETS),
-  probability: z.number().finite().min(0).max(1),
-  outcome: z.boolean(),
-  trainingCutoffAt: Instant,
-  issuedAt: Instant,
-  targetWindowStart: Instant,
-  targetWindowEnd: Instant,
-  labelAvailableAt: Instant,
-}).strict();
+const Sample = z
+  .object({
+    sampleId: z.string().trim().min(1).max(160),
+    assetId: z.string().trim().min(1).max(160),
+    eventClusterId: z.string().trim().min(1).max(160),
+    sourceId: z.string().trim().min(1).max(160),
+    sourcePolicyVersion: z.string().trim().min(1).max(80),
+    dataClass: z.enum(['SYNTHETIC', 'VENUE_API']),
+    target: z.enum(FORECAST_RESEARCH_TARGETS),
+    probability: z.number().finite().min(0).max(1),
+    outcome: z.boolean(),
+    trainingCutoffAt: Instant,
+    issuedAt: Instant,
+    targetWindowStart: Instant,
+    targetWindowEnd: Instant,
+    labelAvailableAt: Instant,
+  })
+  .strict();
 
 export type ForecastResearchSample = z.infer<typeof Sample>;
-export const ForecastResearchInput = z.object({
-  modelVersion: z.string().trim().min(1).max(120),
-  methodologyVersion: z.string().trim().min(1).max(120),
-  samples: z.array(Sample).max(100_000),
-}).strict();
+export const ForecastResearchInput = z
+  .object({
+    modelVersion: z.string().trim().min(1).max(120),
+    methodologyVersion: z.string().trim().min(1).max(120),
+    samples: z.array(Sample).max(100_000),
+  })
+  .strict();
 
 export type CalibrationBin = {
   lower: number;
@@ -71,7 +75,10 @@ export type ForecastResearchEvaluation = {
 };
 
 export class ForecastResearchError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -82,8 +89,7 @@ const MIN_NEGATIVES = 20;
 const MIN_EVENT_CLUSTERS = 30;
 const BIN_COUNT = 10;
 const MAX_ECE = 0.05;
-const sha256 = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function validateSamples(samples: ForecastResearchSample[]): void {
   const ids = new Set<string>();
@@ -116,7 +122,9 @@ function validateSamples(samples: ForecastResearchSample[]): void {
   for (const rows of byAssetTarget.values()) {
     rows.sort((a, b) => Date.parse(a.targetWindowStart) - Date.parse(b.targetWindowStart));
     for (let index = 1; index < rows.length; index += 1) {
-      if (Date.parse(rows[index]!.targetWindowStart) < Date.parse(rows[index - 1]!.targetWindowEnd)) {
+      if (
+        Date.parse(rows[index]!.targetWindowStart) < Date.parse(rows[index - 1]!.targetWindowEnd)
+      ) {
         throw new ForecastResearchError(
           'OVERLAPPING_HOLDOUT_WINDOWS',
           'Holdout windows must not overlap for the same asset and target.',
@@ -143,7 +151,7 @@ function calculateRocAuc(rows: Array<{ probability: number; outcome: boolean }>)
     }
     index = end;
   }
-  return (positiveRankSum - positives * (positives + 1) / 2) / (positives * negatives);
+  return (positiveRankSum - (positives * (positives + 1)) / 2) / (positives * negatives);
 }
 
 function makeCalibrationBins(
@@ -164,7 +172,8 @@ function makeCalibrationBins(
       lower,
       upper,
       count: members.length,
-      meanPredictedProbability: members.reduce((sum, row) => sum + row.probability, 0) / members.length,
+      meanPredictedProbability:
+        members.reduce((sum, row) => sum + row.probability, 0) / members.length,
       observedFrequency: members.filter((row) => row.outcome).length / members.length,
     };
   });
@@ -183,28 +192,41 @@ function evaluateTarget(
 
   if (!rows.length) {
     return {
-      target, sampleCount: 0, positives: 0, negatives: 0, independentEventClusters: 0,
-      brierScore: null, logLoss: null, expectedCalibrationError: null,
-      brierSkillScore: null, rocAuc: null, calibrationBins,
+      target,
+      sampleCount: 0,
+      positives: 0,
+      negatives: 0,
+      independentEventClusters: 0,
+      brierScore: null,
+      logLoss: null,
+      expectedCalibrationError: null,
+      brierSkillScore: null,
+      rocAuc: null,
+      calibrationBins,
       reviewStatus: 'INSUFFICIENT_OUT_OF_SAMPLE_DATA',
     };
   }
 
   const epsilon = 1e-15;
-  const brierScore = rows.reduce(
-    (sum, row) => sum + (row.probability - Number(row.outcome)) ** 2,
-    0,
-  ) / rows.length;
-  const logLoss = rows.reduce((sum, row) => {
-    const p = Math.min(1 - epsilon, Math.max(epsilon, row.probability));
-    return sum - (row.outcome ? Math.log(p) : Math.log(1 - p));
-  }, 0) / rows.length;
+  const brierScore =
+    rows.reduce((sum, row) => sum + (row.probability - Number(row.outcome)) ** 2, 0) / rows.length;
+  const logLoss =
+    rows.reduce((sum, row) => {
+      const p = Math.min(1 - epsilon, Math.max(epsilon, row.probability));
+      return sum - (row.outcome ? Math.log(p) : Math.log(1 - p));
+    }, 0) / rows.length;
   const ece = calibrationBins.reduce((sum, bin) => {
-    if (bin.count === 0 || bin.meanPredictedProbability === null || bin.observedFrequency === null) {
+    if (
+      bin.count === 0 ||
+      bin.meanPredictedProbability === null ||
+      bin.observedFrequency === null
+    ) {
       return sum;
     }
-    return sum + bin.count / rows.length *
-      Math.abs(bin.meanPredictedProbability - bin.observedFrequency);
+    return (
+      sum +
+      (bin.count / rows.length) * Math.abs(bin.meanPredictedProbability - bin.observedFrequency)
+    );
   }, 0);
   const prevalence = positives / rows.length;
   const baselineBrier = prevalence * (1 - prevalence);
@@ -229,9 +251,18 @@ function evaluateTarget(
   }
 
   return {
-    target, sampleCount: rows.length, positives, negatives, independentEventClusters: clusters,
-    brierScore, logLoss, expectedCalibrationError: ece, brierSkillScore: brierSkill,
-    rocAuc: calculateRocAuc(rows), calibrationBins, reviewStatus,
+    target,
+    sampleCount: rows.length,
+    positives,
+    negatives,
+    independentEventClusters: clusters,
+    brierScore,
+    logLoss,
+    expectedCalibrationError: ece,
+    brierSkillScore: brierSkill,
+    rocAuc: calculateRocAuc(rows),
+    calibrationBins,
+    reviewStatus,
   };
 }
 
@@ -261,7 +292,10 @@ export async function persistForecastResearchEvaluation(
   const input = ForecastResearchInput.parse(rawInput);
   validateSamples(input.samples);
   if (!input.samples.length) {
-    throw new ForecastResearchError('NO_EVALUATION_SAMPLES', 'At least one out-of-sample sample is required.');
+    throw new ForecastResearchError(
+      'NO_EVALUATION_SAMPLES',
+      'At least one out-of-sample sample is required.',
+    );
   }
   const evaluation = evaluateForecastResearch(input);
 
@@ -277,14 +311,19 @@ export async function persistForecastResearchEvaluation(
     for (const sourceId of sourceIds) {
       const loaded = await loadCurrentSourcePolicy(tx, sourceId);
       if (!loaded.policy) {
-        throw new ForecastResearchError('SOURCE_RIGHTS_MISSING', 'A market source has no current, unambiguous policy.');
+        throw new ForecastResearchError(
+          'SOURCE_RIGHTS_MISSING',
+          'A market source has no current, unambiguous policy.',
+        );
       }
       const sourceSamples = input.samples.filter((sample) => sample.sourceId === sourceId);
       const versions = new Set(sourceSamples.map((sample) => sample.sourcePolicyVersion));
       const classes = new Set(sourceSamples.map((sample) => sample.dataClass));
       if (
-        versions.size !== 1 || classes.size !== 1 ||
-        !versions.has(loaded.policy.version) || !classes.has(loaded.policy.dataClass)
+        versions.size !== 1 ||
+        classes.size !== 1 ||
+        !versions.has(loaded.policy.version) ||
+        !classes.has(loaded.policy.dataClass)
       ) {
         throw new ForecastResearchError(
           'SOURCE_PROVENANCE_MISMATCH',
@@ -306,7 +345,9 @@ export async function persistForecastResearchEvaluation(
       });
     }
 
-    const canonicalSamples = [...input.samples].sort((a, b) => a.sampleId.localeCompare(b.sampleId));
+    const canonicalSamples = [...input.samples].sort((a, b) =>
+      a.sampleId.localeCompare(b.sampleId),
+    );
     const fingerprint = sha256({
       modelVersion: input.modelVersion,
       methodologyVersion: input.methodologyVersion,
@@ -341,8 +382,14 @@ export async function persistForecastResearchEvaluation(
         independent_event_clusters, source_policy_versions, release_status
       ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'NOT_RELEASED')`,
       [
-        runId, fingerprint, input.modelVersion, input.methodologyVersion,
-        evaluation.dataClass, now.toISOString(), holdoutStartedAt, holdoutEndedAt,
+        runId,
+        fingerprint,
+        input.modelVersion,
+        input.methodologyVersion,
+        evaluation.dataClass,
+        now.toISOString(),
+        holdoutStartedAt,
+        holdoutEndedAt,
         evaluation.sampleCount,
         new Set(input.samples.map((sample) => sample.eventClusterId)).size,
         JSON.stringify(policyVersions),
@@ -357,10 +404,19 @@ export async function persistForecastResearchEvaluation(
           calibration_bins, review_status
         ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
-          runId, target.target, target.sampleCount, target.positives, target.negatives,
-          target.independentEventClusters, target.brierScore, target.logLoss,
-          target.expectedCalibrationError, target.brierSkillScore, target.rocAuc,
-          JSON.stringify(target.calibrationBins), target.reviewStatus,
+          runId,
+          target.target,
+          target.sampleCount,
+          target.positives,
+          target.negatives,
+          target.independentEventClusters,
+          target.brierScore,
+          target.logLoss,
+          target.expectedCalibrationError,
+          target.brierSkillScore,
+          target.rocAuc,
+          JSON.stringify(target.calibrationBins),
+          target.reviewStatus,
         ],
       );
     }

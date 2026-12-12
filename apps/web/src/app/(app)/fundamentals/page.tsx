@@ -84,11 +84,29 @@ interface FundamentalEvent {
 }
 
 const CATEGORIES = [
-  'CEX_LISTING', 'CEX_DELISTING', 'CEX_RESTRICTION', 'TOKEN_LAUNCH', 'TOKEN_UNLOCK',
-  'TOKEN_EMISSION', 'TOKEN_BURN', 'TOKEN_BUYBACK', 'TREASURY_ACTIVITY', 'PROTOCOL_LAUNCH',
-  'PROTOCOL_UPGRADE', 'INTEGRATION', 'GOVERNANCE', 'EXPLOIT', 'OUTAGE', 'REGULATORY',
-  'MACRO', 'INSTITUTIONAL_FLOW', 'ONCHAIN_FLOW', 'DERIVATIVES_POSITIONING', 'GEOPOLITICAL',
-  'NATURAL_HAZARD', 'OTHER',
+  'CEX_LISTING',
+  'CEX_DELISTING',
+  'CEX_RESTRICTION',
+  'TOKEN_LAUNCH',
+  'TOKEN_UNLOCK',
+  'TOKEN_EMISSION',
+  'TOKEN_BURN',
+  'TOKEN_BUYBACK',
+  'TREASURY_ACTIVITY',
+  'PROTOCOL_LAUNCH',
+  'PROTOCOL_UPGRADE',
+  'INTEGRATION',
+  'GOVERNANCE',
+  'EXPLOIT',
+  'OUTAGE',
+  'REGULATORY',
+  'MACRO',
+  'INSTITUTIONAL_FLOW',
+  'ONCHAIN_FLOW',
+  'DERIVATIVES_POSITIONING',
+  'GEOPOLITICAL',
+  'NATURAL_HAZARD',
+  'OTHER',
 ] as const;
 
 export default function FundamentalsPage() {
@@ -133,12 +151,14 @@ export default function FundamentalsPage() {
   }
   const coinsPath = '/fundamental/assets' + qs({ q: coinSearch || undefined, limit: '25' });
   const coins = usePaged<VerifiedCoin>(coinsPath, (coin) => coin.assetId);
-  const path = '/fundamental/events' + qs({
-    category: category || undefined,
-    status: status || undefined,
-    assetId: assetId || undefined,
-    limit: '25',
-  });
+  const path =
+    '/fundamental/events' +
+    qs({
+      category: category || undefined,
+      status: status || undefined,
+      assetId: assetId || undefined,
+      limit: '25',
+    });
   const list = usePaged<FundamentalEvent>(path, (event) => event.eventId);
 
   return (
@@ -147,12 +167,13 @@ export default function FundamentalsPage() {
         <div>
           <h1>Fundamentals</h1>
           <p className="muted">
-            Rights-checked event intelligence and source attribution. Events are context, not proof of
-            a price driver and not a trade recommendation.
+            Rights-checked event intelligence and source attribution. Events are context, not proof
+            of a price driver and not a trade recommendation.
           </p>
           <p className="small muted">
-            Real exchange prices and coin-volume surveillance are not connected yet. Asset relationships
-            appear only when a verified coin identity and rights-approved event link exist.
+            Real exchange prices and coin-volume surveillance are not connected yet. Asset
+            relationships appear only when a verified coin identity and rights-approved event link
+            exist.
           </p>
         </div>
       </div>
@@ -160,36 +181,88 @@ export default function FundamentalsPage() {
         <div className="row wrap">
           <label className="small">
             Search verified coins{' '}
-            <input value={coinSearchInput} maxLength={100} onChange={(e) => setCoinSearchInput(e.target.value)} placeholder="Search symbol, name or alias" />
+            <input
+              value={coinSearchInput}
+              maxLength={100}
+              onChange={(e) => setCoinSearchInput(e.target.value)}
+              placeholder="Search symbol, name or alias"
+            />
           </label>
-          <button type="button" className="btn btn-secondary" onClick={() => setCoinSearch(coinSearchInput.trim())}>Search coins</button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setCoinSearch(coinSearchInput.trim())}
+          >
+            Search coins
+          </button>
           <label className="small">
             Coin filter{' '}
-            <select value={assetId} onChange={(e) => { setAssetId(e.target.value); setAttribution(null); setAttributionError(null); }} aria-label="Filter events by coin">
+            <select
+              value={assetId}
+              onChange={(e) => {
+                setAssetId(e.target.value);
+                setAttribution(null);
+                setAttributionError(null);
+              }}
+              aria-label="Filter events by coin"
+            >
               <option value="">All verified coins</option>
               {coins.items.map((coin) => (
-                <option key={coin.assetId} value={coin.assetId}>{coin.symbol} · {coin.name}</option>
+                <option key={coin.assetId} value={coin.assetId}>
+                  {coin.symbol} · {coin.name}
+                </option>
               ))}
             </select>
           </label>
         </div>
         {coins.error && <ErrorNotice error={coins.error} />}
-        {coins.hasMore && <LoadMore hasMore={coins.hasMore} loading={coins.loading} onMore={coins.loadMore} count={coins.items.length} />}
+        {coins.hasMore && (
+          <LoadMore
+            hasMore={coins.hasMore}
+            loading={coins.loading}
+            onMore={coins.loadMore}
+            count={coins.items.length}
+          />
+        )}
         <div className="row wrap">
           <label className="small">
-          Category{' '}
-          <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Event category">
-            <option value="">All categories</option>
-            {CATEGORIES.map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
-          </select>
-        </label>
-        <label className="small">
-          Status{' '}
-          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Event status">
-            <option value="">All statuses</option>
-            {['SCHEDULED', 'REPORTED_UNCONFIRMED', 'CORROBORATED', 'ESCALATED', 'UPDATED', 'RESOLVED', 'RETRACTED', 'SUPERSEDED']
-              .map((item) => <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>)}
-          </select>
+            Category{' '}
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              aria-label="Event category"
+            >
+              <option value="">All categories</option>
+              {CATEGORIES.map((item) => (
+                <option key={item} value={item}>
+                  {item.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="small">
+            Status{' '}
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              aria-label="Event status"
+            >
+              <option value="">All statuses</option>
+              {[
+                'SCHEDULED',
+                'REPORTED_UNCONFIRMED',
+                'CORROBORATED',
+                'ESCALATED',
+                'UPDATED',
+                'RESOLVED',
+                'RETRACTED',
+                'SUPERSEDED',
+              ].map((item) => (
+                <option key={item} value={item}>
+                  {item.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
           </label>
         </div>
       </div>
@@ -198,8 +271,9 @@ export default function FundamentalsPage() {
         <div>
           <h2>Investigate a past move</h2>
           <p className="small muted">
-            Compare a move's start time with source publication, first-seen, ingestion, event-normalization
-            and verified-asset-link timestamps. This is a manual research check, not automatic surge detection.
+            Compare a move's start time with source publication, first-seen, ingestion,
+            event-normalization and verified-asset-link timestamps. This is a manual research check,
+            not automatic surge detection.
           </p>
         </div>
         <div className="row wrap">
@@ -208,23 +282,38 @@ export default function FundamentalsPage() {
             <input
               type="datetime-local"
               value={moveStartedAt}
-              onChange={(e) => { setMoveStartedAt(e.target.value); setAttribution(null); }}
+              onChange={(e) => {
+                setMoveStartedAt(e.target.value);
+                setAttribution(null);
+              }}
               aria-label="Move start time"
             />
           </label>
-          <button type="button" className="btn btn-secondary" onClick={investigateMove} disabled={attributionLoading}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={investigateMove}
+            disabled={attributionLoading}
+          >
             {attributionLoading ? 'Investigating…' : 'Investigate move'}
           </button>
         </div>
-        {attributionError && <p role="alert" className="small">{attributionError}</p>}
+        {attributionError && (
+          <p role="alert" className="small">
+            {attributionError}
+          </p>
+        )}
         {attribution && (
           <div className="stack">
             <p className="small muted">
-              {attribution.asset.symbol} · move start {dateTime(attribution.moveStartedAt)} · causality not established · direction not inferred
+              {attribution.asset.symbol} · move start {dateTime(attribution.moveStartedAt)} ·
+              causality not established · direction not inferred
             </p>
             <p className="small muted">{attribution.disclaimer}</p>
             {attribution.items.length === 0 ? (
-              <EmptyState>No currently rights-visible event links were found for this coin.</EmptyState>
+              <EmptyState>
+                No currently rights-visible event links were found for this coin.
+              </EmptyState>
             ) : (
               <ul className="catalog" aria-label="Move attribution candidates">
                 {attribution.items.map((item) => (
@@ -232,7 +321,9 @@ export default function FundamentalsPage() {
                     <div className="signal-head">
                       <div>
                         <strong>{item.title}</strong>
-                        <p className="small muted">{item.category.replaceAll('_', ' ')} · {item.status.replaceAll('_', ' ')}</p>
+                        <p className="small muted">
+                          {item.category.replaceAll('_', ' ')} · {item.status.replaceAll('_', ' ')}
+                        </p>
                       </div>
                       <Tag value={item.tier} />
                     </div>
@@ -244,9 +335,12 @@ export default function FundamentalsPage() {
                         </p>
                         {link.evidence.map((source, sourceIndex) => (
                           <p key={source.sourceName + '-' + sourceIndex} className="muted">
-                            {source.sourceName} · published {source.publishedAt ? dateTime(source.publishedAt) : 'unknown'}
-                            {' · first seen '}{dateTime(source.firstSeenAt)}
-                            {' · ingested '}{dateTime(source.ingestedAt)}
+                            {source.sourceName} · published{' '}
+                            {source.publishedAt ? dateTime(source.publishedAt) : 'unknown'}
+                            {' · first seen '}
+                            {dateTime(source.firstSeenAt)}
+                            {' · ingested '}
+                            {dateTime(source.ingestedAt)}
                             {' · '} {source.timing}
                           </p>
                         ))}
@@ -265,8 +359,8 @@ export default function FundamentalsPage() {
         <SkeletonList rows={5} label="Loading fundamental events" />
       ) : list.items.length === 0 ? (
         <EmptyState>
-          No rights-approved events are available yet. Official feeds remain inactive until their current
-          source permissions are reviewed and enabled.
+          No rights-approved events are available yet. Official feeds remain inactive until their
+          current source permissions are reviewed and enabled.
         </EmptyState>
       ) : (
         <ul className="catalog" aria-label="Fundamental events">
@@ -276,8 +370,11 @@ export default function FundamentalsPage() {
                 <div>
                   <h2>{event.title}</h2>
                   <p className="small muted">
-                    {event.category.replaceAll('_', ' ')} · {event.eventOccurredAt ? dateTime(event.eventOccurredAt) : 'Event time unknown'}
-                    {event.timePrecision !== 'UNKNOWN' ? ' · ' + event.timePrecision.toLowerCase() + ' time' : ''}
+                    {event.category.replaceAll('_', ' ')} ·{' '}
+                    {event.eventOccurredAt ? dateTime(event.eventOccurredAt) : 'Event time unknown'}
+                    {event.timePrecision !== 'UNKNOWN'
+                      ? ' · ' + event.timePrecision.toLowerCase() + ' time'
+                      : ''}
                   </p>
                 </div>
                 <Tag value={event.status} />
@@ -292,7 +389,8 @@ export default function FundamentalsPage() {
                   <strong className="small">Related verified assets</strong>
                   {event.assets.map((asset) => (
                     <div key={asset.assetId} className="small">
-                      <strong>{asset.symbol}</strong> · {asset.name} · {asset.relationship.toLowerCase()} ({asset.confidence.toLowerCase()})
+                      <strong>{asset.symbol}</strong> · {asset.name} ·{' '}
+                      {asset.relationship.toLowerCase()} ({asset.confidence.toLowerCase()})
                       <div className="muted">{asset.mechanism}</div>
                     </div>
                   ))}
@@ -312,7 +410,12 @@ export default function FundamentalsPage() {
         </ul>
       )}
       {list.items.length > 0 && (
-        <LoadMore hasMore={list.hasMore} loading={list.loading} onMore={list.loadMore} count={list.items.length} />
+        <LoadMore
+          hasMore={list.hasMore}
+          loading={list.loading}
+          onMore={list.loadMore}
+          count={list.items.length}
+        />
       )}
     </>
   );

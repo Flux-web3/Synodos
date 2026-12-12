@@ -38,7 +38,10 @@ function instant(value: string | Date, field: string): number {
   const raw = value instanceof Date ? value.toISOString() : value;
   const zonedIso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
   if (typeof raw !== 'string' || !zonedIso.test(raw)) {
-    throw new FundamentalAttributionError('INVALID_TIMESTAMP', field + ' must include an explicit timezone.');
+    throw new FundamentalAttributionError(
+      'INVALID_TIMESTAMP',
+      field + ' must include an explicit timezone.',
+    );
   }
   const parsed = Date.parse(raw);
   if (!Number.isFinite(parsed)) {
@@ -185,26 +188,26 @@ export interface FundamentalAttributionResult {
   items: FundamentalAttributionItem[];
 }
 
-
 export function hasPreMoveConfidenceEvidence(
   sourceConfidence: string,
-  evidence: Array<Pick<
-    FundamentalAttributionEvidence,
-    'sourceId' | 'sourceClass' | 'lineageType' | 'timing'
-  >>,
+  evidence: Array<
+    Pick<FundamentalAttributionEvidence, 'sourceId' | 'sourceClass' | 'lineageType' | 'timing'>
+  >,
 ): boolean {
   const available = evidence.filter((item) => item.timing === 'SCANNER_KNOWN_BEFORE_MOVE');
   if (sourceConfidence === 'PRIMARY_CONFIRMED') {
-    return available.some((item) =>
-      ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(item.sourceClass) &&
-      item.lineageType === 'ORIGINATES',
+    return available.some(
+      (item) =>
+        ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(item.sourceClass) &&
+        item.lineageType === 'ORIGINATES',
     );
   }
   if (sourceConfidence === 'INDEPENDENTLY_CORROBORATED') {
     const independentSources = new Set(
       available
-        .filter((item) =>
-          item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION',
+        .filter(
+          (item) =>
+            item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION',
         )
         .map((item) => item.sourceId),
     );
@@ -281,14 +284,20 @@ export async function queryFundamentalAttribution(
 ): Promise<FundamentalAttributionResult> {
   const assetId = input.assetId.trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{1,159}$/u.test(assetId)) {
-    throw new FundamentalAttributionError('INVALID_ASSET_ID', 'A canonical verified asset ID is required.');
+    throw new FundamentalAttributionError(
+      'INVALID_ASSET_ID',
+      'A canonical verified asset ID is required.',
+    );
   }
   if (!Number.isFinite(now.getTime())) {
     throw new FundamentalAttributionError('INVALID_CLOCK', 'The attribution clock is invalid.');
   }
   const moveTime = instant(input.moveStartedAt, 'moveStartedAt');
   if (moveTime > now.getTime()) {
-    throw new FundamentalAttributionError('FUTURE_MOVE_TIME', 'Move start time must not be in the future.');
+    throw new FundamentalAttributionError(
+      'FUTURE_MOVE_TIME',
+      'Move start time must not be in the future.',
+    );
   }
   const moveStartedAt = new Date(moveTime).toISOString();
   const limit = Math.max(1, Math.min(50, Math.trunc(input.limit ?? 25)));

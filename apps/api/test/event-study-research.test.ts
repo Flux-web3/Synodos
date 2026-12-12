@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  matchEventStudyControls,
-  type ControlCandidate,
-} from '../src/intel/eventStudyResearch';
+import { matchEventStudyControls, type ControlCandidate } from '../src/intel/eventStudyResearch';
 
 const treated: ControlCandidate = {
   instrumentId: 'T',

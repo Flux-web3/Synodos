@@ -69,21 +69,13 @@
         "executionMs": 0.06,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       },
       "without": {
         "executionMs": 0.05,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -93,21 +85,13 @@
         "executionMs": 0.03,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       },
       "without": {
         "executionMs": 0.02,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -117,11 +101,7 @@
         "executionMs": 0.04,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       },
       "without": null
     },
@@ -132,20 +112,13 @@
         "executionMs": 0.04,
         "sharedHit": 25,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Scan(signals_feed_idx)"
-        ]
+        "nodes": ["Limit", "Index Scan(signals_feed_idx)"]
       },
       "without": {
         "executionMs": 0.09,
         "sharedHit": 10,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -155,20 +128,13 @@
         "executionMs": 0.05,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Index Only Scan(jobs_claim_idx)"
-        ]
+        "nodes": ["Limit", "Index Only Scan(jobs_claim_idx)"]
       },
       "without": {
         "executionMs": 5.57,
         "sharedHit": 390,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Sort", "Seq Scan"]
       }
     },
     {
@@ -178,21 +144,13 @@
         "executionMs": 0.04,
         "sharedHit": 10,
         "sharedRead": 0,
-        "nodes": [
-          "Seq Scan",
-          "Limit",
-          "Index Only Scan(propositions_pkey)"
-        ]
+        "nodes": ["Seq Scan", "Limit", "Index Only Scan(propositions_pkey)"]
       },
       "without": {
         "executionMs": 0.03,
         "sharedHit": 10,
         "sharedRead": 0,
-        "nodes": [
-          "Seq Scan",
-          "Limit",
-          "Index Only Scan(propositions_pkey)"
-        ]
+        "nodes": ["Seq Scan", "Limit", "Index Only Scan(propositions_pkey)"]
       }
     },
     {
@@ -220,13 +178,7 @@
         "executionMs": 0.03,
         "sharedHit": 6,
         "sharedRead": 0,
-        "nodes": [
-          "Limit",
-          "Limit",
-          "Index Only Scan(instruments_pkey)",
-          "Sort",
-          "Seq Scan"
-        ]
+        "nodes": ["Limit", "Limit", "Index Only Scan(instruments_pkey)", "Sort", "Seq Scan"]
       },
       "without": null
     }

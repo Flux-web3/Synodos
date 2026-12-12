@@ -5,55 +5,91 @@ import { withTransaction } from '../db/pool';
 import { lockSources, loadCurrentSourcePolicy } from './currentRights';
 import { assertMarketStudyPolicy } from './eventStudyExecution';
 import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamentalEvents';
-import { queryFundamentalAttribution, type FundamentalAttributionResult } from './fundamentalAttribution';
+import {
+  queryFundamentalAttribution,
+  type FundamentalAttributionResult,
+} from './fundamentalAttribution';
 
-export const VIE_SURGE_TYPES = [
-  'VOLUME_SURGE', 'PRICE_VOLUME_SURGE',
-] as const;
+export const VIE_SURGE_TYPES = ['VOLUME_SURGE', 'PRICE_VOLUME_SURGE'] as const;
 
-export const VIESurgeInput = z.object({
-  surgeId: z.string().trim().min(1).max(160),
-  instrumentId: z.string().trim().min(1).max(160),
-  anomalyType: z.enum(VIE_SURGE_TYPES),
-  moveStartedAt: z.string().datetime({ offset: true }),
-  observedAt: z.string().datetime({ offset: true }),
-  timeframeSec: z.number().int().min(60).max(86_400),
-  volumeRatio: z.number().finite().gt(1).max(1_000_000),
-  currentQuoteTurnover: z.number().finite().nonnegative().max(1e18).optional(),
-  baselineQuoteTurnover: z.number().finite().positive().max(1e18).optional(),
-}).strict().superRefine((value, ctx) => {
-  if (Date.parse(value.observedAt) < Date.parse(value.moveStartedAt)) {
-    ctx.addIssue({ code: 'custom', path: ['observedAt'], message: 'observedAt must not precede moveStartedAt' });
-  }
-  if (Date.parse(value.observedAt) - Date.parse(value.moveStartedAt) > 30 * 86_400_000) {
-    ctx.addIssue({ code: 'custom', path: ['moveStartedAt'], message: 'VIE surge windows cannot exceed 30 days' });
-  }
-  if (value.currentQuoteTurnover !== undefined &&
+export const VIESurgeInput = z
+  .object({
+    surgeId: z.string().trim().min(1).max(160),
+    instrumentId: z.string().trim().min(1).max(160),
+    anomalyType: z.enum(VIE_SURGE_TYPES),
+    moveStartedAt: z.string().datetime({ offset: true }),
+    observedAt: z.string().datetime({ offset: true }),
+    timeframeSec: z.number().int().min(60).max(86_400),
+    volumeRatio: z.number().finite().gt(1).max(1_000_000),
+    currentQuoteTurnover: z.number().finite().nonnegative().max(1e18).optional(),
+    baselineQuoteTurnover: z.number().finite().positive().max(1e18).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (Date.parse(value.observedAt) < Date.parse(value.moveStartedAt)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['observedAt'],
+        message: 'observedAt must not precede moveStartedAt',
+      });
+    }
+    if (Date.parse(value.observedAt) - Date.parse(value.moveStartedAt) > 30 * 86_400_000) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['moveStartedAt'],
+        message: 'VIE surge windows cannot exceed 30 days',
+      });
+    }
+    if (
+      value.currentQuoteTurnover !== undefined &&
       value.baselineQuoteTurnover !== undefined &&
-      value.baselineQuoteTurnover > value.currentQuoteTurnover) {
-    ctx.addIssue({ code: 'custom', path: ['baselineQuoteTurnover'], message: 'baselineQuoteTurnover cannot exceed currentQuoteTurnover' });
-  }
-});
+      value.baselineQuoteTurnover > value.currentQuoteTurnover
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['baselineQuoteTurnover'],
+        message: 'baselineQuoteTurnover cannot exceed currentQuoteTurnover',
+      });
+    }
+  });
 export type VIESurgeInput = z.infer<typeof VIESurgeInput>;
 
 export class VIESurgeAttributionError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 type CrosswalkRow = {
-  crosswalk_id: string; asset_id: string; instrument_id: string;
+  crosswalk_id: string;
+  asset_id: string;
+  instrument_id: string;
   relationship: 'SAME_ASSET_SPOT' | 'SAME_ASSET_PERPETUAL' | 'INDEX_REFERENCE';
-  valid_from: Date; valid_to: Date | null;
-  kind: 'SPOT' | 'PERPETUAL' | 'INDEX'; exchange: string; quote_unit: string;
-  source_id: string; data_class: 'SYNTHETIC' | 'VENUE_API';
+  valid_from: Date;
+  valid_to: Date | null;
+  kind: 'SPOT' | 'PERPETUAL' | 'INDEX';
+  exchange: string;
+  quote_unit: string;
+  source_id: string;
+  data_class: 'SYNTHETIC' | 'VENUE_API';
 };
 type ResolvedSurge = { crosswalk: CrosswalkRow; marketPolicyVersion: string };
 type SourcePolicyRow = { source_id: string; enabled: boolean; policy: SourceRightsPolicy };
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function validateTimes(input: VIESurgeInput, now: Date): void {
-  if (!Number.isFinite(now.getTime())) throw new VIESurgeAttributionError('INVALID_CLOCK', 'The VIE attribution clock is invalid.');
-  if (Date.parse(input.moveStartedAt) > now.getTime() || Date.parse(input.observedAt) > now.getTime()) {
-    throw new VIESurgeAttributionError('FUTURE_SURGE_TIME', 'VIE surge timestamps cannot be in the future.');
+  if (!Number.isFinite(now.getTime()))
+    throw new VIESurgeAttributionError('INVALID_CLOCK', 'The VIE attribution clock is invalid.');
+  if (
+    Date.parse(input.moveStartedAt) > now.getTime() ||
+    Date.parse(input.observedAt) > now.getTime()
+  ) {
+    throw new VIESurgeAttributionError(
+      'FUTURE_SURGE_TIME',
+      'VIE surge timestamps cannot be in the future.',
+    );
   }
 }
 
@@ -79,10 +115,16 @@ async function resolveSurge(db: Db, input: VIESurgeInput, now: Date): Promise<Re
       [input.instrumentId, input.moveStartedAt],
     );
     if (candidates.rows.length === 0) {
-      throw new VIESurgeAttributionError('VERIFIED_CROSSWALK_NOT_FOUND', 'No verified canonical asset mapping is valid at the surge start.');
+      throw new VIESurgeAttributionError(
+        'VERIFIED_CROSSWALK_NOT_FOUND',
+        'No verified canonical asset mapping is valid at the surge start.',
+      );
     }
     if (candidates.rows.length !== 1) {
-      throw new VIESurgeAttributionError('AMBIGUOUS_CROSSWALK', 'The instrument maps to multiple verified assets at the surge start.');
+      throw new VIESurgeAttributionError(
+        'AMBIGUOUS_CROSSWALK',
+        'The instrument maps to multiple verified assets at the surge start.',
+      );
     }
 
     const initial = candidates.rows[0]!;
@@ -110,28 +152,49 @@ async function resolveSurge(db: Db, input: VIESurgeInput, now: Date): Promise<Re
     );
     const crosswalk = refreshed.rows[0];
     if (!crosswalk) {
-      throw new VIESurgeAttributionError('CROSSWALK_RETIRED_OR_EXPIRED', 'The asset mapping was retired or is no longer valid.');
+      throw new VIESurgeAttributionError(
+        'CROSSWALK_RETIRED_OR_EXPIRED',
+        'The asset mapping was retired or is no longer valid.',
+      );
     }
 
     const kindMatches =
       (crosswalk.relationship === 'SAME_ASSET_SPOT' && crosswalk.kind === 'SPOT') ||
       (crosswalk.relationship === 'SAME_ASSET_PERPETUAL' && crosswalk.kind === 'PERPETUAL') ||
       (crosswalk.relationship === 'INDEX_REFERENCE' && crosswalk.kind === 'INDEX');
-    if (!kindMatches) throw new VIESurgeAttributionError('CROSSWALK_KIND_MISMATCH', 'The asset mapping does not match the instrument kind.');
+    if (!kindMatches)
+      throw new VIESurgeAttributionError(
+        'CROSSWALK_KIND_MISMATCH',
+        'The asset mapping does not match the instrument kind.',
+      );
     if (crosswalk.data_class !== 'SYNTHETIC' && crosswalk.data_class !== 'VENUE_API') {
-      throw new VIESurgeAttributionError('DATA_CLASS_UNSUPPORTED', 'The market data class is unsupported.');
+      throw new VIESurgeAttributionError(
+        'DATA_CLASS_UNSUPPORTED',
+        'The market data class is unsupported.',
+      );
     }
 
     await lockSources(tx, [{ kind: 'UNDERLYING', id: crosswalk.source_id }], 'shared');
     const loaded = await loadCurrentSourcePolicy(tx, crosswalk.source_id);
     if (!loaded.policy) {
-      throw new VIESurgeAttributionError('MARKET_RIGHTS_MISSING', 'No unambiguous market-data rights policy exists.');
+      throw new VIESurgeAttributionError(
+        'MARKET_RIGHTS_MISSING',
+        'No unambiguous market-data rights policy exists.',
+      );
     }
     let marketPolicy: ReturnType<typeof assertMarketStudyPolicy>;
     try {
-      marketPolicy = assertMarketStudyPolicy(loaded.policy, crosswalk.source_id, crosswalk.data_class, now);
+      marketPolicy = assertMarketStudyPolicy(
+        loaded.policy,
+        crosswalk.source_id,
+        crosswalk.data_class,
+        now,
+      );
     } catch {
-      throw new VIESurgeAttributionError('MARKET_RIGHTS_BLOCKED', 'Market rights do not permit storage, feature calculation and customer display.');
+      throw new VIESurgeAttributionError(
+        'MARKET_RIGHTS_BLOCKED',
+        'Market rights do not permit storage, feature calculation and customer display.',
+      );
     }
 
     const observations = await tx.query<{ total: number; eligible: number }>(
@@ -142,15 +205,28 @@ async function resolveSurge(db: Db, input: VIESurgeInput, now: Date): Promise<Re
          FROM market_observations
         WHERE instrument_id = $1 AND timeframe_sec = $2
           AND observed_at >= $6::timestamptz AND observed_at <= $7::timestamptz`,
-      [crosswalk.instrument_id, input.timeframeSec, crosswalk.source_id, crosswalk.data_class,
-       now.toISOString(), input.moveStartedAt, input.observedAt],
+      [
+        crosswalk.instrument_id,
+        input.timeframeSec,
+        crosswalk.source_id,
+        crosswalk.data_class,
+        now.toISOString(),
+        input.moveStartedAt,
+        input.observedAt,
+      ],
     );
     const counts = observations.rows[0];
     if (!counts || counts.total === 0) {
-      throw new VIESurgeAttributionError('SURGE_MARKET_EVIDENCE_MISSING', 'No stored market observations cover the surge window.');
+      throw new VIESurgeAttributionError(
+        'SURGE_MARKET_EVIDENCE_MISSING',
+        'No stored market observations cover the surge window.',
+      );
     }
     if (counts.total !== counts.eligible) {
-      throw new VIESurgeAttributionError('MARKET_SOURCE_MISMATCH', 'Surge-window bars do not match the instrument source and data class.');
+      throw new VIESurgeAttributionError(
+        'MARKET_SOURCE_MISMATCH',
+        'Surge-window bars do not match the instrument source and data class.',
+      );
     }
     return { crosswalk, marketPolicyVersion: marketPolicy.version };
   });
@@ -199,17 +275,27 @@ async function lockAndCheckEventSources(
     [ordered],
   );
   if (policies.rows.length !== ordered.length) {
-    throw new VIESurgeAttributionError('EVENT_RIGHTS_CHANGED', 'An event source no longer has a current rights record.');
+    throw new VIESurgeAttributionError(
+      'EVENT_RIGHTS_CHANGED',
+      'An event source no longer has a current rights record.',
+    );
   }
 
   const versions: Array<{ sourceId: string; version: number }> = [];
   for (const row of policies.rows) {
-    if (!row.enabled) throw new VIESurgeAttributionError('EVENT_RIGHTS_CHANGED', 'An event source was disabled during attribution.');
+    if (!row.enabled)
+      throw new VIESurgeAttributionError(
+        'EVENT_RIGHTS_CHANGED',
+        'An event source was disabled during attribution.',
+      );
     for (const purpose of ['DERIVE', 'DISPLAY', 'DISPLAY_DERIVED', 'HISTORY'] as const) {
       try {
         assertRightsPolicyCurrent(row.policy, now, purpose);
       } catch {
-        throw new VIESurgeAttributionError('EVENT_RIGHTS_CHANGED', 'Current event-source rights no longer permit this result.');
+        throw new VIESurgeAttributionError(
+          'EVENT_RIGHTS_CHANGED',
+          'Current event-source rights no longer permit this result.',
+        );
       }
     }
     versions.push({ sourceId: row.source_id, version: row.policy.version });
@@ -234,10 +320,9 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
   );
 
   return withTransaction(db, async (tx) => {
-    await tx.query(
-      "SELECT pg_advisory_xact_lock(hashtextextended('vie-surge:' || $1, 0))",
-      [input.surgeId],
-    );
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('vie-surge:' || $1, 0))", [
+      input.surgeId,
+    ]);
 
     const fingerprintInput = {
       surgeId: input.surgeId,
@@ -275,11 +360,15 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
     if (existing.rows[0]) {
       const previous = existing.rows[0];
       if (previous.fingerprint !== fingerprint) {
-        throw new VIESurgeAttributionError('SURGE_ID_REUSED', 'The VIE surge ID was reused with different immutable input.');
+        throw new VIESurgeAttributionError(
+          'SURGE_ID_REUSED',
+          'The VIE surge ID was reused with different immutable input.',
+        );
       }
       if (
         previous.attribution_hash !== attributionHash ||
-        JSON.stringify(previous.event_source_policy_versions) !== JSON.stringify(eventPolicyVersions)
+        JSON.stringify(previous.event_source_policy_versions) !==
+          JSON.stringify(eventPolicyVersions)
       ) {
         throw new VIESurgeAttributionError(
           'ATTRIBUTION_CONTEXT_CHANGED',
@@ -316,31 +405,49 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       [resolved.crosswalk.crosswalk_id, input.moveStartedAt],
     );
     if (!crosswalkCheck.rows[0]?.valid || crosswalkCheck.rows[0]?.retired) {
-      throw new VIESurgeAttributionError('CROSSWALK_CHANGED', 'The owner-managed mapping changed during attribution.');
+      throw new VIESurgeAttributionError(
+        'CROSSWALK_CHANGED',
+        'The owner-managed mapping changed during attribution.',
+      );
     }
 
     const marketPolicy = await loadCurrentSourcePolicy(tx, resolved.crosswalk.source_id);
     if (!marketPolicy.policy) {
-      throw new VIESurgeAttributionError('MARKET_RIGHTS_CHANGED', 'The market-data policy changed during attribution.');
+      throw new VIESurgeAttributionError(
+        'MARKET_RIGHTS_CHANGED',
+        'The market-data policy changed during attribution.',
+      );
     }
     let currentPolicy: ReturnType<typeof assertMarketStudyPolicy>;
     try {
       currentPolicy = assertMarketStudyPolicy(
-        marketPolicy.policy, resolved.crosswalk.source_id, resolved.crosswalk.data_class, now,
+        marketPolicy.policy,
+        resolved.crosswalk.source_id,
+        resolved.crosswalk.data_class,
+        now,
       );
     } catch {
-      throw new VIESurgeAttributionError('MARKET_RIGHTS_CHANGED', 'Current market-data rights no longer permit attribution.');
+      throw new VIESurgeAttributionError(
+        'MARKET_RIGHTS_CHANGED',
+        'Current market-data rights no longer permit attribution.',
+      );
     }
     if (currentPolicy.version !== resolved.marketPolicyVersion) {
-      throw new VIESurgeAttributionError('MARKET_RIGHTS_CHANGED', 'Market-data policy version changed; retry the surge attribution.');
+      throw new VIESurgeAttributionError(
+        'MARKET_RIGHTS_CHANGED',
+        'Market-data policy version changed; retry the surge attribution.',
+      );
     }
 
-    const potentialCatalystCount = attribution.items.filter((item) => item.tier === 'POTENTIAL_CATALYST').length;
-    const status = potentialCatalystCount > 0
-      ? 'POTENTIAL_CATALYST_CANDIDATE'
-      : attribution.items.length > 0
-        ? 'RELATED_CONTEXT_ONLY'
-        : 'NO_MATCHING_EVENT_CONTEXT';
+    const potentialCatalystCount = attribution.items.filter(
+      (item) => item.tier === 'POTENTIAL_CATALYST',
+    ).length;
+    const status =
+      potentialCatalystCount > 0
+        ? 'POTENTIAL_CATALYST_CANDIDATE'
+        : attribution.items.length > 0
+          ? 'RELATED_CONTEXT_ONLY'
+          : 'NO_MATCHING_EVENT_CONTEXT';
     const runId = randomUUID();
 
     await tx.query(
@@ -355,17 +462,31 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
       )`,
       [
-        runId, input.surgeId, fingerprint, input.instrumentId, resolved.crosswalk.crosswalk_id,
-        resolved.crosswalk.asset_id, input.anomalyType, input.timeframeSec, input.moveStartedAt,
-        input.observedAt, resolved.crosswalk.source_id, resolved.marketPolicyVersion,
+        runId,
+        input.surgeId,
+        fingerprint,
+        input.instrumentId,
+        resolved.crosswalk.crosswalk_id,
+        resolved.crosswalk.asset_id,
+        input.anomalyType,
+        input.timeframeSec,
+        input.moveStartedAt,
+        input.observedAt,
+        resolved.crosswalk.source_id,
+        resolved.marketPolicyVersion,
         resolved.crosswalk.data_class,
         JSON.stringify({
           volumeRatio: input.volumeRatio,
           currentQuoteTurnover: input.currentQuoteTurnover ?? null,
           baselineQuoteTurnover: input.baselineQuoteTurnover ?? null,
         }),
-        JSON.stringify(eventPolicyVersions), now.toISOString(), status,
-        attribution.items.length, potentialCatalystCount, attributionHash, JSON.stringify(attribution),
+        JSON.stringify(eventPolicyVersions),
+        now.toISOString(),
+        status,
+        attribution.items.length,
+        potentialCatalystCount,
+        attributionHash,
+        JSON.stringify(attribution),
       ],
     );
 

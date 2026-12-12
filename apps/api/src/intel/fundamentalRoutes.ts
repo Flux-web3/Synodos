@@ -54,10 +54,17 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
     const userId = authOf(req).user.id;
     if (!userId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     const q = EventQuery.parse(req.query);
-    const filters = { category: q.category ?? null, status: q.status ?? null, assetId: q.assetId ?? null };
+    const filters = {
+      category: q.category ?? null,
+      status: q.status ?? null,
+      assetId: q.assetId ?? null,
+    };
     const fh = filterHash('fundamental-events', filters);
     const after = decodeCursor(q.cursor, fh);
-    if (after && (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')) {
+    if (
+      after &&
+      (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')
+    ) {
       throw new AppError('VALIDATION_FAILED', 400, 'Invalid fundamental-event cursor');
     }
 
@@ -73,12 +80,18 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
       if (q.status) clauses.push('v.status = ' + bind(q.status));
       if (q.assetId) {
         const asset = bind(q.assetId);
-        clauses.push("EXISTS (SELECT 1 FROM intel_event_asset_links al JOIN intel_assets a ON a.asset_id = al.asset_id AND a.identity_status = 'VERIFIED' WHERE al.event_id = v.event_id AND al.event_version = v.version AND a.asset_id = " + asset + ")");
+        clauses.push(
+          "EXISTS (SELECT 1 FROM intel_event_asset_links al JOIN intel_assets a ON a.asset_id = al.asset_id AND a.identity_status = 'VERIFIED' WHERE al.event_id = v.event_id AND al.event_version = v.version AND a.asset_id = " +
+            asset +
+            ')',
+        );
       }
       if (after) {
         const recordedAt = bind(after[0]);
         const eventId = bind(after[1]);
-        clauses.push('(v.recorded_at, v.event_id) < (' + recordedAt + '::timestamptz, ' + eventId + '::uuid)');
+        clauses.push(
+          '(v.recorded_at, v.event_id) < (' + recordedAt + '::timestamptz, ' + eventId + '::uuid)',
+        );
       }
       const where = clauses.length ? 'AND ' + clauses.join(' AND ') : '';
       const limit = bind(q.limit + 1);
@@ -115,7 +128,8 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
       const rows = result.rows;
       const page = rows.slice(0, q.limit);
       const ids = page.map((item) => item.event_id);
-      if (!ids.length) return { items: [], nextCursor: null, label: 'FUNDAMENTAL / RIGHTS-CHECKED' };
+      if (!ids.length)
+        return { items: [], nextCursor: null, label: 'FUNDAMENTAL / RIGHTS-CHECKED' };
 
       const sourceResult = await tx.query<SourceRow>(
         [
@@ -190,30 +204,43 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
             confidence: a.confidence,
           })),
         })),
-        nextCursor: rows.length > q.limit && page.length
-          ? encodeCursor([page[page.length - 1]!.recorded_us, page[page.length - 1]!.event_id], fh)
-          : null,
+        nextCursor:
+          rows.length > q.limit && page.length
+            ? encodeCursor(
+                [page[page.length - 1]!.recorded_us, page[page.length - 1]!.event_id],
+                fh,
+              )
+            : null,
       };
     });
   });
 
-
-  const AttributionQuery = z.object({
-    assetId: z.string().trim().min(2).max(160),
-    moveStartedAt: z.string().min(20).max(40).regex(/(?:Z|[+-]\d{2}:\d{2})$/u),
-    limit: z.coerce.number().int().min(1).max(50).optional(),
-  }).strict();
+  const AttributionQuery = z
+    .object({
+      assetId: z.string().trim().min(2).max(160),
+      moveStartedAt: z
+        .string()
+        .min(20)
+        .max(40)
+        .regex(/(?:Z|[+-]\d{2}:\d{2})$/u),
+      limit: z.coerce.number().int().min(1).max(50).optional(),
+    })
+    .strict();
 
   app.get('/fundamental/attribution', { preHandler: requireAuth }, async (req) => {
     const userId = authOf(req).user.id;
     if (!userId) throw new AppError('UNAUTHENTICATED', 401, 'Authentication required');
     const q = AttributionQuery.parse(req.query);
     try {
-      return await queryFundamentalAttribution(db, {
-        assetId: q.assetId,
-        moveStartedAt: q.moveStartedAt,
-        limit: q.limit,
-      }, now());
+      return await queryFundamentalAttribution(
+        db,
+        {
+          assetId: q.assetId,
+          moveStartedAt: q.moveStartedAt,
+          limit: q.limit,
+        },
+        now(),
+      );
     } catch (error) {
       if (error instanceof FundamentalAttributionError) {
         if (error.code === 'VERIFIED_ASSET_NOT_FOUND') {
@@ -236,7 +263,10 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
     const filters = { q: q.q ?? null };
     const fh = filterHash('fundamental-assets', filters);
     const after = decodeCursor(q.cursor, fh);
-    if (after && (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')) {
+    if (
+      after &&
+      (after.length !== 2 || typeof after[0] !== 'string' || typeof after[1] !== 'string')
+    ) {
       throw new AppError('VALIDATION_FAILED', 400, 'Invalid fundamental-asset cursor');
     }
 
@@ -250,16 +280,26 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
       if (q.q) {
         const needle = bind(q.q.toLowerCase());
         clauses.push(
-          '(position(' + needle + ' in lower(a.symbol)) > 0 OR ' +
-          'position(' + needle + ' in lower(a.name)) > 0 OR ' +
-          "position(" + needle + " in lower(coalesce(a.chain_id, ''))) > 0 OR " +
-          "position(" + needle + " in lower(coalesce(a.contract_address, ''))) > 0 OR EXISTS (" +
-          'SELECT 1 FROM intel_asset_aliases aa ' +
-          'WHERE aa.asset_id = a.asset_id AND position(' + needle + ' in lower(aa.alias)) > 0 ' +
-          'AND (aa.valid_from IS NULL OR aa.valid_from <= now()) ' +
-          'AND (aa.valid_to IS NULL OR aa.valid_to > now()) ' +
-          'AND NOT EXISTS (SELECT 1 FROM intel_asset_alias_retirements ar WHERE ar.alias_id = aa.alias_id AND ar.retired_at <= now())' +
-          '))',
+          '(position(' +
+            needle +
+            ' in lower(a.symbol)) > 0 OR ' +
+            'position(' +
+            needle +
+            ' in lower(a.name)) > 0 OR ' +
+            'position(' +
+            needle +
+            " in lower(coalesce(a.chain_id, ''))) > 0 OR " +
+            'position(' +
+            needle +
+            " in lower(coalesce(a.contract_address, ''))) > 0 OR EXISTS (" +
+            'SELECT 1 FROM intel_asset_aliases aa ' +
+            'WHERE aa.asset_id = a.asset_id AND position(' +
+            needle +
+            ' in lower(aa.alias)) > 0 ' +
+            'AND (aa.valid_from IS NULL OR aa.valid_from <= now()) ' +
+            'AND (aa.valid_to IS NULL OR aa.valid_to > now()) ' +
+            'AND NOT EXISTS (SELECT 1 FROM intel_asset_alias_retirements ar WHERE ar.alias_id = aa.alias_id AND ar.retired_at <= now())' +
+            '))',
         );
       }
       if (after) {
@@ -292,9 +332,10 @@ export function registerFundamentalRoutes(app: FastifyInstance, db: Db, now: () 
           chainId: asset.chain_id,
           contractAddress: asset.contract_address,
         })),
-        nextCursor: rows.length > q.limit && page.length
-          ? encodeCursor([page[page.length - 1]!.symbol, page[page.length - 1]!.asset_id], fh)
-          : null,
+        nextCursor:
+          rows.length > q.limit && page.length
+            ? encodeCursor([page[page.length - 1]!.symbol, page[page.length - 1]!.asset_id], fh)
+            : null,
       };
     });
   });

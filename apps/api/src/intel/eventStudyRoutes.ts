@@ -5,15 +5,17 @@ import { AppError } from '../errors';
 import { authOf, requireAuth } from '../http/security';
 import { EventStudyExecutionError, executeEventStudy } from './eventStudyExecution';
 
-const Body = z.object({
-  eventId: z.string().uuid(),
-  eventVersion: z.number().int().positive(),
-  crosswalkId: z.string().uuid(),
-  timeframeSec: z.number().int().min(60).max(86_400),
-  preBars: z.number().int().min(3).max(500),
-  postBars: z.number().int().min(3).max(500),
-  anchorBasis: z.enum(['EVENT_OCCURRED', 'FIRST_PUBLISHED', 'FIRST_SEEN']),
-}).strict();
+const Body = z
+  .object({
+    eventId: z.string().uuid(),
+    eventVersion: z.number().int().positive(),
+    crosswalkId: z.string().uuid(),
+    timeframeSec: z.number().int().min(60).max(86_400),
+    preBars: z.number().int().min(3).max(500),
+    postBars: z.number().int().min(3).max(500),
+    anchorBasis: z.enum(['EVENT_OCCURRED', 'FIRST_PUBLISHED', 'FIRST_SEEN']),
+  })
+  .strict();
 
 const NOT_FOUND_CODES = new Set([
   'EVENT_VERSION_NOT_FOUND',
@@ -40,11 +42,7 @@ const INVALID_CODES = new Set([
   'EVENT_ANCHOR_PRECISION_UNSUPPORTED',
 ]);
 
-export function registerEventStudyRoutes(
-  app: FastifyInstance,
-  db: Db,
-  now: () => Date,
-): void {
+export function registerEventStudyRoutes(app: FastifyInstance, db: Db, now: () => Date): void {
   app.post(
     '/fundamental/event-studies',
     {

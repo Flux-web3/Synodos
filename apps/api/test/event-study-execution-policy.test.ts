@@ -36,9 +36,9 @@ describe('event-study market-data rights', () => {
     ];
 
     for (const candidate of denied) {
-      expect(() =>
-        assertMarketStudyPolicy(candidate, 'synthetic-fix', 'SYNTHETIC', NOW),
-      ).toThrow(EventStudyExecutionError);
+      expect(() => assertMarketStudyPolicy(candidate, 'synthetic-fix', 'SYNTHETIC', NOW)).toThrow(
+        EventStudyExecutionError,
+      );
     }
   });
 });
