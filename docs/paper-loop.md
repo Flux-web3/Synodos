@@ -151,7 +151,7 @@ row after the resolution lock.)
 
 *Defect fixed on 22 Dec 2026:* until then the handler checked only before simulating, so a resolution that
 committed during the simulation could be followed by a fill on a resolved market; forecast capture had the
-same gap. Five tests (`paper-loop.test.ts` C2) reproduce it, and all five fail on the earlier code.
+same gap. Five tests (`paper-loop.test.ts` C2) cover it, and all five fail on the earlier code.
 
 ## 4. Settlement and accounting (SYN-32, SYN-52)
 
@@ -189,6 +189,10 @@ invariant          Σ ledger_entries.amount(report) = Σ ledger_entries.realized
   market's whole settlement.
 - Reports with an execution still in flight in the market are deferred, never settled from a half-known
   position.
+- A correction can overtake a settlement still in progress for the older event. The newer event's job then
+  waits for the report, finds it settled under the older event, and corrects it in its second pass. *Defect
+  fixed on 22 Dec 2026:* that second pass used to skip any report the first pass had visited, so this
+  correction was lost (test in C2, mutant S7).
 
 **Realized vs unrealized:**
 - Realized: settled and closed reports (ledger).
@@ -201,7 +205,8 @@ realized P&L.
 - Seeded property runs: 2,000 random fill-and-correction chains and 1,000 idempotent replays
   (`packages/domain/test/forecast-settlement.test.ts`).
 - Integration tests for won, lost, VOID, dispute → determination, correction → dispute → VOID, chain guard,
-  cross-path, deferral and duplicate delivery (`apps/api/test/paper-loop.test.ts` C).
+  cross-path, deferral and duplicate delivery (`apps/api/test/paper-loop.test.ts` C); races with resolution
+  events (C2); guards found untested by mutation (C3).
 
 ## 5. Scoring and analytics (SYN-24)
 

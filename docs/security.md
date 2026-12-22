@@ -133,7 +133,7 @@ Full matrix and mutation log: [build4-hardening.md](build4-hardening.md) §F–G
   PWA security suite covers sign-in clearing, multiple tabs, Back after sign-out, upgrade, interrupted
   update and offline manipulation.
 
-## Build 6 — closed paper loop (stacked on PR #9)
+## Build 6 — closed paper loop (PR #11, stacked on PR #9)
 
 Design and evidence: [paper-loop.md](paper-loop.md).
 
@@ -161,7 +161,7 @@ Design and evidence: [paper-loop.md](paper-loop.md).
 
 **Append-only:** corrections are new events, new settlement records and compensating ledger entries. Closed
 positions and settled reports stay final (database guards). Mutation-checked: see `implementation-log.md`
-(Build 6).
+(Build 6) and `scripts/mutation/build6-results.json`.
 
 **Exact arithmetic:**
 - payouts, corrections and refunds are decimal domain code with seeded property tests;
