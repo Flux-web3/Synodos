@@ -19,6 +19,7 @@ import {
   fenceJob,
   finishJob,
   heartbeat,
+  MAX_DEFERS,
   purgeJobs,
   runWorkerOnce,
   PermanentJobError,
@@ -340,6 +341,40 @@ describe('job runtime: leases, fencing, fairness, retries', () => {
     expect(by.defer.priority).toBeGreaterThanOrEqual(95);
   });
 
+  it('a job that still cannot run after its last deferral is DEAD and visible, never SUCCEEDED; a retry waits again', async () => {
+    await drainKind();
+    let blocked = true;
+    let done = 0;
+    const handlers: JobHandlers = {
+      [K]: async () => {
+        if (blocked) return { defer: { delayMs: 0, reason: 'STILL_BLOCKED' } };
+        done += 1;
+      },
+    };
+    const key = `defer-cap-${randomUUID()}`;
+    await enqueueJob(db(), K, {}, { dedupeKey: key, runAfter: now });
+    const row = async () =>
+      (
+        await db().query(
+          `SELECT status, defer_count, error_class, last_error FROM jobs WHERE dedupe_key = $1`,
+          [key],
+        )
+      ).rows[0];
+    await db().query(`UPDATE jobs SET defer_count = $2 WHERE dedupe_key = $1`, [key, MAX_DEFERS]);
+    const r = await runWorkerOnce(db(), handlers, now, { kinds: [K], limit: 1 });
+    expect(r).toMatchObject({ claimed: 1, succeeded: 0, failed: 1 });
+    expect(await row()).toMatchObject({ status: 'DEAD', error_class: 'PERMANENT' });
+    expect((await row()).last_error).toContain('STILL_BLOCKED');
+    expect((await retryDeadJobs(db(), { kind: K })).requeued).toBeGreaterThanOrEqual(1);
+    const later = plus(1_000, new Date(Math.max(now.getTime(), Date.now())));
+    await runWorkerOnce(db(), handlers, later, { kinds: [K], limit: 50 });
+    expect(await row()).toMatchObject({ status: 'QUEUED', defer_count: 1 });
+    blocked = false;
+    await runWorkerOnce(db(), handlers, later, { kinds: [K], limit: 50 });
+    expect(await row()).toMatchObject({ status: 'SUCCEEDED' });
+    expect(done).toBeGreaterThanOrEqual(1);
+  });
+
   it('operator CLI retries dead jobs idempotently, with an audit event and no payload in its output', async () => {
     const env = {
       ...process.env,
@@ -546,6 +581,36 @@ describe('fan-out with backpressure and per-proposition idempotency', () => {
     ).toBe(0);
     await db().query(
       `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now() WHERE kind = 'EVALUATE_PROPOSITION' AND status = 'QUEUED'`,
+    );
+  });
+
+  it('evaluation waits for upstream work, but is planned anyway once its deferrals are used up', async () => {
+    await db().query(
+      `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now(), lease_token = NULL, locked_until = NULL WHERE status IN ('QUEUED', 'RUNNING')`,
+    );
+    const at = { runAfter: now };
+    await enqueueJob(
+      db(),
+      'SYNC_CATALOG',
+      { runId: 'slow' },
+      { ...at, dedupeKey: `slow-${randomUUID()}` },
+    );
+    const key = `plan-${randomUUID()}`;
+    await enqueueJob(db(), 'PLAN_EVALUATION', { bucket: 2 }, { ...at, dedupeKey: key });
+    const plan = () =>
+      runWorkerOnce(db(), t.app.intel.handlers, now, { kinds: ['PLAN_EVALUATION'], limit: 1 });
+    const queued = () =>
+      count(
+        db(),
+        `SELECT count(*) AS n FROM jobs WHERE kind = 'EVALUATE_PROPOSITION' AND status = 'QUEUED'`,
+      );
+    expect(await plan()).toMatchObject({ claimed: 1, deferred: 1 });
+    expect(await queued()).toBe(0);
+    await db().query(`UPDATE jobs SET defer_count = $2 WHERE dedupe_key = $1`, [key, MAX_DEFERS]);
+    expect(await plan()).toMatchObject({ claimed: 1, succeeded: 1 });
+    expect(await queued()).toBe(100);
+    await db().query(
+      `UPDATE jobs SET status = 'SUCCEEDED', completed_at = now() WHERE kind IN ('EVALUATE_PROPOSITION', 'SYNC_CATALOG') AND status = 'QUEUED'`,
     );
   });
 

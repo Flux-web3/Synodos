@@ -1,5 +1,6 @@
 // E2E fixtures that need the test database directly (owner connection, disposable *_e2e database only).
 import { createRequire } from 'node:module';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 const require = createRequire(new URL('../../api/package.json', import.meta.url));
 // pg is an API dependency; the web package does not need it at runtime (minimal local typing).
@@ -28,6 +29,71 @@ export async function grantedSignal(): Promise<{ id: string; version: number }> 
   );
   if (!rows[0]) throw new Error('no synthetic signal yet');
   return { id: rows[0].signal_id, version: rows[0].current_version };
+}
+
+export interface TriggeredSignal {
+  id: string;
+  title: string;
+  /** Feed search text that finds it (the asset the title starts with). */
+  search: string;
+  /** Listing on the Mock venue that the paper entry uses. */
+  listingId: string;
+}
+
+/**
+ * A probability/value signal that is ENTRY TRIGGERED now, with an ACTIONABLE, EXACT listing on the Mock venue
+ * (and, if asked, a listing of the given grade on Mock Alt). The synthetic price path follows the wall clock,
+ * so WHICH proposition is triggered depends on the date. The one with the widest margin (maximum entry price −
+ * ask) wins: the mock book moves every minute by up to 4 ticks, and risk controls correctly refuse a thin-margin
+ * entry until the signal is re-evaluated.
+ */
+export async function triggeredSignal(altGrade?: string): Promise<TriggeredSignal | null> {
+  const [r] = await sql<{ id: string; title: string; listing_id: string }>(
+    `SELECT s.signal_id AS id, p.title, m.listing_id
+       FROM signals s
+       JOIN propositions p USING (proposition_id)
+       JOIN signal_venue_actions m
+         ON m.signal_id = s.signal_id AND m.version = s.current_version AND m.venue_id = 'mock'
+      WHERE s.state = 'ENTRY_TRIGGERED' AND s.strategy = 'PROBABILITY_VALUE'
+        AND s.expires_at > now() + interval '2 minutes'
+        AND m.status = 'ACTIONABLE' AND m.match_grade = 'EXACT'
+        AND ($1::text IS NULL OR EXISTS (
+              SELECT 1 FROM signal_venue_actions a
+               WHERE a.signal_id = s.signal_id AND a.version = s.current_version
+                 AND a.venue_id = 'mock_alt' AND a.match_grade = $1))
+      ORDER BY (m.plan #>> '{entry,maxPrice}')::numeric
+               - (m.plan #>> '{entry,bestAskAtGeneration}')::numeric DESC, s.proposition_id, s.outcome_id
+      LIMIT 1`,
+    [altGrade ?? null],
+  );
+  return r
+    ? { id: r.id, title: r.title, search: r.title.split(' ')[0]!, listingId: r.listing_id }
+    : null;
+}
+
+/** The feed card of one signal. */
+export const signalCard = (page: Page, s: TriggeredSignal): Locator =>
+  page.getByTestId('signal-card').filter({ has: page.locator(`a[href="/signals/${s.id}"]`) });
+
+/** The title link inside a signal's feed card. */
+export const signalLink = (page: Page, s: TriggeredSignal): Locator =>
+  signalCard(page, s).locator(`a[href="/signals/${s.id}"]`);
+
+/**
+ * Open the feed on a triggered signal, narrowing it like a user would (the feed is paged). Signals are
+ * produced by the pipeline at startup (server) or on the first request (serverless), hence the retry.
+ */
+export async function showTriggeredSignal(page: Page, altGrade?: string): Promise<TriggeredSignal> {
+  let found: TriggeredSignal | null = null;
+  await expect(async () => {
+    await page.goto('/signals');
+    found = await triggeredSignal(altGrade);
+    expect(found, 'a triggered probability/value signal exists').not.toBeNull();
+    await page.getByRole('tab', { name: 'Entry triggered' }).click();
+    await page.getByRole('searchbox', { name: 'Search' }).fill(found!.search);
+    await expect(signalCard(page, found!)).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 45_000 });
+  return found!;
 }
 
 /** Insert an in-app alert for a user (what the delivery job would have created). */
@@ -62,4 +128,82 @@ export async function browserStatus(alertId: string): Promise<string> {
     [alertId],
   );
   return r!.browser_status;
+}
+
+/** The alert was skipped as superseded AND its signal really has a newer version. */
+export async function supersededMeanwhile(alertId: string): Promise<boolean> {
+  const rows = await sql(
+    `SELECT 1 FROM alerts a JOIN signals s USING (signal_id)
+      WHERE a.id = $1 AND a.browser_status = 'SKIPPED_SUPERSEDED' AND s.current_version > a.version`,
+    [alertId],
+  );
+  return rows.length > 0;
+}
+
+// ---- Build 6: run the real operator CLI and the real worker (one-shot) against the E2E database ------
+import { execFileSync } from 'node:child_process';
+
+const RUNTIME_URL =
+  process.env.E2E_DATABASE_URL ??
+  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e';
+const API_DIR = new URL('../../api/', import.meta.url).pathname;
+const apiEnv = () => ({
+  ...process.env,
+  APP_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  DATABASE_URL: RUNTIME_URL,
+  WEB_ORIGIN: 'http://localhost:3100',
+  PUBLIC_WEB_URL: 'http://localhost:3100',
+  MAIL_TRANSPORT: 'console',
+  INTEL_UNIVERSE: 'small',
+});
+
+/** `admin:resolve-market` (SYNTHETIC fixture resolution); returns the CLI's stdout. */
+export function resolveMarketCli(args: string[]): string {
+  return execFileSync('pnpm', ['exec', 'tsx', 'src/admin/resolutionCli.ts', ...args], {
+    cwd: API_DIR,
+    env: apiEnv(),
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+}
+
+/** The dedicated worker in one-shot mode (`worker --once KINDS`): returns its job counts. */
+export function runWorkerOnce(kinds: string): {
+  claimed: number;
+  succeeded: number;
+  failed: number;
+} {
+  const out = execFileSync('pnpm', ['exec', 'tsx', 'src/worker.ts', '--once', kinds], {
+    cwd: API_DIR,
+    env: apiEnv(),
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const line = out
+    .trim()
+    .split('\n')
+    .reverse()
+    .find((l) => l.includes('"once":true'));
+  if (!line) throw new Error(`worker --once printed no summary: ${out.slice(-500)}`);
+  return JSON.parse(line) as { claimed: number; succeeded: number; failed: number };
+}
+
+/** A synthetic market this run can resolve (each run resolves one; candidates allow repeated runs). */
+export async function unresolvedMarket(): Promise<string> {
+  const candidates = [
+    'alt-mck-1700-jun27',
+    'syn-mck-1600-jun27',
+    'alt-mck-below-1300-mar27',
+    'syn-synz-25-mar27',
+    'syn-syn-40-mar27',
+  ];
+  const rows = await sql<{ market_id: string }>(
+    `SELECT DISTINCT market_id FROM market_resolution_events WHERE market_id = ANY ($1)`,
+    [candidates],
+  );
+  const used = new Set(rows.map((r) => r.market_id));
+  const m = candidates.find((c) => !used.has(c));
+  if (!m) throw new Error('every candidate market is already resolved; reset the E2E database');
+  return m;
 }

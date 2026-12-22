@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { insertAlert } from './fixtures';
+import { insertAlert, showTriggeredSignal, signalLink, triggeredSignal } from './fixtures';
 
 /**
  * Build 4 Workstream D — automated accessibility regression. axe-core (WCAG 2.0/2.1/2.2 A+AA rules plus
@@ -34,16 +34,6 @@ async function register(page: Page): Promise<string> {
   return email;
 }
 
-/** The curated, actionable probability-value signal (same fixture as signals.spec.ts). */
-function mckCard(page: Page) {
-  return page
-    .getByTestId('signal-card')
-    .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-    .filter({ hasText: 'BUY YES' })
-    .filter({ hasText: 'Probability / value' })
-    .first();
-}
-
 const APP_ROUTES: [string, string][] = [
   ['/dashboard', 'Dashboard'],
   ['/signals', 'Signals'],
@@ -52,6 +42,7 @@ const APP_ROUTES: [string, string][] = [
   ['/watchlist', 'Watchlist'],
   ['/alerts', 'Alerts'],
   ['/performance', 'Performance'],
+  ['/analytics', 'Forecast analytics'],
   ['/portfolio', 'Portfolio'],
   ['/probability', 'Probability workspace'],
   ['/scalp', 'Scalp workspace'],
@@ -114,12 +105,7 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
 }) => {
   test.setTimeout(180_000);
   await register(page);
-  await page.goto('/signals');
-  await page.getByRole('tab', { name: 'Entry triggered' }).click();
-  await page.getByRole('searchbox', { name: 'Search' }).fill('MCK');
-  await mckCard(page)
-    .getByRole('link', { name: /MCK index/ })
-    .click();
+  await signalLink(page, await showTriggeredSignal(page)).click();
   await expect(page).toHaveURL(/\/signals\/[0-9a-f-]{36}$/);
   await expect(page).toHaveTitle('Signal · SYNODOS');
   await axe(page, '/signals/[id]');
@@ -232,8 +218,10 @@ test('keyboard only: skip link, sign-in, navigation, signal → paper entry → 
   await tab.focus();
   await page.keyboard.press('Enter');
   await page.getByRole('searchbox', { name: 'Search' }).focus();
-  await page.keyboard.type('MCK');
-  const link = mckCard(page).getByRole('link', { name: /MCK index/ });
+  await expect.poll(() => triggeredSignal(), { timeout: 45_000 }).not.toBeNull();
+  const signal = (await triggeredSignal())!;
+  await page.keyboard.type(signal.search);
+  const link = signalLink(page, signal);
   await expect(link).toBeVisible();
   await link.focus();
   await focusVisible();

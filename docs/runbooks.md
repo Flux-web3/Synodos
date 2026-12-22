@@ -211,6 +211,49 @@ deleted.
 
 **Load test:** see docs/perf/README.md (local only, disposable `*_load_test` database).
 
+**One-shot drain (Build 6):** `node dist/worker.js --once [KIND,KIND]` runs due jobs through the normal claim
+path (leases, fences, queue limits) until none are due, prints counts as JSON, and exits. Use it for an
+operational backstop, not as a scheduler.
+
+## 9c. Paper execution, synthetic resolution and settlement (Build 6)
+
+Design: [paper-loop.md](paper-loop.md).
+
+**Queued paper orders (`paper:exec`)**
+- A 202 from `/paper/entries` or an exit means the order is AUTHORIZED and its `EXECUTE_PAPER_ORDER` job
+  is queued.
+- With `INTEL_PIPELINE_MODE=worker`, check that a worker is running (`admin:jobs status`).
+- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided) and
+  how to undo: [build6-owner-brief.md](build6-owner-brief.md). What to watch, with a read-only health query:
+  [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md) §4.
+- Past `ORDER_AUTHORIZED_TTL_MS` the job expires the order itself, never filling a stale book, and the
+  reconciler does the same as a backstop. Nothing needs manual action.
+- A DEAD execution job leaves the order AUTHORIZED until the reconciler expires it. Inspect it with
+  `admin:jobs dead --kind EXECUTE_PAPER_ORDER`. **Do not** retry a DEAD execution job after its deadline:
+  it would only expire the order.
+
+**Recording a SYNTHETIC resolution (fixture, correction, dispute)**
+```bash
+pnpm --filter @synodos/api admin:resolve-market --market <marketId> --status RESOLVED --outcome yes \
+  --evidence "fixture: <reference>"
+# correction / dispute / determination: name the CURRENT head explicitly
+pnpm --filter @synodos/api admin:resolve-market --market <marketId> --status DISPUTED \
+  --evidence "<why>" --supersedes <current head eventId>
+```
+- Only SYNTHETIC markets are accepted; there is no external resolution provider.
+- The event and its `SETTLE_MARKET` job are one transaction; the worker (or inline pipeline) settles.
+- A stale `--supersedes` is refused (409); read the head with `GET /markets/:id/resolution`.
+- Record the printed event id with your name in the operations log. The audit event is
+  operator-initiated, not individually authenticated.
+
+**Settlement checks**
+- `market_settlements` holds one `SETTLEMENT` per report, then `CORRECTION` / `REVIEW` records.
+- Ledger reconciliation per report: `Σ ledger_entries.amount = positions.realized_pnl + Σ CORRECTION
+  realized_pnl_delta`.
+- A `SETTLE_MARKET` job deferred with `DEFERRED:EXECUTION_IN_FLIGHT` waits for an order in the market to
+  finish or expire. This is normal. After 50 deferrals (about 12 minutes) it becomes DEAD: find out why the order is stuck,
+  then `admin:jobs retry <id>`.
+
 ## 10. Secret rotation
 
 | Secret | Procedure | Impact |

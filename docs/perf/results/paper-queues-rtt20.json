@@ -1,0 +1,174 @@
+{
+  "harness": "paper-queue-bench.ts, shortened (60 queued orders per cell), database reached through a local delay proxy",
+  "label": "LOCAL, SYNTHETIC, with a delay added on the database connection; not hosted capacity",
+  "addedRttMs": 20,
+  "note": "stopped at the time limit before the settlement part",
+  "measuredRttMs": 21.2,
+  "users": 16,
+  "inlineMode": [
+    {
+      "limit": 2,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.4,
+      "latencyMs": {
+        "p50": 1533.7,
+        "p95": 2227.9,
+        "p99": 2639.7
+      }
+    },
+    {
+      "limit": 4,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.5,
+      "latencyMs": {
+        "p50": 1533.9,
+        "p95": 2134.8,
+        "p99": 2522.8
+      }
+    },
+    {
+      "limit": 8,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.5,
+      "latencyMs": {
+        "p50": 1530.5,
+        "p95": 2096.7,
+        "p99": 2487.2
+      }
+    },
+    {
+      "limit": 8,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.5,
+      "latencyMs": {
+        "p50": 1529.2,
+        "p95": 2126.3,
+        "p99": 2506.9
+      }
+    },
+    {
+      "limit": 4,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.4,
+      "latencyMs": {
+        "p50": 1543,
+        "p95": 2102,
+        "p99": 2495.2
+      }
+    },
+    {
+      "limit": 2,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 2.5,
+      "latencyMs": {
+        "p50": 1532.8,
+        "p95": 2116,
+        "p99": 2499.9
+      }
+    }
+  ],
+  "workerBurst": [
+    {
+      "limit": 2,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 23750,
+      "jobsPerSecond": 2.5,
+      "jobRunP95Ms": 539,
+      "expired": 0
+    },
+    {
+      "limit": 4,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 12008,
+      "jobsPerSecond": 5,
+      "jobRunP95Ms": 530,
+      "expired": 0
+    },
+    {
+      "limit": 8,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 7053,
+      "jobsPerSecond": 8.5,
+      "jobRunP95Ms": 520,
+      "expired": 0
+    },
+    {
+      "limit": 12,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 7363,
+      "jobsPerSecond": 8.1,
+      "jobRunP95Ms": 519,
+      "expired": 0
+    },
+    {
+      "limit": 12,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 7477,
+      "jobsPerSecond": 8,
+      "jobRunP95Ms": 525,
+      "expired": 0
+    },
+    {
+      "limit": 8,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 8520,
+      "jobsPerSecond": 7,
+      "jobRunP95Ms": 528,
+      "expired": 0
+    },
+    {
+      "limit": 4,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 12102,
+      "jobsPerSecond": 5,
+      "jobRunP95Ms": 517,
+      "expired": 0
+    },
+    {
+      "limit": 2,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 23166,
+      "jobsPerSecond": 2.6,
+      "jobRunP95Ms": 527,
+      "expired": 0
+    }
+  ]
+}

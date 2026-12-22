@@ -48,6 +48,9 @@ function routes(): string[] {
 const LIVE_WORDS =
   /(^|[/_-])(live|real|broker|route-order|order-routing|execute|execution|wallet|signer|sign|withdraw(al)?s?|deposits?|custody|transfer|connections?|credentials?|oauth|api-?keys?|private-?keys?|seed)([/_-]|$)/i;
 
+const LIVE_WORDS_UPPER =
+  /(^|_)(LIVE|REAL|BROKER|WALLET|SIGN|SIGNER|WITHDRAW|DEPOSIT|CUSTODY|TRANSFER|VENUE_ORDER)(_|$)/;
+
 // The complete set of state-changing endpoints in this release. Adding one is a deliberate act: extend
 // this list in the same change, after checking it cannot reach a venue or move real money.
 const MUTATING_ALLOWLIST = [
@@ -60,6 +63,8 @@ const MUTATING_ALLOWLIST = [
   'POST /auth/password-reset/request',
   'POST /auth/password/change',
   'POST /auth/register',
+  // Build 6: records an immutable user forecast (no order, no position, no money).
+  'POST /forecasts',
   'POST /paper/entries',
   'POST /paper/preview',
   'POST /paper/reports/:reportId/exit',
@@ -85,6 +90,30 @@ describe('no hidden or dormant live-trading path', () => {
     expect(mutating).toEqual(MUTATING_ALLOWLIST);
     // Every mutating path that can create an order is a paper path.
     for (const r of mutating.filter((x) => /order|entry|exit/.test(x))) expect(r).toMatch(/paper/);
+  });
+
+  it('Build 6 durable execution: only the paper job handler calls the execution port, and every job kind is paper/synthetic', () => {
+    const callers: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(f) && /\.execution\.execute\(/.test(readFileSync(p, 'utf8')))
+          callers.push(p.slice(ROOT.length + 1));
+      }
+    };
+    walk(join(ROOT, 'apps/api/src'));
+    expect(callers).toEqual(['apps/api/src/trading/paperService.ts']);
+    const jobs = readFileSync(join(ROOT, 'apps/api/src/intel/jobs.ts'), 'utf8');
+    const kinds = [...jobs.matchAll(/^\s+\| '([A-Z_]+)'/gm)].map((m) => m[1]!);
+    expect(kinds).toContain('EXECUTE_PAPER_ORDER');
+    for (const k of kinds) expect(k).not.toMatch(LIVE_WORDS_UPPER);
+    // The resolution source is pinned to SYNTHETIC in the schema: no external resolution provider.
+    const mig = readFileSync(
+      join(ROOT, 'apps/api/migrations/0015_close_the_paper_loop.sql'),
+      'utf8',
+    );
+    expect(mig).toMatch(/data_class\s+text NOT NULL CHECK \(data_class = 'SYNTHETIC'\)/);
   });
 
   it('the only ExecutionPort implementation is the paper simulator', () => {

@@ -14,8 +14,11 @@ import { AppError } from '../errors';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { toCsv } from './csv';
 import { currentSignalRights, redactSignalDerived, type SignalRights } from './signalRedaction';
+import { REPORT_REALIZED_SQL } from '../loop/marketSettlement';
+import { effectiveResolution } from '../loop/resolution';
 
 const REPORT_STATUSES = [
+  'RESOLUTION_REVIEW',
   'PENDING_EXECUTION',
   'OPEN',
   'CLOSING',
@@ -52,7 +55,7 @@ export class ReportService {
     }
     const { rows } = await this.db.query(
       `SELECT r.id, r.status, r.engine, r.trade_type, r.market_id, r.outcome_id, r.created_at, r.closed_at, m.question,
-              p.quantity, p.cost_basis, p.realized_pnl, p.fees_paid,
+              p.quantity, p.cost_basis, ${REPORT_REALIZED_SQL}::text AS realized_pnl, p.fees_paid, r.forecast_id,
               (SELECT COALESCE(SUM(quantity), 0) FROM fills WHERE report_id = r.id AND side = 'BUY') AS entry_filled_quantity
          FROM trade_reports r JOIN markets m ON m.market_id = r.market_id LEFT JOIN positions p ON p.report_id = r.id
         WHERE r.user_id = $1
@@ -87,6 +90,7 @@ export class ReportService {
       openQuantity: r.quantity,
       realizedPnl: r.realized_pnl,
       feesPaid: r.fees_paid,
+      forecastId: r.forecast_id,
     }));
   }
 
@@ -168,7 +172,7 @@ export class ReportService {
     const snapshot =
       signalRights && !signalRights.allowed ? redactSignalDerived(parsed.data) : parsed.data;
 
-    const [orders, orderEvents, fills, events, posRows] = await Promise.all([
+    const [orders, orderEvents, fills, events, posRows, settlements, head] = await Promise.all([
       this.db.query(
         `SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
                             capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version, created_at, updated_at
@@ -194,7 +198,24 @@ export class ReportService {
         `SELECT id, quantity, cost_basis, realized_pnl, fees_paid, status, opened_at, closed_at FROM positions WHERE report_id = $1`,
         [reportId],
       ),
+      this.db.query<{
+        kind: string;
+        basis: string;
+        resolution_event_id: string;
+        payout_target: string | null;
+        payout_delta: string;
+        realized_pnl_delta: string;
+        created_at: Date;
+      }>(
+        `SELECT kind, basis, resolution_event_id, payout_target::text, payout_delta::text, realized_pnl_delta::text, created_at
+           FROM market_settlements WHERE report_id = $1 ORDER BY id`,
+        [reportId],
+      ),
+      effectiveResolution(this.db, r.market_id),
     ]);
+    const corrections = settlements.rows
+      .filter((x) => x.kind === 'CORRECTION')
+      .reduce((a, x) => a.plus(dec(x.realized_pnl_delta)), ZERO);
 
     const sumBy = (
       rowsIn: { side: string; price: string; quantity: string; fee_total: string }[],
@@ -254,7 +275,8 @@ export class ReportService {
 
     const expectedAvg = snapshot.order.expectedAveragePrice;
     const closedEvent = events.rows.find((e) => e.event_type === 'TradeReportClosed');
-    const realized = position ? dec(position.realized_pnl) : ZERO;
+    // Realized P&L includes post-settlement corrections (the closed position itself is final).
+    const realized = position ? dec(position.realized_pnl).plus(corrections) : ZERO;
     const costIn = dec(entry.notional).plus(dec(entry.fees));
     const facts: string[] = [];
     facts.push(`Entry filled ${entry.quantity} of ${snapshot.order.requestedQuantity} requested.`);
@@ -267,11 +289,22 @@ export class ReportService {
       facts.push(
         `Position closed; realized net P&L ${toDecimalString(realized)} after ${toDecimalString(dec(position!.fees_paid))} in fees.`,
       );
-    facts.push(
-      snapshot.market.status === 'RESOLVED'
-        ? 'Market resolved; forecast scoring is available once settlement is recorded.'
-        : 'Market not resolved; probability forecast cannot be scored yet (thesis outcome INCONCLUSIVE).',
-    );
+    if (head)
+      facts.push(
+        head.status === 'DISPUTED'
+          ? 'SYNTHETIC resolution is DISPUTED: nothing is settled until it is determined (RESOLUTION_REVIEW).'
+          : `SYNTHETIC resolution ${head.status}${head.outcome_id ? ` (${head.outcome_id})` : ''} from ${head.source}; simulated outcome, not a real-world result.`,
+      );
+    else
+      facts.push(
+        snapshot.market.status === 'RESOLVED'
+          ? 'Market resolved; forecast scoring is available once settlement is recorded.'
+          : 'Market not resolved; probability forecast cannot be scored yet (thesis outcome INCONCLUSIVE).',
+      );
+    if (!corrections.isZero())
+      facts.push(
+        `Settlement corrected after a superseding resolution: ${toDecimalString(corrections)} posted as compensating ledger entries.`,
+      );
 
     return {
       report: {
@@ -287,6 +320,7 @@ export class ReportService {
         updatedAt: r.updated_at,
         closedAt: r.closed_at,
         narrativeStatus: r.narrative_status,
+        forecastId: r.forecast_id ?? null,
       },
       integrity,
       signalRights,
@@ -303,7 +337,22 @@ export class ReportService {
       postTrade: {
         position,
         mark,
-        realizedPnl: position ? position.realized_pnl : '0',
+        realizedPnl: position ? toDecimalString(realized) : '0',
+        settlement: {
+          label: 'SIMULATED OUTCOMES',
+          dataClass: 'SYNTHETIC',
+          resolution: head
+            ? {
+                eventId: head.event_id,
+                status: head.status,
+                outcomeId: head.outcome_id,
+                source: head.source,
+                resolvedAt: head.resolved_at,
+              }
+            : null,
+          records: settlements.rows,
+          correctionsRealizedPnl: toDecimalString(corrections),
+        },
         feesPaid: position ? position.fees_paid : '0',
         returnOnCost:
           position && r.status === 'CLOSED' && !costIn.isZero()

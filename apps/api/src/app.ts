@@ -35,6 +35,8 @@ import { createPipelineTrigger, pipelineConfig, type PipelineTrigger } from './i
 import { createIntelUniverse, type IntelUniverse } from './intel/universe';
 import { registerIntelRoutes } from './intel/routes';
 import { SignalPaperService } from './intel/signalPaper';
+import { ForecastService } from './loop/forecasts';
+import { registerLoopRoutes } from './loop/routes';
 
 export interface AppDeps {
   config: AppConfig;
@@ -140,6 +142,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     execution: deps.execution ?? new PaperExecutionEngine(DEFAULT_PAPER_ASSUMPTIONS),
     reports: deps.reports ?? new TradeReportRepository(),
     assumptions: DEFAULT_PAPER_ASSUMPTIONS,
+    // Durable execution (ADR-005 amendment): a dedicated worker deployment executes; otherwise this
+    // process expedites the job it just enqueued (through the same lease/fence/capacity path).
+    executionMode: config.INTEL_PIPELINE_MODE === 'worker' ? 'worker' : 'expedite',
+    executionDeadlineMs: config.ORDER_AUTHORIZED_TTL_MS,
+    jobLeaseMs: config.WORKER_LEASE_MS,
+  });
+  const forecasts = new ForecastService({
+    db,
+    provider,
+    providerTimeoutMs: config.PROVIDER_TIMEOUT_MS,
+    now,
   });
   const reportService = new ReportService(db, provider, config.PROVIDER_TIMEOUT_MS, now);
 
@@ -151,6 +164,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerPortfolioRoutes(app, db, provider, config.PROVIDER_TIMEOUT_MS);
   registerReportRoutes(app, reportService);
   registerIntelRoutes(app, db, new SignalPaperService({ db, trading, now }), now, universe);
+  registerLoopRoutes(app, db, forecasts);
 
   const reconcile = createReconcileTrigger(db, config, app.log, deps.reconcileClock);
   app.decorate('reconcile', reconcile);

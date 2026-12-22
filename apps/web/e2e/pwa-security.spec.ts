@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { sql } from './fixtures';
+import { showTriggeredSignal, signalLink, sql } from './fixtures';
 
 /**
  * Build 4 Workstream F — PWA/offline security regression. Runs against the PWA-ACTIVATED test server
@@ -40,26 +40,8 @@ const cachedPaths = (page: Page) =>
       for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url).pathname);
     return out;
   });
-async function openMckSignal(page: Page) {
-  await expect(async () => {
-    await page.goto('/signals');
-    await page.getByRole('tab', { name: 'Entry triggered' }).click();
-    await page.getByRole('searchbox', { name: 'Search' }).fill('MCK');
-    await expect(
-      page
-        .getByTestId('signal-card')
-        .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-        .filter({ hasText: 'Probability / value' })
-        .first(),
-    ).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 45_000 });
-  await page
-    .getByTestId('signal-card')
-    .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-    .filter({ hasText: 'Probability / value' })
-    .first()
-    .getByRole('link', { name: /MCK index/ })
-    .click();
+async function openTriggeredSignal(page: Page) {
+  await signalLink(page, await showTriggeredSignal(page)).click();
   await expect(page).toHaveURL(/\/signals\/[0-9a-f-]{36}$/);
 }
 const paperReports = async (address: string) =>
@@ -189,6 +171,10 @@ test('interrupted update (server error, then a dropped connection) keeps the wor
   const before = await page.evaluate(
     async () => (await navigator.serviceWorker.getRegistration())!.active!.scriptURL,
   );
+  // From the static offline page (no app JavaScript), like the upgrade test: the app's own register('/sw.js')
+  // could otherwise re-install the worker during the last navigation, and with Playwright's worker routing on
+  // that navigation sometimes never starts (7 of 50 runs; 0 of 300 without routing).
+  await page.goto('/offline.html');
   for (const fail of ['500', 'abort'] as const) {
     const url = `/sw.js?v=broken-${fail}`;
     await c.route(`**${url}`, (r) =>
@@ -231,7 +217,7 @@ test('client-state manipulation offline cannot create, queue or replay a paper a
   const { c, page } = await fresh(browser);
   const address = await register(page);
   await swControlled(page);
-  await openMckSignal(page);
+  await openTriggeredSignal(page);
   const entry = page.getByTestId('paper-entry-mock');
   await entry.getByRole('checkbox').check();
   const posts: string[] = [];

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { showTriggeredSignal, signalCard, signalLink } from './fixtures';
 
 const PASSWORD = 'correct horse battery staple';
 const email = () => `e2e-sig-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
@@ -42,15 +43,11 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
 }) => {
   const errors = watchConsole(page);
   await register(page);
-  await openSignalsUntil(page, 'Entry triggered', /MCK index ≥ 1,550\.00/, 'MCK');
+  const signal = await showTriggeredSignal(page, 'EQUIVALENT');
   await expect(page.getByText('Experimental, synthetic, paper only.')).toBeVisible();
-  const card = page
-    .getByTestId('signal-card')
-    .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-    .filter({ hasText: 'BUY YES' })
-    .filter({ hasText: 'Probability / value' })
-    .first();
-  await card.getByRole('link', { name: /MCK index ≥ 1,550\.00/ }).click();
+  await expect(signalCard(page, signal)).toContainText('Probability / value');
+  await expect(signalLink(page, signal)).toHaveText(signal.title);
+  await signalLink(page, signal).click();
   await expect(page).toHaveURL(/\/signals\/[0-9a-f-]{36}$/);
 
   // Two venues, each from its own book: different best asks, labelled match grades.
@@ -71,7 +68,7 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
   await expect(page).toHaveURL(/\/reports\/[0-9a-f-]{36}$/);
   const frozen = page.getByTestId('report-signal');
   await expect(frozen).toContainText('PROBABILITY_VALUE');
-  await expect(frozen).toContainText('lst-mock-mck-1550');
+  await expect(frozen).toContainText(signal.listingId);
   await expect(page.getByText('SIGNAL_MODEL_EXPERIMENTAL').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -150,7 +147,7 @@ test('mobile: signal feed and detail fit a phone screen; another user sees none 
   });
   const page = await ctx.newPage();
   await register(page);
-  await openSignalsUntil(page, 'Entry triggered', /MCK index/, 'MCK');
+  await showTriggeredSignal(page);
   const overflow = async () =>
     page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

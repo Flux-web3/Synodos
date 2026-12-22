@@ -10,6 +10,17 @@ Prediction-market research, intelligence and **paper** trading platform.
 >
 > See [docs/build4-hardening.md](docs/build4-hardening.md), [docs/alerts-browser-channel.md](docs/alerts-browser-channel.md) and [docs/implementation-log.md](docs/implementation-log.md).
 
+> **Update (22 December 2026):** two more builds are stacked on #8, both open and unmerged; nothing is merged or deployed.
+> - **PR #9 (Build 5)** fixes the browser-alert retry gap mentioned above.
+> - **PR #11 (Build 6, branch `feat/build6-close-paper-loop`, stacked on #9) closes the paper loop:**
+>   - immutable user forecasts;
+>   - durable paper execution on the existing job outbox (the API records the intent; a fenced job executes it);
+>   - SYNTHETIC-only market resolution with corrections and disputes;
+>   - idempotent settlement with compensating corrections;
+>   - forecast scoring at `GET /analytics/forecasts` and `/analytics`, labelled **SIMULATED OUTCOMES**.
+>
+> Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). Hosted CI has not run on PR #11: GitHub refuses to start jobs because of an account billing problem. PR #10 is a separate draft (a historical snapshot of later work) and is not Build 6.
+
 ## Sprint 0 foundation on the default branch (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
@@ -81,6 +92,11 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Verified test report](docs/test-report.md) — local vs hosted CI counts, secret scan
 - [Staging readiness](docs/staging-readiness.md) and [runbooks](docs/runbooks.md)
 - [Architecture & scope reconciliation](docs/architecture-reconciliation.md) — DEC-011, identity, DEC-016 (recommendations only)
+- [Build 6 owner brief](docs/build6-owner-brief.md) — open decisions, queue limits, proposition ceiling
+- [Hosting owner brief](docs/hosting-owner-brief.md) and [configuration](docs/ops/hosting-configuration.md) — Vercel, database, worker; production blocked
+- [Build 6 merge runbook](docs/ops/build6-merge-runbook.md) — PR order, protections, billing and CI re-run
+- [Hosted queue validation](docs/ops/hosted-queue-validation.md) — latency results, test plan, monitoring
+- [Closed paper loop (Build 6)](docs/paper-loop.md) — forecasts, durable execution, synthetic resolution, settlement equations, scoring
 - [Next milestone plan](docs/next-sprint-plan.md)
 - [Sprint 0 readiness assessment](docs/sprint-0-readiness.md) — discrepancies, blockers, decisions needed
 - [Implementation log](docs/implementation-log.md) — what was built, evidence, outstanding work

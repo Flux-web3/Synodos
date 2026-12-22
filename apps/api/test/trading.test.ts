@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dec, type CanonicalMarket, type SimulationResult } from '@synodos/domain';
 import { MockMarketDataProvider, type MarketDataProvider } from '@synodos/venues';
-import { createPool, type Tx } from '../src/db/pool';
+import { createPool, withTransaction, type Tx } from '../src/db/pool';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
-import { TradeReportRepository, type EntryReportRecord } from '../src/trading/repository';
+import {
+  TradeReportRepository,
+  upsertMarket,
+  type EntryReportRecord,
+} from '../src/trading/repository';
 import { testConfig } from './env';
 import {
   count,
@@ -379,7 +383,11 @@ describe('Trade Decision Report must be persisted before submission', () => {
     }
   });
 
-  it('a recording failure after simulation leaves UNKNOWN + RECONCILIATION_REQUIRED, never a false success', async () => {
+  // Build 6 (durable execution) supersedes the Build 1 contract "recording failure → UNKNOWN +
+  // RECONCILIATION_REQUIRED + 500": nothing was committed, so the order is honestly still AUTHORIZED and
+  // its durable job retries from the frozen inputs. The safety properties are unchanged and asserted here:
+  // never a false success, no fills, reservation held while pending, released when it finally expires.
+  it('a recording failure after simulation is never a false success: 202, still AUTHORIZED, no fills, job retried', async () => {
     const corrupt: ExecutionPort = {
       mode: 'PAPER',
       execute: async (args) => {
@@ -391,22 +399,43 @@ describe('Trade Decision Report must be persisted before submission', () => {
     try {
       const { client, userId } = await registeredClient(app.app);
       const res = await client.post('/paper/entries', probabilityEntry());
-      expect(res.statusCode).toBe(500);
-      expect(res.json().error.code).toBe('EXECUTION_RECORDING_FAILED');
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toMatchObject({ execution: 'QUEUED', reportStatus: 'PENDING_EXECUTION' });
+      expect(res.json().order.status).toBe('AUTHORIZED');
       const { rows } = await app.db.query<{ status: string; rstatus: string }>(
         `SELECT o.status, r.status AS rstatus FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.user_id = $1`,
         [userId],
       );
-      expect(rows).toEqual([{ status: 'UNKNOWN', rstatus: 'RECONCILIATION_REQUIRED' }]);
+      expect(rows).toEqual([{ status: 'AUTHORIZED', rstatus: 'PENDING_EXECUTION' }]);
       expect(
         await count(app.db, `SELECT COUNT(*) AS n FROM fills WHERE user_id = $1`, [userId]),
       ).toBe(0);
-      // UNKNOWN keeps its risk reservation until reconciled.
+      expect(
+        await count(
+          app.db,
+          `SELECT COUNT(*) AS n FROM ledger_entries WHERE user_id = $1 AND entry_type <> 'SIMULATED_DEPOSIT'`,
+          [userId],
+        ),
+      ).toBe(0);
+      // The pending order keeps its risk reservation; its job failed once and is scheduled to retry.
       const { rows: res2 } = await app.db.query<{ reserved_amount: string }>(
         `SELECT reserved_amount FROM orders WHERE user_id = $1`,
         [userId],
       );
       expect(dec(res2[0]!.reserved_amount).greaterThan(0)).toBe(true);
+      const { rows: job } = await app.db.query<{
+        status: string;
+        attempts: number;
+        last_error_category: string;
+      }>(
+        `SELECT j.status, j.attempts, j.last_error_category FROM jobs j JOIN orders o ON j.dedupe_key = 'paper-exec:' || o.id::text WHERE o.user_id = $1`,
+        [userId],
+      );
+      expect(job[0]).toMatchObject({
+        status: 'QUEUED',
+        attempts: 1,
+        last_error_category: 'DB_23514',
+      });
     } finally {
       await app.close();
     }
@@ -506,6 +535,50 @@ describe('risk reservations under concurrency', () => {
       [userId],
     );
     expect(dec(rows[0]!.exposure).lessThanOrEqualTo(dec('1000'))).toBe(true);
+  });
+});
+
+describe('first use of a market by several users at once', () => {
+  const template = async () =>
+    (await new MockMarketDataProvider({ now: () => FIXED_NOW }).getMarket(
+      'mock-arvenia-election-2027',
+    ))!;
+
+  it('every concurrent first write succeeds: no deadlock, no duplicate-key error', async () => {
+    const base = await template();
+    const db = createPool(testConfig({ DATABASE_POOL_MAX: '8' }));
+    const failures: string[] = [];
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => db.query('SELECT 1'))); // open every connection
+      for (let i = 0; i < 150; i += 1) {
+        const m = { ...base, marketId: `race-${i}`, venueMarketId: `race-${i}` };
+        await Promise.all(
+          Array.from({ length: 8 }, () =>
+            withTransaction(db, (tx) => upsertMarket(tx, m)).catch((e: { code?: string }) =>
+              failures.push(String(e.code)),
+            ),
+          ),
+        );
+      }
+    } finally {
+      await db.end();
+    }
+    expect(failures).toEqual([]);
+    expect(
+      await count(t.db, `SELECT count(*) AS n FROM markets WHERE market_id LIKE 'race-%'`),
+    ).toBe(150);
+  });
+
+  it('an existing market is still updated; another market under the same venue id is refused', async () => {
+    const m = { ...(await template()), marketId: 'upsert-a', venueMarketId: 'upsert-a' };
+    await upsertMarket(t.db, m);
+    await upsertMarket(t.db, { ...m, question: 'Reworded?' });
+    const { rows } = await t.db.query(`SELECT question FROM markets WHERE market_id = 'upsert-a'`);
+    expect(rows).toEqual([{ question: 'Reworded?' }]);
+    await expect(upsertMarket(t.db, { ...m, marketId: 'upsert-b' })).rejects.toThrow();
+    expect(
+      await count(t.db, `SELECT count(*) AS n FROM markets WHERE market_id = 'upsert-b'`),
+    ).toBe(0);
   });
 });
 

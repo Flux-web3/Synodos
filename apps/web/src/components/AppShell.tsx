@@ -28,6 +28,7 @@ const NAV: { section: string; items: { href: string; label: string }[] }[] = [
       { href: '/markets', label: 'Market discovery' },
       { href: '/probability', label: 'Probability workspace' },
       { href: '/scalp', label: 'Scalp workspace' },
+      { href: '/analytics', label: 'Forecast analytics' },
     ],
   },
   {

@@ -13,3 +13,5 @@ export * from './reports/integrity';
 export * from './scoring/forecast';
 export * from './venues/authorization';
 export * from './intel/index';
+export * from './forecasts/binary';
+export * from './settlement/market';

@@ -17,7 +17,9 @@ import { api } from '@/lib/api';
 import { isDecimalInput } from '@/lib/format';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
 import { useApi } from '@/lib/useApi';
-import type { MarketDetail, Preview, TradeResult } from '@/lib/types';
+import type { Forecast, MarketDetail, Preview, TradeResult } from '@/lib/types';
+import Link from 'next/link';
+import { dateTime } from '@/lib/format';
 import { useOnline } from '@/lib/online';
 
 function ProbabilityWorkspace() {
@@ -45,6 +47,10 @@ function ProbabilityWorkspace() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const bodyFor = useIdempotentBody<Record<string, unknown>>();
+  const forecastBodyFor = useIdempotentBody<Record<string, unknown>>();
+  // The immutable forecast recorded for exactly these inputs (explicit boundary: a button, never a
+  // re-render). Changing the market, outcome, probability or interval needs a new recording.
+  const [recorded, setRecorded] = useState<{ key: string; forecast: Forecast } | null>(null);
 
   const onDetail = useCallback((d: MarketDetail | null) => {
     setDetail(d);
@@ -85,6 +91,41 @@ function ProbabilityWorkspace() {
     (!low || isDecimalInput(low)) &&
     (!high || isDecimalInput(high));
   const previewCurrent = preview !== null && previewKey === inputKey;
+  const forecastKey = JSON.stringify([
+    marketId,
+    outcomeId,
+    probability.trim(),
+    low.trim(),
+    high.trim(),
+  ]);
+  const forecastCurrent = recorded !== null && recorded.key === forecastKey;
+  const canRecord =
+    !!marketId &&
+    isDecimalInput(probability) &&
+    (!low || isDecimalInput(low)) &&
+    (!high || isDecimalInput(high)) &&
+    !busy;
+
+  async function recordForecast() {
+    setError(null);
+    setBusy(true);
+    const body = forecastBodyFor(forecastKey, (idempotencyKey) => ({
+      idempotencyKey,
+      marketId,
+      outcomeId,
+      probabilityYes: probability.trim(),
+      uncertaintyLow: low.trim() || null,
+      uncertaintyHigh: high.trim() || null,
+    }));
+    try {
+      const r = await api<{ forecast: Forecast }>('/forecasts', { method: 'POST', body });
+      setRecorded({ key: forecastKey, forecast: r.forecast });
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
   const canSubmit =
     previewCurrent && preview.risk.decision === 'ALLOW' && rationaleComplete(rationale) && !busy;
 
@@ -128,6 +169,9 @@ function ProbabilityWorkspace() {
       limitPrice: limitPrice.trim(),
       timeInForce: tif,
       idempotencyKey,
+      // Authorized by the recorded forecast when it matches these inputs; otherwise the entry records
+      // its own (PAPER_ENTRY) forecast in the same transaction as the report.
+      forecastId: forecastCurrent ? recorded!.forecast.id : null,
       probability: {
         value: probability.trim(),
         source: 'USER_ESTIMATE',
@@ -138,6 +182,7 @@ function ProbabilityWorkspace() {
       rationale: toRationaleInput(rationale),
     }));
     try {
+      // 201: executed. 202: durably queued for the worker; the report page shows it as pending.
       const r = await api<TradeResult>('/paper/entries', { method: 'POST', body });
       router.push(`/reports/${r.reportId}`);
     } catch (e) {
@@ -161,8 +206,10 @@ function ProbabilityWorkspace() {
       </div>
       <SyntheticDataNotice />
       <div className="notice notice-info">
-        No probability model is integrated yet. The probability you enter is recorded as a{' '}
-        <strong>user estimate</strong> in the report, never as a SYNODOS forecast.
+        No probability model is integrated yet. The probability you enter is recorded as{' '}
+        <strong>your forecast (user estimate)</strong>, never as a SYNODOS model forecast. Recorded
+        forecasts are immutable and are scored against SIMULATED outcomes in{' '}
+        <Link href="/analytics">Forecast analytics</Link>.
       </div>
       <section className="card">
         <h2>Trade parameters</h2>
@@ -255,14 +302,36 @@ function ProbabilityWorkspace() {
             </select>
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={runPreview}
-          disabled={!inputsValid || busy}
-        >
-          Preview (nothing is saved)
-        </button>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={runPreview}
+            disabled={!inputsValid || busy}
+          >
+            Preview (nothing is saved)
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={recordForecast}
+            disabled={!canRecord || !online}
+          >
+            {forecastCurrent ? 'Forecast recorded' : 'Record forecast'}
+          </button>
+        </div>
+        {forecastCurrent && (
+          <p className="small" role="status" data-testid="forecast-recorded">
+            Forecast recorded and locked: {recorded!.forecast.probabilityYes} for “{outcomeLabel}”.
+            It can authorize entries until {dateTime(recorded!.forecast.expiresAt)} and stays
+            scoreable afterwards.
+          </p>
+        )}
+        {recorded && !forecastCurrent && (
+          <p className="small muted">
+            Inputs changed since the forecast was recorded; record again to use it for this entry.
+          </p>
+        )}
       </section>
 
       <ErrorNotice error={error} />

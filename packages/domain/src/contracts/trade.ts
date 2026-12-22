@@ -44,6 +44,8 @@ export const PaperEntryRequest = z
     limitPrice: DecimalString,
     timeInForce: z.enum(['IOC', 'FOK']),
     idempotencyKey: z.uuid(),
+    /** Optional immutable forecast (SYN-22) this entry is based on; must be the caller's and unexpired. */
+    forecastId: z.uuid().nullish(),
     probability: z
       .object({
         /** Probability the SELECTED outcome resolves true. */

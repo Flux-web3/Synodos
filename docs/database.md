@@ -157,6 +157,42 @@ See `docs/signal-to-paper-mvp.md` and ADR-015.
 Index justification (EXPLAIN ANALYZE with and without each index): `docs/perf/README.md`.
 Retention: `docs/multi-market-platform.md` §3.
 
+## Closed paper loop (migrations 0015–0016, Build 6)
+
+Design and accounting equations: [paper-loop.md](paper-loop.md).
+
+**`user_forecasts`**
+- User-owned, append-only (row trigger + TRUNCATE guard + no UPDATE/DELETE grant).
+- `UNIQUE (user_id, idempotency_key)` with a `request_hash`.
+- CHECKs: probabilities in [0, 1] (NaN and Infinity cannot pass); `probability_yes + probability_no = 1`
+  exactly; an ordered uncertainty interval; `expires_at > created_at`; `SIGNAL_ENTRY` ⇔ signal reference.
+- `trade_reports.forecast_id` (nullable, immutable via `trade_reports_guard`) links the forecast that
+  authorized an entry.
+
+**`market_resolution_events`**
+- Append-only chain per market. `data_class` is pinned to `SYNTHETIC`; `source` is
+  `SYNTHETIC_FIXTURE|SYNTHETIC_PROVIDER`.
+- Linear chain: `market_resolution_chain_guard` (BEFORE INSERT: must supersede the current head),
+  `UNIQUE (supersedes_event_id)`, one first event per market (partial unique index).
+- `RESOLVED` ⇔ `outcome_id`.
+
+**`market_settlements`**
+- Append-only. `UNIQUE (report_id, resolution_event_id)`, one `SETTLEMENT` per report.
+- CHECKs tie realized P&L to cash: a first settlement realizes payout − cost basis; corrections are
+  one-for-one; a `REVIEW` moves nothing.
+- Path guards (`market_settlements_path_guard`, `paper_settlements_path_guard`) make the proposition path and
+  the market path mutually exclusive per report.
+
+**Other changes:**
+- `trade_reports.status` adds `RESOLUTION_REVIEW`.
+- `trade_report_events` adds `TradeReportResolutionReview` and `TradeReportSettlementCorrected`.
+- `jobs.kind` adds `EXECUTE_PAPER_ORDER`, `SETTLE_MARKET` and `RESOLVE_MARKETS`.
+- Indexes: `positions_market_open_idx`, `market_settlements_market_idx` and, in 0016,
+  `jobs_queue_claim_idx (queue, priority, run_after, id) WHERE status IN ('QUEUED','RUNNING')` (measured:
+  `docs/perf/README.md`, Build 6).
+- Positions stay final once CLOSED (`positions_guard`): a settlement correction never edits a position; it
+  posts a compensating ledger entry and a `CORRECTION` record.
+
 ## Not yet implemented (deliberately)
 
 - PostgreSQL RLS policies / a Supabase-specific tenancy layer (pending DEC-011, ADR-004 and a deployed
@@ -165,8 +201,8 @@ Retention: `docs/multi-market-platform.md` §3.
 - Research-provider output and the privacy processing inventory (SYN-71).
 - Raw high-frequency market data, intentionally excluded from the transactional database.
 
-Forecasts, proposition resolutions and paper settlements are already in migration 0012. They are not
-outstanding schema work.
+Forecasts, proposition resolutions and paper settlements are in migration 0012. User forecasts, market
+resolution events and market settlements are in 0015. None of these is outstanding schema work.
 
 ## Account deletion
 

@@ -1,0 +1,268 @@
+{
+  "harness": "paper-queue-bench.ts, shortened (60 queued orders per cell), database reached through a local delay proxy",
+  "label": "LOCAL, SYNTHETIC, with a delay added on the database connection; not hosted capacity",
+  "measuredAt": "2026-12-22T20:01:33.378Z",
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpus": 4,
+    "memGb": 16,
+    "node": "v22.24.0"
+  },
+  "users": 60,
+  "inlineMode": [
+    {
+      "limit": 2,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 9.9,
+      "latencyMs": {
+        "p50": 368.3,
+        "p95": 608.6,
+        "p99": 709.1
+      }
+    },
+    {
+      "limit": 4,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 10,
+      "latencyMs": {
+        "p50": 376.5,
+        "p95": 500.2,
+        "p99": 598.9
+      }
+    },
+    {
+      "limit": 8,
+      "clients": 4,
+      "rep": 1,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 10.2,
+      "latencyMs": {
+        "p50": 365.3,
+        "p95": 536.6,
+        "p99": 617.2
+      }
+    },
+    {
+      "limit": 8,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 10.2,
+      "latencyMs": {
+        "p50": 365,
+        "p95": 503.7,
+        "p99": 593.6
+      }
+    },
+    {
+      "limit": 4,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 10.6,
+      "latencyMs": {
+        "p50": 355.5,
+        "p95": 472.7,
+        "p99": 560.4
+      }
+    },
+    {
+      "limit": 2,
+      "clients": 4,
+      "rep": 2,
+      "entries": 40,
+      "executed201": 40,
+      "queued202": 0,
+      "other": 0,
+      "entriesPerSecond": 10.7,
+      "latencyMs": {
+        "p50": 350.7,
+        "p95": 481.1,
+        "p99": 563.3
+      }
+    }
+  ],
+  "workerBurst": [
+    {
+      "limit": 2,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 6004,
+      "jobsPerSecond": 10,
+      "jobRunP95Ms": 140,
+      "expired": 0
+    },
+    {
+      "limit": 4,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 4120,
+      "jobsPerSecond": 14.6,
+      "jobRunP95Ms": 155,
+      "expired": 0
+    },
+    {
+      "limit": 8,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 2188,
+      "jobsPerSecond": 27.4,
+      "jobRunP95Ms": 149,
+      "expired": 0
+    },
+    {
+      "limit": 12,
+      "rep": 1,
+      "queued": 60,
+      "drainMs": 2780,
+      "jobsPerSecond": 21.6,
+      "jobRunP95Ms": 128,
+      "expired": 0
+    },
+    {
+      "limit": 12,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 2064,
+      "jobsPerSecond": 29.1,
+      "jobRunP95Ms": 127,
+      "expired": 0
+    },
+    {
+      "limit": 8,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 2515,
+      "jobsPerSecond": 23.9,
+      "jobRunP95Ms": 124,
+      "expired": 0
+    },
+    {
+      "limit": 4,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 3279,
+      "jobsPerSecond": 18.3,
+      "jobRunP95Ms": 122,
+      "expired": 0
+    },
+    {
+      "limit": 2,
+      "rep": 2,
+      "queued": 60,
+      "drainMs": 5223,
+      "jobsPerSecond": 11.5,
+      "jobRunP95Ms": 121,
+      "expired": 0
+    }
+  ],
+  "settlementBesideExecution": [
+    {
+      "limit": 1,
+      "rep": 1,
+      "kind": "first settlement",
+      "positions": 180,
+      "settleMs": 12139,
+      "reportsPerSecond": 14.8,
+      "ordersDuring": 122,
+      "orderWaitMs": {
+        "p50": 60,
+        "p95": 131,
+        "max": 154
+      }
+    },
+    {
+      "limit": 2,
+      "rep": 1,
+      "kind": "correction",
+      "positions": 180,
+      "settleMs": 10170,
+      "reportsPerSecond": 17.7,
+      "ordersDuring": 102,
+      "orderWaitMs": {
+        "p50": 577,
+        "p95": 897,
+        "max": 997
+      }
+    },
+    {
+      "limit": 8,
+      "rep": 1,
+      "kind": "correction",
+      "positions": 180,
+      "settleMs": 3318,
+      "reportsPerSecond": 54.3,
+      "ordersDuring": 34,
+      "orderWaitMs": {
+        "p50": 2592,
+        "p95": 3232,
+        "max": 3295
+      }
+    },
+    {
+      "limit": 8,
+      "rep": 2,
+      "kind": "correction",
+      "positions": 180,
+      "settleMs": 9976,
+      "reportsPerSecond": 18,
+      "ordersDuring": 100,
+      "orderWaitMs": {
+        "p50": 110,
+        "p95": 1097,
+        "max": 1155
+      }
+    },
+    {
+      "limit": 2,
+      "rep": 2,
+      "kind": "correction",
+      "positions": 180,
+      "settleMs": 8781,
+      "reportsPerSecond": 20.5,
+      "ordersDuring": 88,
+      "orderWaitMs": {
+        "p50": 712,
+        "p95": 1122,
+        "max": 1183
+      }
+    },
+    {
+      "limit": 1,
+      "rep": 2,
+      "kind": "correction",
+      "positions": 180,
+      "settleMs": 10202,
+      "reportsPerSecond": 17.6,
+      "ordersDuring": 102,
+      "orderWaitMs": {
+        "p50": 50,
+        "p95": 120,
+        "max": 140
+      }
+    }
+  ],
+  "rejectedEntries": {},
+  "deadJobs": 0,
+  "reconciliationMismatches": 0,
+  "addedRttMs": 5
+}

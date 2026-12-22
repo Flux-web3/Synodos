@@ -2,8 +2,8 @@
 
 **Status:** prepared; **nothing is provisioned**.
 
-- Hosted staging is **blocked** (B1 Vercel Hobby terms, B2 Supabase free-project slots) until the founder
-  decides.
+- Hosted staging is **blocked** (B1 Vercel Hobby terms, B2 Supabase free-project slots, and no host for the worker) until
+  the founder decides: [hosting-configuration.md](hosting-configuration.md) §7.
 - Until then the working environment is **local-only staging** (§8).
 
 Topology: [ADR-014](../adr/014-zero-cost-staging-topology.md). Variables:
@@ -43,8 +43,19 @@ Topology: [ADR-014](../adr/014-zero-cost-staging-topology.md). Variables:
      cron and duration.
    - Set the §1 variables of the matrix for **Production only**.
    - Do **not** set `DATABASE_MIGRATION_URL`.
+   - Start the **worker** on its own host before admitting anyone ([hosting-configuration.md](hosting-configuration.md) §3, §6).
+     Without it orders are accepted and then expire.
 6. **Deploy** a recorded, CI-green `main` SHA, then run the smoke test (§5).
 7. **Daily check:** set the repository variable `STAGING_BASE_URL` (not a secret).
+
+## 2a. The failed Vercel deployments (22 Dec 2026)
+
+- **What happened:** all three deployments of project `synodos` compiled, then stopped with `STATIC_BUILD_NO_OUT_DIR: No Output
+  Directory named "public" found`.
+- **Cause:** the project builds from the repository root without a framework, so Vercel ignores `apps/web/vercel.json`.
+- **Do first:** stop automatic deployments. **Do not** correct the root directory before that: the next push to `main` could
+  publish sign-in pages without a gate or a working API.
+- **Correct settings, variables, worker and go-live checklist:** [hosting-configuration.md](hosting-configuration.md).
 
 ## 3. Backups and restore ($0; no managed backups or PITR on Supabase Free)
 

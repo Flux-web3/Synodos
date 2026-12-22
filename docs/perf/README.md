@@ -100,7 +100,7 @@ Each plan is measured with the index, then with it dropped inside a rolled-back 
 - **Where to measure those:**
   - the pooler and emulation suites cover correctness, not throughput;
   - the worker crash and drain behaviour is covered by tests, not by this harness.
-- **Raw results:** `docs/perf/results/<profile>.json`.
+- **Raw results:** `docs/perf/results/<profile>.json` (Build 4; the later Build 6 runs are separate files).
 
 ## Build 4 stress profile (26 Nov 2026) — multi-process, faults injected
 
@@ -241,3 +241,189 @@ CV (28 %) partly reflects that.
 - PgBouncer/Supavisor overhead under this load (the pooler suite proves correctness, not throughput);
 - more than 3 worker processes;
 - a 60 s production lease (the stress lease was 15 s).
+
+## Build 6 re-measurement (22 Dec 2026) — Build 4 and Build 6 on the same machine
+
+**Why:** the 30 November Build 6 profile runs looked slower than Build 4's (`large`, optimized: 46.7 s against
+37.2 s, +25 %). They ran on a 2.10 GHz CPU and Build 4's on a 2.30 GHz one, so they are not comparable. This
+section replaces that comparison.
+
+**Environment:** one container, Intel Xeon 2.30 GHz, 4 vCPU, Node v22.24.0, local PostgreSQL 16.16. Steps ran one
+after another. Build 4 = `b6baf8a` (with this harness); Build 6 = `5d27e18`. LOCAL, SYNTHETIC, not hosted capacity.
+
+### Pipeline: no slowdown found (`scripts/load/ab.py`)
+
+Every round runs each arm once on a fresh database, in rotating order. The evidence is the ratio within a round.
+
+| Profile | Rounds | Build 4 median | Build 6 without 0016 | Build 6 median | Build 6 / Build 4 | With / without 0016 |
+| --- | --- | --- | --- | --- | --- | --- |
+| medium | 9 | 11.80 s | 11.60 s | 11.92 s | 0.994 (95 % interval 0.96–1.12) | 1.034 (0.93–1.09) |
+| large | 3 | 57.37 s | 55.74 s | 54.02 s | 0.936, 0.947, 0.986 | 0.905, 0.969, 1.025 |
+
+- **The +25 % did not reproduce.** Build 6 was not slower in any `large` round.
+- **No improvement is claimed either.** At `medium` the interval still allows an effect of about 10 % either way;
+  at `large`, three rounds are too few for an interval (the raw file's `ci95` there is just the observed range).
+- All arms wrote the same signal versions, with 0 dead and 0 unfinished jobs.
+- Raw: `results/build6-ab-{medium,large}.json`.
+
+### Migration 0016, repeated (`scripts/load/scheduler-bench.ts`, 3 runs per variant, order b o o b b o)
+
+Medians of three runs, without → with the index:
+
+| Due jobs | History | Claim p50 ms | Drain jobs/s | Candidate query ms | Enqueue backlog ms |
+| --- | --- | --- | --- | --- | --- |
+| 2,500 | 0 | 34.2 → 25.9 | 550 → 641 | 1.0 → 0.8 | 17 → 19 |
+| 10,000 | 0 | 60.1 → 25.9 | 322 → 573 | 3.0 → 4.4 | 75 → 119 |
+| 20,000 | 0 | 90.8 → 31.2 | 221 → 519 | 8.6 → 8.0 | 204 → 208 |
+| 2,500 | 200,000 | 44.7 → 28.3 | 456 → 562 | 11.7 → 8.0 | 19 → 33 |
+| 10,000 | 200,000 | 76.5 → 47.5 | 241 → 402 | **3.7 → 8.3** | 113 → 132 |
+| 20,000 | 200,000 | 140.1 → 54.4 | 166 → 305 | **10.6 → 19.3** | **201 → 326** |
+
+- **Claim latency and drain throughput improve in all six cells**, and the runs of the two variants never overlap
+  on either measure.
+- **Costs that also reproduce:** with 200,000 history rows the candidate query is slower at 10,000 and 20,000 due
+  jobs, and bulk enqueueing is slower at 2,500 and 20,000. In the other cells the enqueue runs overlap.
+- **Withdrawn:** the 30 November drain regression at 2,500 / 200,000 (463 → 379 jobs/s, single samples) did not
+  reproduce.
+- An `EXECUTE_PAPER_ORDER` job behind the backlog was taken by the first claim in every run.
+- Raw: `results/scheduler-{baseline,optimized}-r{1,2,3}.json`.
+
+### Stress, paired by seed (`scripts/load/stress.ts`)
+
+Same script, seeds, windows (10,000: 240 s; 5,000: 180 s), workers and injected faults for both builds; the
+10,000 runs in order 6, 4, 4, 6.
+
+| Propositions (seed) | Build | Jobs/s in window | Jobs/s while a backlog exists | Evaluations done | Max / end backlog | Queue wait p95 s | API req/s | API p50 / p95 / p99 ms | API 5xx |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 10,000 (61) | 4 | 48.0 | 68.3 | 8,968 | 17,391 / 16,544 | 117 | 512 | 19.5 / 82.9 / 115.1 | 13 |
+| 10,000 (61) | 6 | 66.8 | 82.9 | 12,961 | 13,905 / 12,548 | 158 | 396 | 32.0 / 98.6 / 133.5 | 15 |
+| 10,000 (62) | 4 | 51.3 | 58.4 | 9,669 | 23,471 / 23,481 | 146 | 379 | 35.8 / 95.9 / 128.8 | 14 |
+| 10,000 (62) | 6 | 69.3 | 92.0 | 14,276 | 15,784 / 11,601 | 153 | 443 | 21.6 / 96.5 / 134.2 | 16 |
+| 5,000 (51) | 4 | 25.9 | 67.2 | 3,132 | 4,243 / 1,138 | 52 | 738 | 15.7 / 57.0 / 93.3 | 15 |
+| 5,000 (51) | 6 | 64.1 | 77.0 | 10,197 | 5,374 / 2,611 | 78 | 431 | 29.4 / 88.8 / 122.8 | 13 |
+
+- **Integrity, all six runs:** 0 fairness violations, duplicate jobs, duplicate alerts, dead letters, or jobs
+  RUNNING after the drain; every worker exited 0.
+- **Do not compare jobs/s in the window across builds.** Evaluations arrive in bursts on 60 s wall-clock
+  boundaries, and the seed does not fix where they fall in the window: the 5,000 Build 4 run received one burst,
+  the Build 6 run three. That also explains its faster API reads. "While a backlog exists" (sampled intervals
+  with more than 500 queued) removes the idle time.
+- **Reading:** Build 6 completed more jobs per second under backlog in all three pairs, the direction 0016
+  predicts. With one or two pairs per size, the size of the gain is not established. API latency shows no
+  consistent change at 10,000.
+- **Unchanged conclusion:** 10,000 is still beyond sustained capacity at 3 workers × 4 with a per-queue limit of 4.
+- Raw: `results/stress-<N>-run{b4,b6}-<seed>.json`.
+
+### Paper queues at different limits (`scripts/load/paper-queue-bench.ts`)
+
+Tables and the reading of them: [build6-owner-brief.md](../build6-owner-brief.md) §2. Raw: `results/paper-queues.json`
+(400 users; 0 rejected entries, 0 dead jobs, 0 reconciliation mismatches).
+
+### The same benchmarks with database latency added
+
+The database was reached through a local proxy that delays every round trip by 2, 5 or 20 ms. Tables:
+[hosted-queue-validation.md](../ops/hosted-queue-validation.md) §1. Raw: `results/paper-queues-rtt{2,5,20}.json` and
+`results/stress-2500-runrtt{0,2,5}.json`.
+- **2,500 propositions, 3 workers × 4:** 63 jobs/s without delay, 35 at 2 ms, 25 at 5 ms; 41 are needed.
+- **The best `paper:exec` limit moves from 4 to 8 or more** as soon as there is latency.
+- The queue runs used the code before the two fixes `9eeac10` and `456bbef`; the stress runs used `456bbef`. In the 2 ms
+  queue run one entry was refused with 503: the defect fixed in `9eeac10`.
+- "Jobs/s" is the rise in finished jobs over the sampled intervals with more than 200 queued.
+- A first set of stress runs was discarded: the delay also slowed the catalogue load, which exposed the defect fixed in
+  `456bbef`.
+
+### Do the later fixes change these results?
+
+The runs above used `5d27e18`. Four product fixes came later. **The pipeline, scheduler and stress runs were not repeated for
+the first two:** none of them runs a settlement (no `SETTLE_MARKET` job in any raw file), and that is the only code the fixes touch.
+- **`b8c7b59` (lost correction)** changes which ids the settlement's second pass excludes.
+  - It sends exactly the same number of SQL statements: 1,446 for a first settlement of 120 reports, 1,206 for a
+    correction.
+  - Old and new code, alternated in one process on the same data (8 databases, 120 users): correction time ratio
+    0.99 (95 % interval 0.95–1.06, 128 pairs); first settlement 1.08 (0.94–1.17, 8 pairs).
+  - No difference was found; at first settlement an effect of up to about 17 % is not excluded.
+- **`a385435` (resolution head)** changes only the sort key of two one-market lookups.
+- **`9eeac10` (first orders on a market)** still sends one statement for a known market, and up to two more for a new one.
+- **`456bbef` (deferral limit)** changes nothing until a job has been deferred 50 times. Evaluations are then planned
+  while a catalogue load is still running, where they used to be skipped.
+
+## Build 6 (30 Nov 2026) — scheduler investigation and paper loop
+
+4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16, **2.10 GHz CPU** (Build 4 ran at 2.30 GHz). Numbers describe
+this machine only; nothing here is hosted capacity. The profile and stress runs of that day are kept as
+`results/{small,medium,large}-build6.json` and `results/stress-{2500,5000}-runb6.json` (the 5,000 run used a
+120 s window, Build 4's 180 s); **they are not comparable with the Build 4 files.**
+
+### Scheduler investigation (`scripts/load/scheduler-bench.ts`)
+
+**Method:**
+- Each cell runs on a fresh table: due QUEUED jobs over 64 category queues, plus 10 % not-yet-due retries
+  (attempts 1–4) and 1 % DEAD rows.
+- Optionally 200,000 retained SUCCEEDED rows (what 48 h of retention keeps at volume).
+- **Measured:** EXPLAIN (ANALYZE, BUFFERS) of the claim-candidate query; single-claimer claim latency (40
+  claims of 20); 4-claimer drain throughput with no-op handlers (cap 3,000 jobs / 20 s); the number of claims
+  until an `EXECUTE_PAPER_ORDER` job enqueued behind the backlog is taken.
+- **Baseline** = the scheduler before migration 0016. **Optimized** = with `jobs_queue_claim_idx`. The claim
+  code is identical in both.
+- Raw results: `results/scheduler-{baseline,optimized}.json`.
+
+**Finding (plan-verified, not inferred):**
+- The candidate aggregate is cheap and linear: 0.13 ms at 50 due jobs → 7.8 ms at 20,000.
+- The cost sits elsewhere. The **per-queue claim** (`WHERE queue = $q AND <claimable> ORDER BY priority,
+  run_after, id LIMIT n FOR UPDATE SKIP LOCKED`) had no queue-leading index:
+  - it bitmap-scanned every active job and filtered by queue (about 5 ms per queue at 20,000);
+  - it ran once per queue receiving work, so a claim cost O(queues × backlog).
+
+| Due jobs | History | Claim p50 / p95 ms (before → after) | Drain jobs/s (before → after) | Candidate query ms (before / after) |
+| --- | --- | --- | --- | --- |
+| 50 | 0 | 19.7 / 25.9 → 19.5 / 28.9 | 573 → 766 | 0.13 / 0.18 |
+| 2,500 | 0 | 27.7 / 34.5 → 20.4 / 27.3 | 568 → 732 | 0.97 / 0.95 |
+| 10,000 | 0 | 51.6 / 76.4 → 22.7 / 33.4 | 292 → 658 | 4.07 / 3.79 |
+| 20,000 | 0 | 88.9 / 138.6 → 30.1 / 40.4 | 192 → 513 | 7.75 / 7.41 |
+| 2,500 | 200,000 | 64.0 / 107.9 → 38.2 / 45.5 | 463 → 379 | 3.10 / 3.76 |
+| 10,000 | 200,000 | 81.2 / 117.9 → 56.7 / 84.9 | 239 → 280 | 6.53 / 12.81 |
+| 20,000 | 200,000 | 127.5 / 151.5 → 39.9 / 55.5 | 149 → 381 | 8.73 / 12.21 |
+
+**Decision: added `jobs_queue_claim_idx (queue, priority, run_after, id) WHERE status IN
+('QUEUED','RUNNING')` (migration 0016).**
+- Claim latency falls up to 3× and drain throughput rises up to 2.7× at 10–20k due jobs.
+- Small backlogs are unchanged; about 19 ms is a fixed floor of per-queue round trips (advisory locks).
+- **Write cost:** bulk-enqueueing 20,000 jobs 185 → 228 ms (+23 %); index size +2 MB at 20,000 active rows.
+  Finished history never enters the partial index.
+- **Honest regressions:**
+  - with 200,000 history rows the planner sometimes picks a BitmapOr for the *candidate* query (6.5 →
+    12.8 ms at 10,000), though end-to-end claim latency still improves;
+  - one cell's drain (2,500 / 200,000) measured lower (463 → 379 jobs/s): single samples. *It did not reproduce
+    in the repeated runs of 22 December (above).*
+- **Not changed:** batching the per-queue advisory-lock round trips (the ~19 ms floor) is a recorded
+  candidate. It is not justified at current per-job durations of about 100 ms.
+- **Unchanged guarantees:** fairness logic, lease, fencing and the hard per-queue invariant (the fairness
+  suite passes). `EXECUTE_PAPER_ORDER` (priority 9, queue `paper:exec`) was claimed in the **first** claim
+  in every cell, so user-facing paper execution is never queued behind evaluation backlogs.
+
+### Paper loop (`scripts/load/loop-bench.ts`, raw: `results/loop.json`, `results/loop-distinct.json`)
+
+**Entries:** 200 users, 1 entry each, 8 concurrent, expedited durable execution. Two runs: p50 52 and 60 ms, p95 119
+and 147 ms, p99 178 and 248 ms; 1 and 0 answers other than 201 (that status code was not recorded).
+
+**Settlement of one market (200 reports, single `SETTLE_MARKET` job):**
+- first settlement 627 and 674 ms (**318 and 297 reports/s**);
+- correction 530 and 654 ms (**376 and 306 reports/s**);
+- **0 reconciliation mismatches**: Σ ledger(report) = position realized + corrections.
+
+**Analytics latency** (`GET /analytics/forecasts`, one user with N forecasts):
+
+| N forecasts | Before the memo (p50) | After, typical probabilities (first / p50 / p95 ms) | After, all-distinct probabilities (first / p50 / p95 ms) |
+| --- | --- | --- | --- |
+| 100 | 30 ms | 23 / 6.5 / 14.7 | 19 / 8.7 / 19.2 |
+| 1,000 | 265 ms | 48 / 23.9 / 33.2 | 97 / 33.8 / 83.1 |
+| 5,000 | 1,310 ms | 103 / 101 / 135 | 302 / 125 / 167 |
+| 20,000 | 5,337 ms | 480 / 379 / 480 | 1,056 / 415 / 564 |
+
+- **Root cause:**
+  - Decimal `ln` at 40 significant digits costs about 80 µs;
+  - the six segmentations recomputed it for every forecast (2.7 s of 3.2 s at 5,000 in a profile).
+- **Fix:** memoize the exact log-loss term per (clamped probability, outcome), so results are bit-identical
+  (domain tests unchanged).
+- **Remaining cost** is linear: the SQL plus Decimal arithmetic. A persisted score snapshot is the next step
+  beyond about 20,000 forecasts per user. Aggregation is capped at 50,000 with a `TRUNCATED` warning.

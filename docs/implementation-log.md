@@ -476,3 +476,121 @@ The 27 November documentation audit corrected the Build 3 fairness/accessibility
 | No duplicate Notification API call (lost response, failed report, two tabs, overlapping checks) | Tested and passed | E2E B, C, E, G; 63/63 over 3 repeats; 42/42 on CI's headless shell |
 | Page-load baseline and existing permission, expiry, opt-out, quiet-hours, rights and supersession behaviour | Tested and passed | E2E F and Build 4 tests 1–14; API alerts-browser 13 |
 | Mutations | 12 valid mutants killed; 1 invalid (equivalent) mutant documented | [build4-hardening.md](build4-hardening.md) Build 5 section |
+
+## Build 6 — close the paper loop (30 Nov 2026; race fixes and verification 22 Dec 2026)
+
+**PR #11**, branch `feat/build6-close-paper-loop`, stacked on PR #9 (`4249714`). Nothing is merged or deployed; $0. Design:
+[paper-loop.md](paper-loop.md). PR #10 is a separate draft that uses this branch as its base; it is not Build 6.
+
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| Forecasts, durable execution, SYNTHETIC resolution, settlement, scoring (migrations 0015–0016) | Implemented; tested and passed | `paper-loop.test.ts` A–D; domain property tests |
+| Race: a fill could commit after a resolution; a forecast could be recorded after its outcome | Defect found, fixed (`551c6b4`) | C2: five tests, all fail on the earlier code |
+| Race: a correction overtaking a settlement in progress was lost | Defect found, fixed (`b8c7b59`) | C2: the test fails on the earlier code |
+| Resolution head sorted by id as text: a correction could be ignored | Defect found, fixed (`a385435`) | C3: the test fails on the earlier code |
+| Simultaneous first orders on a market were refused with 503 | Older defect (since the first API commit) found, fixed (`9eeac10`) | `trading.test.ts`: fails 6 of 6 runs on the earlier code, passes 6 of 6 after |
+| A job out of deferrals counted as done: a settlement could be dropped, a minute's evaluations skipped | Older defect (Build 3) found, fixed (`456bbef`) | three tests, all fail on the earlier code |
+| Mutation campaign | 52 of 52 mutants killed | below |
+| Suspected 25 % pipeline slowdown | Did not reproduce on one machine | [perf/README.md](perf/README.md) |
+
+**Four existing tests were rewritten** to the durable-execution contract (a failed recording leaves the order
+AUTHORIZED and retried with a 202, not UNKNOWN with a 500):
+1. `trading.test.ts`, recording failure after simulation: still asserts no false success, no fills and a held
+   reservation; now also asserts no ledger rows and the queued retry.
+2. `serverless.test.ts`, stranded order: the reconciler now expires it (report CANCELLED, previously FAILED); cash
+   is still asserted untouched.
+3. `audit-regressions.test.ts` D5, UNKNOWN orders: the API can no longer produce this state, so the test inserts it.
+4. `audit-regressions.test.ts` D5, late recording: still refused; the response is now the persisted EXPIRED order.
+
+**Mutation campaign** (`scripts/mutation/build6.py`, results in `scripts/mutation/build6-results.json`, commit
+`456bbef`). A kill needs a test that ran and failed an assertion; sources are restored from a backup and checked by
+SHA-256.
+- The first run of 44 left **15 survivors**: untested guards, including settlement after a partial exit, the lease
+  fence against a stale worker, and frozen-input checks. 7 more failed in ways the runner did not recognise as
+  assertions.
+- All 15 guards were already correct in the code. The C3 tests now cover them. The runner learned vitest's
+  `.rejects` message form, and one test helper was changed to assert instead of throw.
+- The second full run killed all 44: 0 survivors, 0 errors, 0 invalid. A test helper changed afterwards (`7dabe2b`);
+  five mutants (A2, A3, F4, S2, S7) were rerun with it and killed.
+- A 45th mutant (R6) covers the resolution-head fix. The full set was then run again on `9edc696`: 45 killed.
+- Seven more (R7, U1, U2, J1–J4) cover the resolution history and the two later fixes. Full run on `456bbef`: 52 killed.
+- An earlier list of 23 mutants was never committed and is lost; this set was written afresh.
+
+**Verification** (local, 22 Dec 2026, all on commit `456bbef`; Node v22.24.0, PostgreSQL 16.16). The commands are those of
+`.github/workflows/ci.yml`.
+
+| Gate | Command | Result (exit code) |
+| --- | --- | --- |
+| Format, lint, typecheck | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | 0, 0, 0 |
+| Unit | `pnpm test:unit` | 0: domain 181, venues 14 |
+| Script tests | `pnpm test:scripts` | 0: 26 |
+| Migrations, empty database, twice | `pnpm db:migrate` × 2 | 0: 16 applied, then 0 |
+| Lockdown; runtime-role negatives | `verify-lockdown.sql`; `verify-runtime-negative.sql` | 0: PASS; PASS, 72 probes |
+| API integration | `pnpm test:integration` | 0: 287 |
+| Supabase- and Neon-shaped emulation | `scripts/db/provider-emulation-test.sh` | 0, 0: 287 each |
+| Transaction-mode pooler | `scripts/db/pooler-transaction-test.sh` | 0: 287 |
+| Build; audit | `pnpm build`; `pnpm audit --audit-level high` | 0; 0 |
+| Secret scan, full history | gitleaks v8.24.2 | 0: no leaks |
+| E2E, HTTP | `pnpm test:e2e` | 0: 79 |
+| E2E, embedded | `E2E_API_MODE=embedded pnpm test:e2e` | 0: 66, 1 skipped (it tests the separate API, which this mode lacks) |
+| E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 (9 since `4fee102`) |
+
+Until `af6dc85`, only documentation, the mutation results, benchmark results and the read-only `scripts/db/paper-queue-health.sql` changed
+after it.
+
+**Packaging fix, `4fee102` (22 Dec 2026).** Vercel's own builder, run offline, showed that the function package lacked the API's
+transitive dependencies: every API call would have answered 502 on a serverless host. `apps/web/next.config.ts` now includes them.
+A new test starts the API from the packaged files alone; it fails on the earlier configuration (`Cannot find module 'avvio'`).
+Rerun on `4fee102`, all passed: format, lint, typecheck, unit, scripts, migrations, lockdown, build, audit, secret scan, API
+integration (287, and 287 through the pooler), E2E 79 / 66 + 1 skipped / 9. Not rerun: the two provider emulations and the mutation
+campaign, because the API code did not change.
+
+Checked once, at `624ae0a` (migrations unchanged since):
+- **Upgrade 0014 → 0016** on a database filled by PR #9's own tests: 14 reports, and every order, ledger entry, fill
+  and position unchanged by hash. A second run applied nothing. Lockdown and the 72 probes pass afterwards.
+- **A migration that fails part-way** (0016 with an injected error) left nothing of itself behind; the real one then
+  applied.
+- **Rollback:** PR #9's build refuses to migrate the upgraded database ("Applied migration 0015… is missing"), as
+  runbook §5 describes. Schema rollback is forward-only.
+
+**Failures met on the way, and what was done:**
+- `pnpm audit` failed on new `cross-spawn` advisories (one critical, two high; Windows only, reached only through
+  ESLint). Fixed by a lockfile bump to 7.1.2. One low-severity advisory remains, below the gate.
+- Both provider emulations first failed two of the new tests: the helper read a column that a non-superuser owner
+  cannot see. The helper was changed; the product code was not.
+- **The resolution-head defect was found by a benchmark, not by a test.** Its third event on one market crossed ids 9 →
+  13 and was ignored. Every earlier gate had passed with the defect present, because no test's event ids gained a digit
+  within one market's chain.
+- **The two older defects were found by adding database latency to the benchmarks.** The 503 had been seen once before and
+  not investigated. The server log then showed the cause: `markets` has two unique keys and the insert guarded one.
+- **Two earlier recommendations were withdrawn** after the same runs: `paper:exec` = 4, and 2,500 propositions on any
+  database.
+- E2E failed in six ways. All were faults in the tests, and no guarantee was relaxed. For the last two, forcing the race
+  reproduces the failure with the old test and passes with the new one:
+  - *Date-dependent signal:* tests expected one fixed proposition to be triggered, but synthetic prices follow the
+    clock. It fails the same way on PR #9. Tests now pick a signal that is triggered.
+  - *Thin margin:* the mock book moves every minute, and risk controls correctly refused an entry whose price had
+    moved. Tests now pick the widest margin.
+  - *Interrupted service-worker update:* it hung in Playwright's worker routing (7 of 50 navigations with routing, 0 of
+    300 without). Changed to run from the static offline page: 100 of 100 passed.
+  - *Kill switch:* the test read the caches before their deletion had finished. It now waits.
+  - *Superseded alert:* the signal was re-evaluated between inserting an alert and checking it, so skipping it was
+    correct. The helper sends another only if the database shows a newer version.
+  - *Who settled:* the API's own pipeline settled the market before the test's worker did. The test now checks that the
+    job succeeded and settled once, not which process ran it.
+
+**Not done:**
+- **Hosted CI has not run.** GitHub refused to start the jobs for PR #11 (0 steps, no runner): "recent account payments
+  have failed or your spending limit needs to be increased". The results above are local and do not replace it.
+- Not merged; not accepted by the owner. The ADR-005 amendment and the queue limits for `paper:exec` and
+  `paper:settlement` await decisions.
+- The pipeline, scheduler and stress benchmarks ran at `5d27e18`, before the later fixes. Only the 2,500-proposition stress
+  run was repeated, with latency added. Settlement itself was measured old against new
+  ([perf/README.md](perf/README.md)).
+- **Vercel:** the owner connected a project on 22 Dec 2026. Its first deployment, of `main`, failed on a project setting
+  ([ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2a). Nothing hosted works yet. Production is blocked:
+  [ops/hosting-configuration.md](ops/hosting-configuration.md) §7.
+- Nothing has been measured on a hosted database: none exists. Plan:
+  [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
+- Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
+  [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
