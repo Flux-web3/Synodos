@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { sql } from './fixtures';
+import { showTriggeredSignal, signalLink, sql } from './fixtures';
 
 /**
  * Build 4 Workstream F — PWA/offline security regression. Runs against the PWA-ACTIVATED test server
@@ -40,26 +40,8 @@ const cachedPaths = (page: Page) =>
       for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url).pathname);
     return out;
   });
-async function openMckSignal(page: Page) {
-  await expect(async () => {
-    await page.goto('/signals');
-    await page.getByRole('tab', { name: 'Entry triggered' }).click();
-    await page.getByRole('searchbox', { name: 'Search' }).fill('MCK');
-    await expect(
-      page
-        .getByTestId('signal-card')
-        .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-        .filter({ hasText: 'Probability / value' })
-        .first(),
-    ).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 45_000 });
-  await page
-    .getByTestId('signal-card')
-    .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-    .filter({ hasText: 'Probability / value' })
-    .first()
-    .getByRole('link', { name: /MCK index/ })
-    .click();
+async function openTriggeredSignal(page: Page) {
+  await signalLink(page, await showTriggeredSignal(page)).click();
   await expect(page).toHaveURL(/\/signals\/[0-9a-f-]{36}$/);
 }
 const paperReports = async (address: string) =>
@@ -231,7 +213,7 @@ test('client-state manipulation offline cannot create, queue or replay a paper a
   const { c, page } = await fresh(browser);
   const address = await register(page);
   await swControlled(page);
-  await openMckSignal(page);
+  await openTriggeredSignal(page);
   const entry = page.getByTestId('paper-entry-mock');
   await entry.getByRole('checkbox').check();
   const posts: string[] = [];

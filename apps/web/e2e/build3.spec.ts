@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { showTriggeredSignal, signalLink } from './fixtures';
 
 // Build 3 journeys: discovery, cursor paging, deep links, alerts, evaluation workspace and the
 // installable PWA (manifest, conservative service worker, offline behaviour, cache hygiene), at phone,
@@ -348,14 +349,7 @@ test.describe('installable app (PWA)', () => {
   }) => {
     const { c, page } = await ctx(browser, DESKTOP);
     await register(page);
-    await expect(async () => {
-      await page.goto('/signals');
-      await page.getByRole('tab', { name: 'Entry triggered' }).click();
-      await page.getByRole('searchbox', { name: 'Search' }).fill('MCK');
-      await expect(page.getByTestId('signal-card').filter({ hasText: /MCK/ }).first()).toBeVisible({
-        timeout: 3_000,
-      });
-    }).toPass({ timeout: 45_000 });
+    const signal = await showTriggeredSignal(page);
     const posts: string[] = [];
     page.on('request', (r) => r.method() !== 'GET' && posts.push(r.url()));
     await c.setOffline(true);
@@ -364,14 +358,7 @@ test.describe('installable app (PWA)', () => {
     if (await more.count()) await expect(more).toBeDisabled(); // no paging requests while offline
     await expect(page.getByTestId('signals-not-current')).toBeVisible();
     await c.setOffline(false);
-    await page
-      .getByTestId('signal-card')
-      .filter({ hasText: /MCK index ≥ 1,550\.00/ })
-      .filter({ hasText: 'Probability / value' })
-      .first()
-      .getByRole('link')
-      .first()
-      .click();
+    await signalLink(page, signal).click();
     await expect(page.getByRole('heading', { name: 'Venues' })).toBeVisible();
     const entry = page.getByTestId('paper-entry-mock');
     const open = entry.getByRole('button', { name: 'Open paper position' });

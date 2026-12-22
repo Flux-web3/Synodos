@@ -1,5 +1,6 @@
 // E2E fixtures that need the test database directly (owner connection, disposable *_e2e database only).
 import { createRequire } from 'node:module';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 const require = createRequire(new URL('../../api/package.json', import.meta.url));
 // pg is an API dependency; the web package does not need it at runtime (minimal local typing).
@@ -28,6 +29,68 @@ export async function grantedSignal(): Promise<{ id: string; version: number }> 
   );
   if (!rows[0]) throw new Error('no synthetic signal yet');
   return { id: rows[0].signal_id, version: rows[0].current_version };
+}
+
+export interface TriggeredSignal {
+  id: string;
+  title: string;
+  /** Feed search text that finds it (the asset the title starts with). */
+  search: string;
+  /** Listing on the Mock venue that the paper entry uses. */
+  listingId: string;
+}
+
+/**
+ * A probability/value signal that is ENTRY TRIGGERED now, with an ACTIONABLE, EXACT listing on the Mock venue
+ * (and, if asked, a listing of the given grade on Mock Alt). The synthetic price path follows the wall clock,
+ * so WHICH proposition is triggered depends on the date; the curated MCK ones are preferred when they are.
+ */
+export async function triggeredSignal(altGrade?: string): Promise<TriggeredSignal | null> {
+  const [r] = await sql<{ id: string; title: string; listing_id: string }>(
+    `SELECT s.signal_id AS id, p.title, m.listing_id
+       FROM signals s
+       JOIN propositions p USING (proposition_id)
+       JOIN signal_venue_actions m
+         ON m.signal_id = s.signal_id AND m.version = s.current_version AND m.venue_id = 'mock'
+      WHERE s.state = 'ENTRY_TRIGGERED' AND s.strategy = 'PROBABILITY_VALUE'
+        AND s.expires_at > now() + interval '2 minutes'
+        AND m.status = 'ACTIONABLE' AND m.match_grade = 'EXACT'
+        AND ($1::text IS NULL OR EXISTS (
+              SELECT 1 FROM signal_venue_actions a
+               WHERE a.signal_id = s.signal_id AND a.version = s.current_version
+                 AND a.venue_id = 'mock_alt' AND a.match_grade = $1))
+      ORDER BY (s.proposition_id LIKE 'prop-mck-%') DESC, s.proposition_id, s.outcome_id
+      LIMIT 1`,
+    [altGrade ?? null],
+  );
+  return r
+    ? { id: r.id, title: r.title, search: r.title.split(' ')[0]!, listingId: r.listing_id }
+    : null;
+}
+
+/** The feed card of one signal. */
+export const signalCard = (page: Page, s: TriggeredSignal): Locator =>
+  page.getByTestId('signal-card').filter({ has: page.locator(`a[href="/signals/${s.id}"]`) });
+
+/** The title link inside a signal's feed card. */
+export const signalLink = (page: Page, s: TriggeredSignal): Locator =>
+  signalCard(page, s).locator(`a[href="/signals/${s.id}"]`);
+
+/**
+ * Open the feed on a triggered signal, narrowing it like a user would (the feed is paged). Signals are
+ * produced by the pipeline at startup (server) or on the first request (serverless), hence the retry.
+ */
+export async function showTriggeredSignal(page: Page, altGrade?: string): Promise<TriggeredSignal> {
+  let found: TriggeredSignal | null = null;
+  await expect(async () => {
+    await page.goto('/signals');
+    found = await triggeredSignal(altGrade);
+    expect(found, 'a triggered probability/value signal exists').not.toBeNull();
+    await page.getByRole('tab', { name: 'Entry triggered' }).click();
+    await page.getByRole('searchbox', { name: 'Search' }).fill(found!.search);
+    await expect(signalCard(page, found!)).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 45_000 });
+  return found!;
 }
 
 /** Insert an in-app alert for a user (what the delivery job would have created). */
