@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -148,4 +149,50 @@ test('a missing price is shown as unavailable, never as a number; a thin book as
   await expect(kpi(page, 'Unrealized P&L')).toContainText('Partial valuation');
   await expect(kpi(page, 'Unrealized P&L').locator('.kpi-value')).toContainText('$');
   await expect(positions).toContainText('Partial valuation');
+});
+
+test('history: filters, totals, paging and export show the same trades', async ({ page }) => {
+  await register(page);
+  await buy(page);
+  await buy(page);
+  // One trade per page, so that the real cursor is used.
+  await page.route(/\/api\/reports\?(?!.*limit=)/, (route) =>
+    route.continue({ url: `${route.request().url()}&limit=1` }),
+  );
+  await page.goto('/trades');
+  const rows = page.getByRole('table', { name: 'Trade reports' }).locator('tbody tr');
+  const totals = page.getByLabel('Totals of the matching trades');
+  await expect(page.getByTestId('load-more')).toHaveText('2 shown · end of list');
+  await expect(rows).toHaveCount(2);
+  await expect(totals).toContainText('Matching trades2');
+
+  const form = page.getByRole('form', { name: 'Filter trades' });
+  const apply = form.getByRole('button', { name: 'Apply' });
+  const strategy = form.getByLabel('Strategy', { exact: true });
+  await expect(form.getByLabel('Strategy version')).toBeDisabled();
+  await form.getByLabel('Result').selectOption('Open');
+  await form.getByLabel('Venue').selectOption('mock');
+  await form.getByLabel('Category at entry').selectOption({ index: 1 });
+  await strategy.selectOption({ index: 1 });
+  await form.getByLabel('Strategy version').selectOption({ index: 1 });
+  const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+  await form.getByLabel('Opened from').fill(today);
+  await form.getByLabel('Opened up to').fill(today);
+  await apply.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Open');
+  const link = form.getByRole('link', { name: 'Export matching trades (CSV)' });
+  await expect(link).toHaveAttribute('href', /result=OPEN.*strategyVersion=/);
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+  const csv = readFileSync(await download.path(), 'utf8')
+    .trim()
+    .split('\n');
+  expect(csv).toHaveLength(3);
+  expect(csv[0]).toContain('strategy_version,result,corrections_included_in_realized');
+  await axe(page);
+
+  await form.getByLabel('Result').selectOption('Win');
+  await apply.click();
+  await expect(page.getByText('No trades match these filters.')).toBeVisible();
+  await expect(totals).toContainText('Matching trades0');
 });

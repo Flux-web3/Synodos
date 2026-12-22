@@ -3,20 +3,17 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { ReportTable } from '@/components/ReportTable';
+import { TradeHistory } from '@/components/TradeHistory';
 import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime } from '@/lib/format';
-import type { DecisionItem, ReportListItem } from '@/lib/types';
+import type { DecisionItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 function Trades() {
   const params = useSearchParams();
   const [tab, setTab] = useState<'trades' | 'decisions'>(
     params.get('tab') === 'decisions' ? 'decisions' : 'trades',
-  );
-  const trades = useApi<{ items: ReportListItem[] }>(
-    tab === 'trades' ? '/reports?limit=100' : null,
   );
   const decisions = useApi<{ items: DecisionItem[] }>(
     tab === 'decisions' ? '/decisions?limit=100' : null,
@@ -31,9 +28,6 @@ function Trades() {
             Executed paper trades, and every risk decision including rejected candidates.
           </p>
         </div>
-        <a className="btn btn-secondary" href="/api/reports/export.csv">
-          Export history (CSV)
-        </a>
       </div>
       <div className="tabs" role="tablist">
         <button
@@ -56,20 +50,14 @@ function Trades() {
         </button>
       </div>
       {tab === 'trades' ? (
-        <section className="card" role="tabpanel">
-          <ErrorNotice error={trades.error} />
-          {trades.loading && !trades.data ? (
-            <Loading />
-          ) : trades.data?.items.length ? (
-            <ReportTable items={trades.data.items} />
-          ) : (
-            <EmptyState>No paper trades yet.</EmptyState>
-          )}
-        </section>
+        <div role="tabpanel" aria-label="Trades">
+          <TradeHistory />
+        </div>
       ) : (
         <section className="card" role="tabpanel">
           <p className="small muted">
             Rejected candidates are decisions, not trades: no order was created for them.
+            {decisions.data?.items.length === 100 && ' Only the latest 100 decisions are shown.'}
           </p>
           <ErrorNotice error={decisions.error} />
           {decisions.loading && !decisions.data ? (

@@ -176,8 +176,32 @@ export interface ReportListItem {
   closedAt: string | null;
   entryFilledQuantity: string;
   openQuantity: string | null;
-  realizedPnl: string | null;
-  feesPaid: string | null;
+  /** Net of fees, including settlement corrections. */
+  realizedPnl: string;
+  feesPaid: string;
+  venue: string;
+  category: string | null;
+  strategyId: string | null;
+  strategyVersion: string | null;
+  result: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
+/** Every matching trade, not only the page shown. */
+export interface HistoryTotals {
+  reports: number;
+  openPositions: number;
+  realizedPnl: string;
+  feesPaid: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
+export interface HistoryFacets {
+  venue: string[];
+  category: string[];
+  strategy: { id: string; versions: string[] }[];
 }
 
 export interface DecisionItem {

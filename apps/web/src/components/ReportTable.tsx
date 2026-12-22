@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
+import { RESULT_TEXT } from '@/lib/history';
 import type { ReportListItem } from '@/lib/types';
 import { StatusBadge, TableScroll } from './ui';
 
@@ -12,7 +13,10 @@ export function ReportTable({ items }: { items: ReportListItem[] }) {
             <th scope="col">Opened</th>
             <th scope="col">Market</th>
             <th scope="col">Engine / type</th>
+            <th scope="col">Venue / category</th>
+            <th scope="col">Strategy</th>
             <th scope="col">Status</th>
+            <th scope="col">Result</th>
             <th scope="col" className="num">
               Entry filled
             </th>
@@ -42,11 +46,25 @@ export function ReportTable({ items }: { items: ReportListItem[] }) {
                 <div className="small muted">{r.tradeType}</div>
               </td>
               <td>
+                {r.venue}
+                <div className="small muted">{r.category ?? 'Unattributed'}</div>
+              </td>
+              <td>
+                {r.strategyId ?? 'Unattributed'}
+                <div className="small muted">{r.strategyVersion && `v${r.strategyVersion}`}</div>
+              </td>
+              <td>
                 <StatusBadge status={r.status} />
               </td>
+              <td>{RESULT_TEXT[r.result] ?? r.result}</td>
               <td className="num">{fmt(r.entryFilledQuantity, 0)}</td>
               <td className="num">{fmt(r.openQuantity, 0)}</td>
-              <td className={`num ${signClass(r.realizedPnl)}`}>{money(r.realizedPnl)}</td>
+              <td className={`num ${signClass(r.realizedPnl)}`}>
+                {money(r.realizedPnl)}
+                {r.corrections !== '0' && (
+                  <div className="small muted">corrected by {money(r.corrections)}</div>
+                )}
+              </td>
               <td className="num">{money(r.feesPaid)}</td>
             </tr>
           ))}
