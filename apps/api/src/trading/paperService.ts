@@ -324,12 +324,13 @@ export class PaperTradingService {
     // All commit together, BEFORE anything can reach the execution port. ----
     try {
       await withTransaction(this.d.db, async (tx) => {
+        // No entry on a market whose resolution chain has started (shared lock vs. resolution appends).
+        // Taken BEFORE any trading row lock: see the lock order on lockMarketResolution.
+        await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
+        await assertMarketUnresolved(tx, e.ctx.market.marketId);
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
         if (authorize) await authorize(tx);
-        // No entry on a market whose resolution chain has started (shared lock vs. resolution appends).
-        await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
-        await assertMarketUnresolved(tx, e.ctx.market.marketId);
         await this.recheckReservation(
           tx,
           e.portfolio.id,
@@ -675,7 +676,8 @@ export class PaperTradingService {
    * EXECUTE_PAPER_ORDER. At-least-once delivery, exactly-once effects:
    *  - an order that is no longer AUTHORIZED was already executed or resolved: acknowledge, do nothing;
    *  - past the execution deadline, or once the market has a resolution event: EXPIRE (never fill a
-   *    stale decision-time book);
+   *    stale decision-time book). The resolution is checked again inside the fill transaction, under the
+   *    shared resolution lock, so no fill can commit after a resolution event;
    *  - otherwise simulate deterministically from the FROZEN inputs and record fills, ledger, position,
    *    report events AND the job acknowledgement in ONE fenced transaction. A crash before that commit
    *    leaves the order AUTHORIZED and the job reclaimable; the re-run recomputes the same result.
@@ -757,11 +759,19 @@ export class PaperTradingService {
       return r;
     }
     try {
-      let reportStatus = '';
+      let reportStatus: string | null = null;
       const r = await this.inTx(ctx, async (tx) => {
+        // The check above ran before the simulation, so the market may have resolved since. Re-check under
+        // the shared resolution lock, held until commit: a resolution either committed first (seen here:
+        // EXPIRE, no fill) or its append waits until these fills are committed.
+        await lockMarketResolution(tx, a.marketId, 'shared');
+        if (await effectiveResolution(tx, a.marketId))
+          return this.expireOrder(tx, a, 'MARKET_RESOLVED', actor);
         reportStatus = await this.recordExecution(tx, a, sim, actor);
       });
-      this.collectors.get(p.orderId)?.({ kind: 'DONE', sim, reportStatus });
+      // Not recorded (expired above): dispatch() answers from the persisted order instead.
+      if (reportStatus !== null)
+        this.collectors.get(p.orderId)?.({ kind: 'DONE', sim, reportStatus });
       return r;
     } catch (err) {
       if (err instanceof OrderStateConflictError) return; // resolved concurrently (reconciler): no-op

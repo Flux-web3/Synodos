@@ -65,7 +65,15 @@ export async function resolutionHistory(
   return rows;
 }
 
-/** Serialises resolution appends per market and lets entries take a shared lock against them. */
+/**
+ * Serialises resolution appends per market (exclusive) against everything that must not happen on a resolved
+ * market: entry and exit authorization, forecast capture and fill recording (shared, held to commit).
+ *
+ * Lock order: this lock comes BEFORE any portfolio, report, order, position or market row lock. (Fill
+ * recording holds its own job row first; nothing holding this lock waits for that row.) A waiting exclusive
+ * request queues later shared ones, so a transaction that held a portfolio row while waiting here could
+ * deadlock with a fill that holds the shared lock and needs that portfolio row.
+ */
 export const resolutionLockKey = (marketId: string) => `resolution:${marketId}`;
 export async function lockMarketResolution(
   q: Queryable,

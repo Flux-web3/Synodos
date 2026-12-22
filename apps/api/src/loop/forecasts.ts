@@ -21,7 +21,7 @@ import { AppError } from '../errors';
 import { decodeCursor, encodeCursor, filterHash } from '../intel/cursor';
 import { loadMarketContext, tradeDataRights } from '../trading/evaluation';
 import { insertSnapshot, upsertMarket } from '../trading/repository';
-import { effectiveResolution } from './resolution';
+import { effectiveResolution, lockMarketResolution } from './resolution';
 
 /**
  * Immutable user forecasts (SYN-22).
@@ -315,8 +315,10 @@ export class ForecastService {
       );
     const { idempotencyKey: _k, ...fingerprint } = req;
     const out = await withTransaction(this.d.db, async (tx) => {
-      await upsertMarket(tx, ctx.market);
+      // Held to commit: a forecast can never be recorded after the outcome it would be scored on.
+      await lockMarketResolution(tx, ctx.market.marketId, 'shared');
       await assertMarketUnresolved(tx, ctx.market.marketId);
+      await upsertMarket(tx, ctx.market);
       await insertSnapshot(tx, ctx.book);
       const r = await captureForecast(tx, userId, req, {
         now,

@@ -9,7 +9,12 @@ import {
   type JobContext,
   type JobRow,
 } from '../src/intel/jobs';
-import { appendResolutionEvent } from '../src/loop/resolution';
+import { createIntelUniverse } from '../src/intel/universe';
+import {
+  appendResolutionEvent,
+  lockMarketResolution,
+  resolutionLockKey,
+} from '../src/loop/resolution';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
 import { reconcileStaleOrders } from '../src/trading/reconciler';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
@@ -914,6 +919,227 @@ describe('C. SYNTHETIC resolution and settlement (SYN-32, SYN-52)', () => {
       expect(await reportStatus(open.json().reportId)).toBe('SETTLED');
     } finally {
       clock = new Date(FIXED_NOW);
+      await w.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+describe('C2. execution vs resolution race (no fill may commit after a resolution event)', () => {
+  // Generated `u-mock-*` markets of the "small" SYNTHETIC universe: used by no other test, one per test.
+  const env = { DATABASE_URL: DB_URL, INTEL_UNIVERSE: 'small' };
+  const fresh = createIntelUniverse('small')
+    .seeds.mock.filter(
+      (m) =>
+        m.id.startsWith('u-mock-') &&
+        m.status === 'OPEN' &&
+        m.baseYesTicks >= 30 &&
+        m.baseYesTicks <= 70 &&
+        m.halfSpreadTicks <= 2 &&
+        (m.depthScale ?? 1) === 1 &&
+        !m.quoteLagMs &&
+        Date.parse(m.closeTime) > FIXED_NOW.getTime() + 7 * 86_400_000,
+    )
+    .map((m) => m.id);
+  const nextMarket = () => {
+    const m = fresh.shift();
+    if (!m) throw new Error('no unused u-mock-* market left');
+    return m;
+  };
+  /** Runs `hook` after the simulation: past executeQueued's first resolution check, before recording. */
+  const racing = (hook: () => Promise<unknown>): ExecutionPort => ({
+    mode: 'PAPER',
+    execute: async (args) => {
+      const sim = await new PaperExecutionEngine().execute(args);
+      await hook();
+      return sim;
+    },
+  });
+  const order = async (orderId: string) =>
+    (
+      await t.db.query<{ status: string; cancel_reason: string | null; reserved_amount: string }>(
+        `SELECT status, cancel_reason, reserved_amount::text FROM orders WHERE id = $1`,
+        [orderId],
+      )
+    ).rows[0]!;
+  const effects = async (orderId: string) => ({
+    fills: await count(t.db, `SELECT count(*) AS n FROM fills WHERE order_id = $1`, [orderId]),
+    ledger: await count(t.db, `SELECT count(*) AS n FROM ledger_entries WHERE order_id = $1`, [
+      orderId,
+    ]),
+  });
+  const buy = { quantity: '10', limitPrice: '0.95' };
+  const estimate = {
+    probability: {
+      value: '0.97',
+      source: 'USER_ESTIMATE',
+      uncertaintyLow: null,
+      uncertaintyHigh: null,
+    },
+  };
+  /** Poll until a backend holds (or waits for) the market's resolution lock in the given mode. */
+  async function lockSeen(marketId: string, mode: 'ShareLock' | 'ExclusiveLock', granted: boolean) {
+    for (let i = 0; i < 200; i += 1) {
+      const n = await count(
+        admin,
+        `SELECT count(*) AS n FROM pg_locks, (SELECT hashtextextended($1, 0) AS k) h
+          WHERE locktype = 'advisory' AND objsubid = 1 AND mode = $2 AND granted = $3
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND ((classid::bigint << 32) | objid::bigint) = h.k`,
+        [resolutionLockKey(marketId), mode, granted],
+      );
+      if (n > 0) return;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error(`${mode} granted=${granted} never seen on ${marketId}`);
+  }
+
+  it.each(['worker', 'expedite'] as const)(
+    'ENTRY (%s): a resolution between the check and the fill expires the order; nothing is filled',
+    async (path) => {
+      const m = nextMarket();
+      let raced = 0;
+      const w = await makeApp({
+        now,
+        execution: racing(async () => {
+          raced += 1;
+          await resolve(m, 'RESOLVED', 'yes');
+        }),
+        env: { ...env, INTEL_PIPELINE_MODE: path === 'worker' ? 'worker' : 'off' },
+      });
+      try {
+        const { client, userId } = await registeredClient(w.app);
+        const r = await entry(client, m, { ...buy, ...estimate });
+        const { orderId, reportId } = r.json();
+        if (path === 'worker') {
+          expect(r.statusCode).toBe(202);
+          await drain(w.db, ['EXECUTE_PAPER_ORDER'], w.app.intel.handlers);
+        } else {
+          // The answer reflects the persisted order, never the discarded simulation.
+          expect(r.statusCode).toBe(201);
+          expect(r.json()).toMatchObject({
+            execution: 'COMPLETED',
+            reportStatus: 'CANCELLED',
+            order: { status: 'EXPIRED', filledQuantity: '0', cancelReason: 'MARKET_RESOLVED' },
+          });
+        }
+        expect(raced).toBe(1); // the race really happened: simulated once, resolved before recording
+        const o = await order(orderId);
+        expect(o).toMatchObject({ status: 'EXPIRED', cancel_reason: 'MARKET_RESOLVED' });
+        expect(dec(o.reserved_amount).isZero()).toBe(true);
+        expect(await effects(orderId)).toEqual({ fills: 0, ledger: 0 });
+        expect(await reportStatus(reportId)).toBe('CANCELLED');
+        expect((await cash(userId)).equals(dec('10000'))).toBe(true);
+        const { rows } = await admin.query<{ status: string; attempts: number }>(
+          `SELECT status, attempts FROM jobs WHERE dedupe_key = $1`,
+          [`paper-exec:${orderId}`],
+        );
+        expect(rows).toEqual([{ status: 'SUCCEEDED', attempts: 1 }]);
+        expect((await client.get(`/reports/${reportId}`)).json().integrity.status).toBe('VERIFIED');
+      } finally {
+        await w.close();
+      }
+    },
+  );
+
+  it('EXIT: a resolution before the sell is recorded expires it; the full position is then settled', async () => {
+    const m = nextMarket();
+    let armed = false;
+    const w = await makeApp({
+      now,
+      execution: racing(async () => {
+        if (armed) await resolve(m, 'RESOLVED', 'yes');
+      }),
+      env: { ...env, INTEL_PIPELINE_MODE: 'off' },
+    });
+    try {
+      const { client, userId } = await registeredClient(w.app);
+      const e = await entry(client, m, { ...buy, ...estimate }); // normal path: filled
+      expect(e.json()).toMatchObject({ execution: 'COMPLETED', reportStatus: 'OPEN' });
+      const reportId = e.json().reportId as string;
+      const held = await position(reportId);
+      armed = true;
+      const x = await client.post(`/paper/reports/${reportId}/exit`, exitRequest());
+      expect(x.json()).toMatchObject({
+        reportStatus: 'OPEN',
+        order: { status: 'EXPIRED', cancelReason: 'MARKET_RESOLVED' },
+      });
+      expect(await effects(x.json().orderId)).toEqual({ fills: 0, ledger: 0 });
+      expect(await position(reportId)).toEqual(held);
+      await drain(w.db, ['SETTLE_MARKET'], w.app.intel.handlers);
+      expect(await reportStatus(reportId)).toBe('SETTLED');
+      // Paid on the whole holding: cash = deposit − cost + quantity × 1.
+      expect(
+        (await cash(userId)).equals(
+          dec('10000').minus(dec(held.cost_basis)).plus(dec(held.quantity)),
+        ),
+      ).toBe(true);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it('a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)', async () => {
+    const m = nextMarket();
+    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'worker' } });
+    const blocker = await admin.connect();
+    try {
+      const { client, userId } = await registeredClient(w.app);
+      const e = (await entry(client, m, { ...buy, ...estimate })).json();
+      // Stop the fill transaction after it took the shared lock: its next step needs this report row.
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM trade_reports WHERE id = $1 FOR UPDATE', [e.reportId]);
+      const filling = drain(w.db, ['EXECUTE_PAPER_ORDER'], w.app.intel.handlers);
+      await lockSeen(m, 'ShareLock', true);
+      let resolvedAt = 0;
+      const resolving = resolve(m, 'RESOLVED', 'yes').then(() => (resolvedAt = Date.now()));
+      await lockSeen(m, 'ExclusiveLock', false);
+      // Same user, so the same portfolio row the fill still needs: queued behind the exclusive waiter.
+      const late = entry(client, m, { ...buy, ...estimate });
+      await lockSeen(m, 'ShareLock', false);
+      await expect(
+        admin.query('SELECT 1 FROM portfolios WHERE user_id = $1 FOR UPDATE NOWAIT', [userId]),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      expect(resolvedAt).toBe(0); // the append cannot commit while the fill is being recorded
+      await blocker.query('COMMIT');
+      await filling;
+      await resolving;
+      const l = await late;
+      expect(l.statusCode).toBe(422); // authorized nothing on the now resolved market
+      expect((await order(e.orderId)).status).toBe('FILLED');
+      await drain(w.db, ['SETTLE_MARKET'], w.app.intel.handlers);
+      expect(await reportStatus(e.reportId)).toBe('SETTLED');
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      blocker.release();
+      await w.close();
+    }
+  });
+
+  it('a forecast waiting on a concurrent resolution is refused, never recorded after the outcome', async () => {
+    const m = nextMarket();
+    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'off' } });
+    const resolver = await admin.connect();
+    try {
+      const { client, userId } = await registeredClient(w.app);
+      expect((await client.post('/forecasts', forecastBody(m, '0.4'))).statusCode).toBe(201);
+      await resolver.query('BEGIN');
+      await lockMarketResolution(resolver, m, 'exclusive');
+      const late = client.post('/forecasts', forecastBody(m, '0.99'));
+      await lockSeen(m, 'ShareLock', false);
+      await resolver.query(
+        `INSERT INTO market_resolution_events (event_id, market_id, status, outcome_id, source, data_class, evidence_ref, dedupe_key, recorded_by, resolved_at)
+         VALUES (gen_random_uuid(), $1, 'RESOLVED', 'yes', 'SYNTHETIC_FIXTURE', 'SYNTHETIC', 'race', $2, 'test', $3)`,
+        [m, `race-${randomUUID()}`, clock.toISOString()],
+      );
+      await resolver.query('COMMIT');
+      expect((await late).statusCode).toBe(422);
+      expect(
+        await count(t.db, `SELECT count(*) AS n FROM user_forecasts WHERE user_id = $1`, [userId]),
+      ).toBe(1);
+    } finally {
+      await resolver.query('ROLLBACK').catch(() => undefined);
+      resolver.release();
       await w.close();
     }
   });
