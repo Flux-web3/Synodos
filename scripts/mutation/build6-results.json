@@ -1,0 +1,916 @@
+{
+  "harness": "scripts/mutation/build6.py",
+  "commit": "8541289415efcf239ce920a57598430e3d572901",
+  "tally": {
+    "KILLED": 44,
+    "ERRORED": 0,
+    "SURVIVED": 0,
+    "INVALID": 0
+  },
+  "mutants": [
+    {
+      "id": "D1",
+      "file": "packages/domain/src/settlement/market.ts",
+      "line": 43,
+      "breaks": "pays losers instead of winners",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "market settlement arithmetic (SYN-52) won / lost / void / disputed",
+          "why": "AssertionError: expected { basis: 'LOST', payout: 0, \u2026(1) } to match object { basis: 'WON' }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D2",
+      "file": "packages/domain/src/settlement/market.ts",
+      "line": 42,
+      "breaks": "VOID does not refund",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "market settlement arithmetic (SYN-52) won / lost / void / disputed",
+          "why": "AssertionError: expected [ 'VOID', '0', '-45.5' ] to deeply equal [ 'VOID', '45.5', '0' ]",
+          "assertion": true
+        },
+        {
+          "test": "market settlement arithmetic (SYN-52) property: buy \u2192 settle \u2192 any correction chain reconciles \u03a3 cash = realized P&L exactly (2 000 seeded chains)",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "file": "packages/domain/src/settlement/market.ts",
+      "line": 41,
+      "breaks": "a dispute moves money",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "market settlement arithmetic (SYN-52) won / lost / void / disputed",
+          "why": "AssertionError: expected { basis: 'VOID', payout: 45.5, \u2026(1) } to be null",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D4",
+      "file": "packages/domain/src/settlement/market.ts",
+      "line": 52,
+      "breaks": "corrections ignore what was already paid",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "market settlement arithmetic (SYN-52) property: buy \u2192 settle \u2192 any correction chain reconciles \u03a3 cash = realized P&L exactly (2 000 seeded chains)",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "market settlement arithmetic (SYN-52) property: replaying the same target posts nothing (idempotent delta)",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D5",
+      "file": "packages/domain/src/forecasts/binary.ts",
+      "line": 63,
+      "breaks": "YES + NO need not equal 1",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "binary forecast validation (SYN-22) rejects a supplied NO probability that does not complement YES exactly",
+          "why": "AssertionError: expected function to throw an error, but it didn't",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D6",
+      "file": "packages/domain/src/forecasts/binary.ts",
+      "line": 112,
+      "breaks": "forecast still active at its expiry instant",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "binary forecast validation (SYN-22) expiry is capped at market close; a closed market cannot receive a forecast",
+          "why": "AssertionError: expected true to be false // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D7",
+      "file": "packages/domain/src/forecasts/binary.ts",
+      "line": 107,
+      "breaks": "forecast outlives the market close",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "binary forecast validation (SYN-22) expiry is capped at market close; a closed market cannot receive a forecast",
+          "why": "AssertionError: expected '2026-12-02T00:00:00.000Z' to be '2026-12-01T06:00:00.000Z' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "D8",
+      "file": "packages/domain/src/scoring/forecast.ts",
+      "line": 67,
+      "breaks": "log-loss memo mixes outcomes",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 33,
+      "failedTests": [
+        {
+          "test": "forecast scoring (SYN-24) clamps certain-but-wrong forecasts for log loss instead of returning infinity",
+          "why": "AssertionError: expected '0.000001' to be '13.815511' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A1",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 768,
+      "breaks": "fill transaction does not re-check the resolution",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (worker): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected { status: 'FILLED', \u2026(2) } to match object { status: 'EXPIRED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (expedite): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(2) }",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) EXIT: a resolution before the sell is recorded expires it; the full position is then settled",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { reportStatus: 'OPEN', \u2026(1) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A2",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 767,
+      "breaks": "fill transaction does not lock out resolutions",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
+          "why": "AssertionError: ShareLock granted=true on u-mock-u0021-qx002-gte-447p30-2026-12-31: expected 0 to be greater than 0",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A3",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 329,
+      "breaks": "lock order inverted (portfolio before resolution): deadlock with a fill",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
+          "why": "Error: promise rejected \"error: could not obtain lock on row in re\u2026 { \u2026(15) }\" instead of resolving",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A4",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 330,
+      "breaks": "entries authorized on a resolved market",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
+          "why": "AssertionError: expected 202 to be 422 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A5",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 1312,
+      "breaks": "exits authorized on a resolved market",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised an exit on a resolved market is refused even before its settlement ran",
+          "why": "AssertionError: expected 201 to be 422 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A6",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 716,
+      "breaks": "stale orders are filled after the deadline",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "B. durable paper execution (SYN-56) past the execution deadline the job expires the order instead of filling a stale book",
+          "why": "AssertionError: expected { status: 'FILLED', \u2026(2) } to match object { status: 'EXPIRED', \u2026(1) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A7",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 786,
+      "breaks": "job acknowledgement not in the effects transaction",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "B. durable paper execution (SYN-56) the API only records a durable intent (202); the worker executes it exactly once",
+          "why": "AssertionError: expected 'RUNNING' to be 'SUCCEEDED' // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "B. durable paper execution (SYN-56) crash BEFORE processing: the lease expires, another worker reclaims and executes once",
+          "why": "AssertionError: expected { id: '4', status: 'RUNNING', \u2026(2) } to match object { status: 'SUCCEEDED', attempts: 2 }",
+          "assertion": true
+        },
+        {
+          "test": "B. durable paper execution (SYN-56) crash DURING processing (recording fails once): rolled back, retried, one set of fills",
+          "why": "AssertionError: expected { id: '5', status: 'RUNNING', \u2026(2) } to match object { status: 'SUCCEEDED', attempts: 2 }",
+          "assertion": true
+        },
+        {
+          "test": "B. durable paper execution (SYN-56) past the execution deadline the job expires the order instead of filling a stale book",
+          "why": "AssertionError: expected 'RUNNING' to be 'SUCCEEDED' // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "B. durable paper execution (SYN-56) independent workers racing over many orders execute each exactly once",
+          "why": "AssertionError: expected [ { \u2026(3) }, { \u2026(3) }, { \u2026(3) }, \u2026(4) ] to have a length of 12 but got 7",
+          "assertion": true
+        },
+        {
+          "test": "B. durable paper execution (SYN-56) the expedited path cannot exceed the queue capacity (fairness invariant preserved)",
+          "why": "AssertionError: expected 8 to be 1 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) RESOLVED: the winner is paid quantity \u00d7 1, the loser realizes its cost; report SETTLED; one ledger row each",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) VOID refunds the cost basis: realized 0, the report nets to exactly zero",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) DISPUTED fails closed: nothing settled, position preserved, RESOLUTION_REVIEW; the determination then settles",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a correction after settlement posts only a compensating entry; history is preserved; disputes move no money",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a report settled through the proposition path can never be paid again through the market path",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) settlement waits for an execution still in flight in the market (deferred, never half-known)",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (worker): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected +0 to be 1 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (expedite): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) EXIT: a resolution before the sell is recorded expires it; the full position is then settled",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
+          "why": "AssertionError: ShareLock granted=true on u-mock-u0021-qx002-gte-447p30-2026-12-31: expected 0 to be greater than 0",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a correction that overtakes a settlement in progress is still applied, not lost",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised an exit on a resolved market is refused even before its settlement ran",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a stale worker cannot commit fills while the new owner has not finished",
+          "why": "AssertionError: expected undefined to be defined",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another capability profile id fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'AUTHORIZED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another capability profile version fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'AUTHORIZED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another fee schedule id fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'AUTHORIZED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another fee schedule version fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'AUTHORIZED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised re-delivering an executed order is acknowledged without simulating again, even past its deadline",
+          "why": "AssertionError: expected 0 to be greater than 0",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "D. forecast scoring and analytics (SYN-24) scores every eligible forecast exactly, excludes VOID/DISPUTED/unresolved, labels SIMULATED, is user-scoped",
+          "why": "AssertionError: expected 202 to be 201 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A8",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 785,
+      "breaks": "a stale worker can commit (no fence, ack refusal ignored)",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a stale worker cannot commit fills while the new owner has not finished",
+          "why": "AssertionError: expected 'SUCCEEDED' to be 'STALE' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A9",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 732,
+      "breaks": "frozen capability version not checked against the order",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another capability profile version fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'FILLED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A10",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 734,
+      "breaks": "frozen fee schedule version not checked against the order",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised frozen inputs with another fee schedule version fail the order, nothing is filled",
+          "why": "AssertionError: expected { status: 'FILLED', \u2026(2) } to match object { status: 'FAILED', \u2026(1) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A11",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 802,
+      "breaks": "an expired order keeps its cash reservation",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "B. durable paper execution (SYN-56) past the execution deadline the job expires the order instead of filling a stale book",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (worker): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (expedite): a resolution between the check and the fill expires the order; nothing is filled",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "A12",
+      "file": "apps/api/src/trading/paperService.ts",
+      "line": 703,
+      "breaks": "already executed orders are simulated again",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised re-delivering an executed order is acknowledged without simulating again, even past its deadline",
+          "why": "AssertionError: expected 2 to be 1 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "R1",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 239,
+      "breaks": "a non-SYNTHETIC provider may resolve markets",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one",
+          "why": "AssertionError: expected { checked: 10, recorded: +0 } to deeply equal { checked: +0, recorded: +0 }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "R2",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 149,
+      "breaks": "non-SYNTHETIC markets may be resolved",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one",
+          "why": "Error: promise resolved \"'5f7a2eeb-3b95-4708-b924-235b33bc6a53'\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "R3",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 164,
+      "breaks": "stale head accepted by the service",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
+          "why": "Error: expected error: a resolution event must supersede \u2026 { \u2026(15) } to match object { statusCode: 409 }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "R4",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 196,
+      "breaks": "a correction enqueues settlement of the superseded event",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) DISPUTED fails closed: nothing settled, position preserved, RESOLUTION_REVIEW; the determination then settles",
+          "why": "AssertionError: expected 'RESOLUTION_REVIEW' to be 'SETTLED' // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a correction after settlement posts only a compensating entry; history is preserved; disputes move no money",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a correction that overtakes a settlement in progress is still applied, not lost",
+          "why": "AssertionError: backends waiting for a lock: expected 1 to be 2 // Object.is equality",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
+          "why": "AssertionError: expected [] to deeply equal [ { kind: 'SETTLEMENT', \u2026(2) } ]",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
+          "why": "TypeError: Cannot read properties of undefined (reading 'pnl')",
+          "assertion": false
+        }
+      ]
+    },
+    {
+      "id": "R5",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 157,
+      "breaks": "unknown outcome accepted",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
+          "why": "Error: promise resolved \"'5dd6e0f5-2be6-4f17-9f53-261883254fd3'\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S1",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 133,
+      "breaks": "settlement does not wait for in-flight executions",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) settlement waits for an execution still in flight in the market (deferred, never half-known)",
+          "why": "AssertionError: expected { status: 'SUCCEEDED', \u2026(1) } to match object { status: 'QUEUED', \u2026(1) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 140,
+      "breaks": "a superseded event applied after the head moved mid-run",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
+          "why": "AssertionError: expected [ { kind: 'SETTLEMENT', \u2026(2) }, \u2026(1) ] to deeply equal [ { kind: 'SETTLEMENT', \u2026(2) } ]",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 65,
+      "breaks": "a job for a superseded event is not skipped",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
+          "why": "AssertionError: expected { settled: +0, corrected: +0, \u2026(2) } to match object { skipped: 'SUPERSEDED', \u2026(2) }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 184,
+      "breaks": "cross-path report not skipped",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a report settled through the proposition path can never be paid again through the market path",
+          "why": "AssertionError: expected 'QUEUED' to be 'SUCCEEDED' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S5",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 259,
+      "breaks": "settlement discards P&L realized by an earlier partial exit",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S7",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 113,
+      "breaks": "a correction overtaking a settlement in progress is lost",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a correction that overtakes a settlement in progress is still applied, not lost",
+          "why": "AssertionError: expected [ [ 'SETTLEMENT', 'WON' ] ] to deeply equal [ [ 'SETTLEMENT', 'WON' ], \u2026(1) ]",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "S6",
+      "file": "apps/api/src/loop/marketSettlement.ts",
+      "line": 438,
+      "breaks": "corrected P&L on the timeline omits earlier corrections",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
+          "why": "AssertionError: expected false to be true // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "file": "apps/api/src/loop/forecasts.ts",
+      "line": 252,
+      "breaks": "an entry may use another user's forecast",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "A. immutable forecasts (SYN-22) an entry authorized by a forecast links it; an expired forecast cannot authorize, a foreign one is 404",
+          "why": "AssertionError: expected 201 to be 404 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "file": "apps/api/src/loop/forecasts.ts",
+      "line": 266,
+      "breaks": "an expired forecast authorizes an entry",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "A. immutable forecasts (SYN-22) an entry authorized by a forecast links it; an expired forecast cannot authorize, a foreign one is 404",
+          "why": "AssertionError: expected 201 to be 422 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "F3",
+      "file": "apps/api/src/loop/forecasts.ts",
+      "line": 219,
+      "breaks": "idempotency key reused for a different forecast",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "A. immutable forecasts (SYN-22) captures at the explicit boundary, idempotently; a different request under the same key is 409",
+          "why": "AssertionError: expected 200 to be 409 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "F4",
+      "file": "apps/api/src/loop/forecasts.ts",
+      "line": 319,
+      "breaks": "forecast can be recorded after the outcome",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a forecast waiting on a concurrent resolution is refused, never recorded after the outcome",
+          "why": "AssertionError: ShareLock granted=false on u-mock-u0031-qx012-gte-1632p10-2026-12-31: expected 0 to be greater than 0",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "F5",
+      "file": "apps/api/src/loop/forecasts.ts",
+      "line": 257,
+      "breaks": "a forecast for the other outcome authorizes an entry",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a forecast for the other outcome cannot authorize an entry",
+          "why": "AssertionError: expected undefined to be 'FORECAST_MISMATCH' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "N1",
+      "file": "apps/api/src/loop/analytics.ts",
+      "line": 146,
+      "breaks": "analytics not scoped to the user",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "D. forecast scoring and analytics (SYN-24) scores every eligible forecast exactly, excludes VOID/DISPUTED/unresolved, labels SIMULATED, is user-scoped",
+          "why": "AssertionError: expected { Object (total, scored, ...) } to deeply equal { total: 7, scored: 4, void: 1, \u2026(3) }",
+          "assertion": true
+        },
+        {
+          "test": "D. forecast scoring and analytics (SYN-24) requires authentication and validates filters",
+          "why": "AssertionError: expected 61 to be +0 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "N2",
+      "file": "apps/api/src/loop/analytics.ts",
+      "line": 197,
+      "breaks": "disputed forecasts reach the scoring engine",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "D. forecast scoring and analytics (SYN-24) scores every eligible forecast exactly, excludes VOID/DISPUTED/unresolved, labels SIMULATED, is user-scoped",
+          "why": "AssertionError: expected 2 to be 1 // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "M1",
+      "file": "apps/api/migrations/0015_close_the_paper_loop.sql",
+      "line": 144,
+      "breaks": "resolution chain guard missing",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
+          "why": "Error: expected error: duplicate key value violates uniqu\u2026 { \u2026(15) } to match object { code: '23001' }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "file": "apps/api/migrations/0015_close_the_paper_loop.sql",
+      "line": 199,
+      "breaks": "market path may pay a proposition-settled report",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a report settled through the proposition path can never be paid again through the market path",
+          "why": "Error: promise resolved \"Result{ command: 'INSERT', \u2026(9) }\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "file": "apps/api/migrations/0015_close_the_paper_loop.sql",
+      "line": 211,
+      "breaks": "proposition path may pay a market-settled report",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
+          "why": "Error: expected error: insert or update on table \"paper_s\u2026 { \u2026(15) } to match object { code: '23001' }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "file": "apps/api/migrations/0015_close_the_paper_loop.sql",
+      "line": 185,
+      "breaks": "settlement records can be rewritten by the owner",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
+          "why": "Error: promise resolved \"Result{ command: 'UPDATE', \u2026(9) }\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "M5",
+      "file": "apps/api/migrations/0015_close_the_paper_loop.sql",
+      "line": 84,
+      "breaks": "a report's forecast link can be changed",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 49,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
+          "why": "Error: promise resolved \"Result{ command: 'UPDATE', \u2026(9) }\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    }
+  ]
+}

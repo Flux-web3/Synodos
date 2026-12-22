@@ -100,7 +100,7 @@ Each plan is measured with the index, then with it dropped inside a rolled-back 
 - **Where to measure those:**
   - the pooler and emulation suites cover correctness, not throughput;
   - the worker crash and drain behaviour is covered by tests, not by this harness.
-- **Raw results:** `docs/perf/results/<profile>.json`.
+- **Raw results:** `docs/perf/results/<profile>.json` (Build 4; the later Build 6 runs are separate files).
 
 ## Build 4 stress profile (26 Nov 2026) — multi-process, faults injected
 
@@ -242,10 +242,84 @@ CV (28 %) partly reflects that.
 - more than 3 worker processes;
 - a 60 s production lease (the stress lease was 15 s).
 
-## Build 6 (30 Nov 2026) — scheduler investigation, paper loop, like-for-like re-run
+## Build 6 re-measurement (22 Dec 2026) — Build 4 and Build 6 on the same machine
 
-Same container class as Build 4 (4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16). Numbers describe this
-machine only; nothing here is hosted capacity.
+**Why:** the 30 November Build 6 profile runs looked slower than Build 4's (`large`, optimized: 46.7 s against
+37.2 s, +25 %). They ran on a 2.10 GHz CPU and Build 4's on a 2.30 GHz one, so they are not comparable. This
+section replaces that comparison.
+
+**Environment:** one container, Intel Xeon 2.30 GHz, 4 vCPU, Node v22.24.0, local PostgreSQL 16.16. Steps ran one
+after another. Build 4 = `b6baf8a` (with this harness); Build 6 = `5d27e18`. LOCAL, SYNTHETIC, not hosted capacity.
+
+### Pipeline: no slowdown found (`scripts/load/ab.py`)
+
+Every round runs each arm once on a fresh database, in rotating order. The evidence is the ratio within a round.
+
+| Profile | Rounds | Build 4 median | Build 6 without 0016 | Build 6 median | Build 6 / Build 4 | With / without 0016 |
+| --- | --- | --- | --- | --- | --- | --- |
+| medium | 9 | 11.80 s | 11.60 s | 11.92 s | 0.994 (95 % interval 0.96–1.12) | 1.034 (0.93–1.09) |
+| large | 3 | 57.37 s | 55.74 s | 54.02 s | 0.936, 0.947, 0.986 | 0.905, 0.969, 1.025 |
+
+- **The +25 % did not reproduce.** Build 6 was not slower in any `large` round.
+- **No improvement is claimed either.** At `medium` the interval still allows an effect of about 10 % either way;
+  at `large`, three rounds are too few for an interval (the raw file's `ci95` there is just the observed range).
+- All arms wrote the same signal versions, with 0 dead and 0 unfinished jobs.
+- Raw: `results/build6-ab-{medium,large}.json`.
+
+### Migration 0016, repeated (`scripts/load/scheduler-bench.ts`, 3 runs per variant, order b o o b b o)
+
+Medians of three runs, without → with the index:
+
+| Due jobs | History | Claim p50 ms | Drain jobs/s | Candidate query ms | Enqueue backlog ms |
+| --- | --- | --- | --- | --- | --- |
+| 2,500 | 0 | 34.2 → 25.9 | 550 → 641 | 1.0 → 0.8 | 17 → 19 |
+| 10,000 | 0 | 60.1 → 25.9 | 322 → 573 | 3.0 → 4.4 | 75 → 119 |
+| 20,000 | 0 | 90.8 → 31.2 | 221 → 519 | 8.6 → 8.0 | 204 → 208 |
+| 2,500 | 200,000 | 44.7 → 28.3 | 456 → 562 | 11.7 → 8.0 | 19 → 33 |
+| 10,000 | 200,000 | 76.5 → 47.5 | 241 → 402 | **3.7 → 8.3** | 113 → 132 |
+| 20,000 | 200,000 | 140.1 → 54.4 | 166 → 305 | **10.6 → 19.3** | **201 → 326** |
+
+- **Claim latency and drain throughput improve in all six cells**, and the runs of the two variants never overlap
+  on either measure.
+- **Costs that also reproduce:** with 200,000 history rows the candidate query is slower at 10,000 and 20,000 due
+  jobs, and bulk enqueueing is slower at 2,500 and 20,000. In the other cells the enqueue runs overlap.
+- **Withdrawn:** the 30 November drain regression at 2,500 / 200,000 (463 → 379 jobs/s, single samples) did not
+  reproduce.
+- An `EXECUTE_PAPER_ORDER` job behind the backlog was taken by the first claim in every run.
+- Raw: `results/scheduler-{baseline,optimized}-r{1,2,3}.json`.
+
+### Stress, paired by seed (`scripts/load/stress.ts`)
+
+Same script, seeds, windows (10,000: 240 s; 5,000: 180 s), workers and injected faults for both builds; the
+10,000 runs in order 6, 4, 4, 6.
+
+| Propositions (seed) | Build | Jobs/s in window | Jobs/s while a backlog exists | Evaluations done | Max / end backlog | Queue wait p95 s | API req/s | API p50 / p95 / p99 ms | API 5xx |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 10,000 (61) | 4 | 48.0 | 68.3 | 8,968 | 17,391 / 16,544 | 117 | 512 | 19.5 / 82.9 / 115.1 | 13 |
+| 10,000 (61) | 6 | 66.8 | 82.9 | 12,961 | 13,905 / 12,548 | 158 | 396 | 32.0 / 98.6 / 133.5 | 15 |
+| 10,000 (62) | 4 | 51.3 | 58.4 | 9,669 | 23,471 / 23,481 | 146 | 379 | 35.8 / 95.9 / 128.8 | 14 |
+| 10,000 (62) | 6 | 69.3 | 92.0 | 14,276 | 15,784 / 11,601 | 153 | 443 | 21.6 / 96.5 / 134.2 | 16 |
+| 5,000 (51) | 4 | 25.9 | 67.2 | 3,132 | 4,243 / 1,138 | 52 | 738 | 15.7 / 57.0 / 93.3 | 15 |
+| 5,000 (51) | 6 | 64.1 | 77.0 | 10,197 | 5,374 / 2,611 | 78 | 431 | 29.4 / 88.8 / 122.8 | 13 |
+
+- **Integrity, all six runs:** 0 fairness violations, duplicate jobs, duplicate alerts, dead letters, or jobs
+  RUNNING after the drain; every worker exited 0.
+- **Do not compare jobs/s in the window across builds.** Evaluations arrive in bursts on 60 s wall-clock
+  boundaries, and the seed does not fix where they fall in the window: the 5,000 Build 4 run received one burst,
+  the Build 6 run three. That also explains its faster API reads. "While a backlog exists" (sampled intervals
+  with more than 500 queued) removes the idle time.
+- **Reading:** Build 6 completed more jobs per second under backlog in all three pairs, the direction 0016
+  predicts. With one or two pairs per size, the size of the gain is not established. API latency shows no
+  consistent change at 10,000.
+- **Unchanged conclusion:** 10,000 is still beyond sustained capacity at 3 workers × 4 with a per-queue limit of 4.
+- Raw: `results/stress-<N>-run{b4,b6}-<seed>.json`.
+
+## Build 6 (30 Nov 2026) — scheduler investigation and paper loop
+
+4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16, **2.10 GHz CPU** (Build 4 ran at 2.30 GHz). Numbers describe
+this machine only; nothing here is hosted capacity. The profile and stress runs of that day are kept as
+`results/{small,medium,large}-build6.json` and `results/stress-{2500,5000}-runb6.json` (the 5,000 run used a
+120 s window, Build 4's 180 s); **they are not comparable with the Build 4 files.**
 
 ### Scheduler investigation (`scripts/load/scheduler-bench.ts`)
 
@@ -286,7 +360,8 @@ machine only; nothing here is hosted capacity.
 - **Honest regressions:**
   - with 200,000 history rows the planner sometimes picks a BitmapOr for the *candidate* query (6.5 →
     12.8 ms at 10,000), though end-to-end claim latency still improves;
-  - one cell's drain (2,500 / 200,000) measured lower (463 → 379 jobs/s): single samples, no repeat.
+  - one cell's drain (2,500 / 200,000) measured lower (463 → 379 jobs/s): single samples. *It did not reproduce
+    in the repeated runs of 22 December (above).*
 - **Not changed:** batching the per-queue advisory-lock round trips (the ~19 ms floor) is a recorded
   candidate. It is not justified at current per-job durations of about 100 ms.
 - **Unchanged guarantees:** fairness logic, lease, fencing and the hard per-queue invariant (the fairness
