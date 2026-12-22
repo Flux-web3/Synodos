@@ -2,16 +2,17 @@ import {
   dec,
   DecisionSnapshot,
   evaluateDataRights,
-  markToExecutableBid,
   verifySnapshotIntegrity,
   toDecimalString,
   ZERO,
 } from '@synodos/domain';
-import { withTimeout, type MarketDataProvider } from '@synodos/venues';
+import type { MarketDataProvider } from '@synodos/venues';
 import { audit } from '../audit';
 import type { Db } from '../db/pool';
 import { AppError } from '../errors';
+import { markView, valuePositions } from '../portfolio/valuation';
 import { loadDataRightsPolicy } from '../trading/referenceData';
+import { loadRiskPolicy } from '../trading/repository';
 import { toCsv } from './csv';
 import { currentSignalRights, redactSignalDerived, type SignalRights } from './signalRedaction';
 import { REPORT_REALIZED_SQL } from '../loop/marketSettlement';
@@ -237,40 +238,26 @@ export class ReportService {
     const exit = sumBy(fills.rows, 'SELL');
     const position = posRows.rows[0] ?? null;
 
+    // Same valuation as the portfolio page, so one position never has two different estimates.
     let mark: unknown = null;
-    if (opts.mark && position && position.status === 'OPEN') {
-      try {
-        const book = await withTimeout(this.provider.venue, this.providerTimeoutMs, () =>
-          this.provider.getOrderBook(r.market_id, r.outcome_id),
-        );
-        const fees = await withTimeout(this.provider.venue, this.providerTimeoutMs, () =>
-          this.provider.getFeeSchedule(r.market_id),
-        );
-        const m = markToExecutableBid(
-          {
-            quantity: dec(position.quantity),
-            costBasis: dec(position.cost_basis),
-            realizedPnl: dec(position.realized_pnl),
-            feesPaid: dec(position.fees_paid),
-          },
-          book.bids,
-          fees,
-        );
-        mark = {
-          kind: 'ESTIMATE — unrealized, not a fill',
-          asOf: book.provenance.receivedAt,
-          dataClass: book.provenance.dataClass,
-          method: m.method,
-          liquidationValue: toDecimalString(m.liquidationValue),
-          unrealizedPnl: toDecimalString(m.unrealizedPnl),
-          fullyLiquidatable: m.fullyLiquidatable,
-        };
-      } catch {
-        mark = {
-          kind: 'UNAVAILABLE',
-          reason: 'Market data provider unavailable; no mark computed',
-        };
-      }
+    if (opts.mark && position && !dec(position.quantity).isZero()) {
+      const open = {
+        ...position,
+        report_id: r.id,
+        market_id: r.market_id,
+        outcome_id: r.outcome_id,
+      };
+      const [rights, policy] = await Promise.all([
+        loadDataRightsPolicy(this.db, this.provider.venue),
+        loadRiskPolicy(this.db, userId),
+      ]);
+      const valued = await valuePositions(
+        { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
+        [open],
+        rights,
+        policy,
+      );
+      mark = markView(open, valued.get(r.id));
     }
 
     const expectedAvg = snapshot.order.expectedAveragePrice;
