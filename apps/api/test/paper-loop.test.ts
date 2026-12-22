@@ -14,7 +14,9 @@ import { createIntelUniverse } from '../src/intel/universe';
 import { settleMarket } from '../src/loop/marketSettlement';
 import {
   appendResolutionEvent,
+  effectiveResolution,
   lockMarketResolution,
+  resolutionHistory,
   resolutionLockKey,
   resolveFromSyntheticProvider,
 } from '../src/loop/resolution';
@@ -1395,6 +1397,40 @@ describe('C3. guards that no other test exercised', () => {
       await blocker.query('ROLLBACK').catch(() => undefined);
       blocker.release();
     }
+  });
+
+  it('the newest event stays the head when event ids gain a digit (99 → 100): corrections still apply', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    // Ids are global, so any market's chain can straddle a power of ten. The next id becomes 99…9.
+    const { rows } = await admin.query<{ max: string }>(
+      `SELECT COALESCE(max(id), 1)::text AS max FROM market_resolution_events`,
+    );
+    const boundary = 10 ** rows[0]!.max.length;
+    await admin.query(
+      `SELECT setval(pg_get_serial_sequence('market_resolution_events', 'id'), $1, false)`,
+      [boundary - 1],
+    );
+    const first = await resolve(m, 'RESOLVED', 'yes');
+    await settle();
+    const second = await resolve(m, 'RESOLVED', 'no', first);
+    expect((await effectiveResolution(off.db, m))?.event_id).toBe(second);
+    expect((await resolutionHistory(off.db, m)).map((e) => [Number(e.id), e.event_id])).toEqual([
+      [boundary - 1, first],
+      [boundary, second],
+    ]);
+    await settle();
+    const { rows: applied } = await admin.query(
+      `SELECT kind, resolution_event_id FROM market_settlements WHERE report_id = $1 ORDER BY id`,
+      [h.reportId],
+    );
+    expect(applied).toEqual([
+      { kind: 'SETTLEMENT', resolution_event_id: first },
+      { kind: 'CORRECTION', resolution_event_id: second },
+    ]);
+    const third = await resolve(m, 'VOID', null, second); // the chain is not stuck behind an old head
+    await settle();
+    expect((await effectiveResolution(off.db, m))?.event_id).toBe(third);
   });
 
   it('a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger', async () => {

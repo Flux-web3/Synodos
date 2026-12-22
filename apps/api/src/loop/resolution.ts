@@ -41,6 +41,8 @@ export interface ResolutionEventRow {
 
 const EVENT_COLUMNS = `id::text, event_id, market_id, status, outcome_id, source, data_class, evidence_ref, evidence,
   supersedes_event_id, dedupe_key, recorded_by, resolved_at, recorded_at`;
+// Qualified on purpose: a bare `id` in ORDER BY means the TEXT output column above, which sorts '10' before '9'.
+const NEWEST = 'market_resolution_events.id';
 
 /** The market's effective resolution (head of its chain), or null while unresolved. */
 export async function effectiveResolution(
@@ -48,7 +50,7 @@ export async function effectiveResolution(
   marketId: string,
 ): Promise<ResolutionEventRow | null> {
   const { rows } = await q.query<ResolutionEventRow>(
-    `SELECT ${EVENT_COLUMNS} FROM market_resolution_events WHERE market_id = $1 ORDER BY id DESC LIMIT 1`,
+    `SELECT ${EVENT_COLUMNS} FROM market_resolution_events WHERE market_id = $1 ORDER BY ${NEWEST} DESC LIMIT 1`,
     [marketId],
   );
   return rows[0] ?? null;
@@ -59,7 +61,7 @@ export async function resolutionHistory(
   marketId: string,
 ): Promise<ResolutionEventRow[]> {
   const { rows } = await q.query<ResolutionEventRow>(
-    `SELECT ${EVENT_COLUMNS} FROM market_resolution_events WHERE market_id = $1 ORDER BY id`,
+    `SELECT ${EVENT_COLUMNS} FROM market_resolution_events WHERE market_id = $1 ORDER BY ${NEWEST}`,
     [marketId],
   );
   return rows;

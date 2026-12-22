@@ -67,6 +67,7 @@ MUTANTS = [
     ('R3', RES, 'if ((head?.event_id ?? null) !== input.supersedesEventId)', 'if (false)', 'stale head accepted by the service'),
     ('R4', RES, "'SETTLE_MARKET',\n      { marketId: input.marketId, eventId },", "'SETTLE_MARKET',\n      { marketId: input.marketId, eventId: input.supersedesEventId ?? eventId },", 'a correction enqueues settlement of the superseded event'),
     ('R5', RES, 'input.outcomeId !== null &&\n      !m[0]', 'false &&\n      !m[0]', 'unknown outcome accepted'),
+    ('R6', RES, 'ORDER BY ${NEWEST} DESC LIMIT 1', 'ORDER BY id DESC LIMIT 1', 'event ids sorted as text: 9 counts as newer than 10'),
     # --- settlement
     ('S1', STL, 'if (!r.skipped && r.inFlight > 0)', 'if (false)', 'settlement does not wait for in-flight executions'),
     ('S2', STL, 'return head && head.event_id === eventId ? head : null;', 'return head;', 'a superseded event applied after the head moved mid-run'),
