@@ -1,7 +1,8 @@
 # ADR-005 — Execution placement and durable jobs
 
 **Status:** Proposed (Sprint 0) · amended 22 Nov 2026 (D5) · **amended Build 6 (30 Nov 2026): durable
-paper execution implemented; owner acceptance pending**
+paper execution implemented; owner acceptance pending** · 22 Dec 2026: resolution re-check inside the fill
+transaction
 **Traceability:** Platform Architecture 3 Nov §5, §14; SYN-56
 
 ## Decision (current, Build 6)
@@ -18,7 +19,9 @@ paper execution implemented; owner acceptance pending**
     do the rest.
 * **Fail closed:**
   - an order not executed within `ORDER_AUTHORIZED_TTL_MS` is EXPIRED, never filled on a stale book;
-  - so is an order whose market received a resolution event;
+  - so is an order whose market received a resolution event. This is checked before simulating and again in
+    the fill transaction, under a per-market lock shared with every other fill and exclusive to resolution
+    appends, so a fill can never commit after a resolution;
   - frozen inputs that do not match the order fail the order.
 * **Placement:**
   - With `INTEL_PIPELINE_MODE=worker`, only the dedicated worker executes; the API answers 202 and the

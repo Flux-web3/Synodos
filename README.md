@@ -10,16 +10,16 @@ Prediction-market research, intelligence and **paper** trading platform.
 >
 > See [docs/build4-hardening.md](docs/build4-hardening.md), [docs/alerts-browser-channel.md](docs/alerts-browser-channel.md) and [docs/implementation-log.md](docs/implementation-log.md).
 
-> **Update (30 November 2026):** two more PRs are stacked on #8, both open and unmerged; nothing is merged or deployed.
+> **Update (22 December 2026):** two more builds are stacked on #8, both open and unmerged; nothing is merged or deployed.
 > - **PR #9 (Build 5)** fixes the browser-alert retry gap mentioned above.
-> - **PR #10 (Build 6) closes the paper loop:**
+> - **Build 6 (branch `claude/serene-albattani-d72cle`, stacked on #9) closes the paper loop:**
 >   - immutable user forecasts;
 >   - durable paper execution on the existing job outbox (the API records the intent; a fenced job executes it);
 >   - SYNTHETIC-only market resolution with corrections and disputes;
 >   - idempotent settlement with compensating corrections;
 >   - forecast scoring at `GET /analytics/forecasts` and `/analytics`, labelled **SIMULATED OUTCOMES**.
 >
-> Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). Each PR's exact-head CI is linked on the PR.
+> Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). CI status is shown on each PR. PR #10 is a separate draft (a historical snapshot of later work) and is not Build 6.
 
 ## Sprint 0 foundation on the default branch (verified locally)
 

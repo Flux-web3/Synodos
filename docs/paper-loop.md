@@ -1,8 +1,17 @@
 # The closed paper loop (Build 6)
 
 **Scope:** forecast → paper trade → durable execution → SYNTHETIC resolution → settlement → forecast
-scoring → analytics. Backlog items SYN-22 (forecasts), SYN-56 (durable execution), SYN-32 (resolution),
-SYN-52 (settlement) and SYN-24 (scoring).
+scoring → analytics.
+
+**Backlog traceability.** Build 6 delivers parts of five items; some items are broader than this build:
+
+| Item | Backlog title | What Build 6 contributes |
+| --- | --- | --- |
+| SYN-22 | Define probability model contract and immutable forecasts | §1 |
+| SYN-24 | Build probability calibration evaluation | §5 |
+| SYN-32 | Build paper portfolio ledger and reconciliation | settlement, refund and correction entries (§3, §4) |
+| SYN-52 | Generate trade reports from order, fill and position lifecycle | settlement and correction events on the report (§4) |
+| SYN-56 | Build deterministic report assembler and async narrative fallback | its job/outbox dependency only (§2); no narrative generator exists |
 
 **Boundary (unchanged):**
 - Observe + Paper only. There is no live execution path, venue order, wallet, signing or custody.
@@ -57,7 +66,7 @@ never updated.
 Expired forecasts remain readable and scoreable forever. `trade_reports.forecast_id` links the report
 immutably.
 
-## 2. Durable paper execution (SYN-56, ADR-005 amendment)
+## 2. Durable paper execution (SYN-56 outbox dependency, ADR-005 amendment)
 
 There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on the existing `jobs` outbox
 (leases, fencing tokens, bounded backoff, DEAD, per-queue fairness).
@@ -72,7 +81,9 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
    - Otherwise it re-checks the frozen inputs against the order (any mismatch fails closed), then simulates
      deterministically.
    - In **one fenced transaction** it writes the fills, ledger, position, report events **and the job
-     acknowledgement**.
+     acknowledgement**. That transaction first takes the market's shared resolution lock and checks for a
+     resolution event **again**: a resolution that committed after the first check expires the order instead
+     of filling it (§3, *Execution against resolution*).
 3. **Who runs it:**
    - `INTEL_PIPELINE_MODE=worker`: the API answers **202** (`execution: QUEUED`) and the dedicated worker
      executes. The report page polls until the order is terminal.
@@ -89,6 +100,7 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
 | retries exhausted | job `DEAD` and visible; reconciler expires the order, reservation released | B |
 | reconciler expired it first | `OrderStateConflictError` → acknowledged no-op | `audit-regressions.test.ts` D5 |
 | queue at capacity | expedite does not claim; 202; claimed later within the limit | B |
+| market resolves between the first check and the fill | order `EXPIRED` (`MARKET_RESOLVED`), no fill, reservation released | C2 |
 
 **Changed contract (deliberate):**
 - Before Build 6, a recording failure after simulation left the order `UNKNOWN` and the report
@@ -124,10 +136,24 @@ queue; an operator can set a per-queue limit.
     [--outcome <id>] --evidence "<ref>" [--supersedes <head eventId>]`.
   - Automatic: `RESOLVE_MARKETS`, every 5 minutes, asks the synthetic adapter for closed synthetic markets
     that have open positions or forecasts. A non-SYNTHETIC provider is refused outright.
-- **Once a market has any resolution event, no new entry, exit or forecast is accepted.** Entries take a
-  shared advisory lock against resolution appends, so the check and the append serialise.
+- **Once a market has any resolution event, no new entry, exit, forecast or fill is accepted.**
 
-## 4. Settlement and accounting (SYN-52)
+**Execution against resolution.** Every append takes an exclusive advisory lock per market
+(`resolution:<marketId>`). Entry and exit authorisation, forecast capture and fill recording take the same
+lock in shared mode, then check for a resolution event inside the same transaction. So either:
+- the fill commits first, and the resolution (and its settlement) sees the filled position; or
+- the resolution commits first, and the order expires.
+
+*Lock order:* the resolution lock comes before any portfolio, report, order, position or market row. A
+waiting append blocks later shared requests, so an entry holding its portfolio row while waiting for the lock
+could otherwise deadlock with a fill. (A fill transaction already holds its own job row; nothing takes that
+row after the resolution lock.)
+
+*Defect fixed on 22 Dec 2026:* until then the handler checked only before simulating, so a resolution that
+committed during the simulation could be followed by a fill on a resolved market; forecast capture had the
+same gap. Five tests (`paper-loop.test.ts` C2) reproduce it, and all five fail on the earlier code.
+
+## 4. Settlement and accounting (SYN-32, SYN-52)
 
 `SETTLE_MARKET` applies the **effective** resolution. A job for a superseded event does nothing; the newer
 event's job applies the newer head. Every write is a fenced transaction that re-checks the head and the
