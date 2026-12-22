@@ -46,6 +46,27 @@ Topology: [ADR-014](../adr/014-zero-cost-staging-topology.md). Variables:
 6. **Deploy** a recorded, CI-green `main` SHA, then run the smoke test (§5).
 7. **Daily check:** set the repository variable `STAGING_BASE_URL` (not a secret).
 
+## 2a. The first Vercel deployment failed (22 Dec 2026)
+
+- **What happened:** project `synodos` deployed `main` (`ffc99cf`) to production. The code compiled; then Vercel stopped with
+  `STATIC_BUILD_NO_OUT_DIR: No Output Directory named "public" found`.
+- **Cause:** the project was created with the repository root as its root directory and no framework. Vercel therefore
+  ignored `apps/web/vercel.json` and looked for a static site. Nothing in the code is wrong.
+- **Fix (project settings, not code):**
+  1. **Settings → Build and Deployment → Root Directory:** `apps/web`. Keep "Include files outside the root directory" on:
+     the API and the shared packages are outside it.
+  2. **Framework Preset:** Next.js. Leave the build, install and output fields without overrides.
+  3. **Node.js Version:** 22.x (it is 26.x; everything here is tested on 22).
+- **Checked locally:** in clean copies of `main` and of Build 6 (`456bbef`), the commands of `apps/web/vercel.json` run from
+  `apps/web` both succeed. Not yet confirmed on Vercel.
+- **A green build is not a working site.** The project has no variables. Tried locally on `main` without any: the sign-in
+  and registration pages load, every API call answers 502, and the **staging access gate is off**. Before anyone uses it:
+  1. decide B1 and B2 (§2);
+  2. create the database and the runtime role, and migrate (§2, steps 1–4);
+  3. set **all** variables of the matrix, `APP_ENV=staging` included: that one turns the access gate on;
+  4. put the function region next to the database: it is `iad1` (US East) now. Latency decides queue throughput
+     ([hosted-queue-validation.md](hosted-queue-validation.md) §1).
+
 ## 3. Backups and restore ($0; no managed backups or PITR on Supabase Free)
 
 - **Key:** `age-keygen -o synodos-backup.key`. Keep it offline; only the `age1…` public key is used for

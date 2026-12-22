@@ -223,8 +223,9 @@ Design: [paper-loop.md](paper-loop.md).
 - A 202 from `/paper/entries` or an exit means the order is AUTHORIZED and its `EXECUTE_PAPER_ORDER` job
   is queued.
 - With `INTEL_PIPELINE_MODE=worker`, check that a worker is running (`admin:jobs status`).
-- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided), what
-  to watch and how to undo: [build6-owner-brief.md](build6-owner-brief.md) §2–§3.
+- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided) and
+  how to undo: [build6-owner-brief.md](build6-owner-brief.md). What to watch, with a read-only health query:
+  [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md) §4.
 - Past `ORDER_AUTHORIZED_TTL_MS` the job expires the order itself, never filling a stale book, and the
   reconciler does the same as a backstop. Nothing needs manual action.
 - A DEAD execution job leaves the order AUTHORIZED until the reconciler expires it. Inspect it with
@@ -250,7 +251,8 @@ pnpm --filter @synodos/api admin:resolve-market --market <marketId> --status DIS
 - Ledger reconciliation per report: `Σ ledger_entries.amount = positions.realized_pnl + Σ CORRECTION
   realized_pnl_delta`.
 - A `SETTLE_MARKET` job deferred with `DEFERRED:EXECUTION_IN_FLIGHT` waits for an order in the market to
-  finish or expire. This is normal.
+  finish or expire. This is normal. After 50 deferrals (about 12 minutes) it becomes DEAD: find out why the order is stuck,
+  then `admin:jobs retry <id>`.
 
 ## 10. Secret rotation
 

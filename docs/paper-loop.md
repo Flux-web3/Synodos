@@ -112,7 +112,8 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
   `implementation-log.md`).
 
 **Queues:** `paper:exec` (priority 9) and `paper:settlement`. Both fall under `queue_limits` like every other
-queue; an operator can set a per-queue limit.
+queue; an operator can set a per-queue limit. A job deferred 50 times (about 12 minutes) becomes DEAD, never "done"; an
+operator can retry it (`admin:jobs retry <id>`).
 
 ## 3. SYNTHETIC resolution (SYN-32)
 

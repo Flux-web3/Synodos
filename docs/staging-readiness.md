@@ -16,7 +16,9 @@
 >   ([ops/provider-enquiries.md](ops/provider-enquiries.md)), then Path A if confirmed. Netlify is the
 >   fallback, to be verified first.
 
-**Status: hosted staging is NOT provisioned and is BLOCKED at $0.**
+**Status: hosted staging is NOT provisioned and is BLOCKED at $0.** *22 Dec 2026:* a Vercel project now exists, but its only
+deployment failed and it has no variables or database ([cause and fix](ops/staging-operations-runbook.md)).
+
 
 - **B1:** Vercel Hobby is limited to non-commercial personal use.
 - **B2:** both Supabase free-project slots are used by FortaFlow Org.

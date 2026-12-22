@@ -92,7 +92,9 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Verified test report](docs/test-report.md) — local vs hosted CI counts, secret scan
 - [Staging readiness](docs/staging-readiness.md) and [runbooks](docs/runbooks.md)
 - [Architecture & scope reconciliation](docs/architecture-reconciliation.md) — DEC-011, identity, DEC-016 (recommendations only)
-- [Build 6 owner brief](docs/build6-owner-brief.md) — open decisions, queue limits, operating envelope, merge and CI plan
+- [Build 6 owner brief](docs/build6-owner-brief.md) — open decisions, queue limits, proposition ceiling
+- [Build 6 merge runbook](docs/ops/build6-merge-runbook.md) — PR order, protections, billing and CI re-run
+- [Hosted queue validation](docs/ops/hosted-queue-validation.md) — latency results, test plan, monitoring
 - [Closed paper loop (Build 6)](docs/paper-loop.md) — forecasts, durable execution, synthetic resolution, settlement equations, scoring
 - [Next milestone plan](docs/next-sprint-plan.md)
 - [Sprint 0 readiness assessment](docs/sprint-0-readiness.md) — discrepancies, blockers, decisions needed

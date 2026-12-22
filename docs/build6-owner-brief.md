@@ -1,16 +1,19 @@
-# Build 6 — owner decisions, limits and merge plan
+# Build 6 — owner decisions
 
-**Prepared 22 Dec 2026 for PR #11.** Everything here is a recommendation. No decision has been taken, no limit set,
-and nothing merged or deployed. All figures are local and SYNTHETIC (one 4-vCPU container), not hosted capacity.
-Synthetic outcomes test the mechanics only: they say nothing about real forecasting performance.
+**22 Dec 2026, for PR #11.** No decision has been taken, no limit set, nothing merged or deployed. All measurements are local
+and SYNTHETIC (one 4-vCPU container). Synthetic outcomes test the mechanics only: they say nothing about real forecasting
+performance.
 
-| # | Decision | Recommendation |
-| --- | --- | --- |
-| 1 | ADR-005 amendment: paper orders run as durable jobs | Accept |
-| 2 | `paper:exec` limit | 4 |
-| 3 | `paper:settlement` limit | 2 |
-| 4 | Operating envelope | up to 2,500 live propositions; 10,000 is not supported |
-| 5 | Merge method for the stack | merge commits, in the order of §5 |
+| # | Decision | Recommendation | Evidence |
+| --- | --- | --- | --- |
+| 1 | ADR-005 amendment: paper orders run as durable jobs | **Accept** | strong: tested failure by failure |
+| 2 | `paper:exec` limit 4 | **Do not set it yet; keep the default 8** | 4 is best only without database latency |
+| 3 | `paper:settlement` limit 2 | **Accept, if a worker process is used** | moderate |
+| 4 | Ceiling of 2,500 live propositions | **Accept for a database on the same machine only.** Start a hosted one at 1,000 | 2,500 fell behind at 2 ms of latency |
+| 5 | How to merge | Route A of the [merge runbook](ops/build6-merge-runbook.md) | tried in a throwaway copy |
+
+*Changed since the first version of this brief:* it recommended `paper:exec` = 4 and a general ceiling of 2,500. Tests with
+added database latency do not support either for a hosted database.
 
 ## 1. ADR-005 amendment
 
@@ -32,113 +35,87 @@ same either way.
 ## 2. Queue limits
 
 A limit is how many jobs of a queue may run at once across all processes. Neither queue has its own row today, so both
-use the default `'*'` = 8. A process also never exceeds `WORKER_QUEUE_RUNNING_CAP` (8) in worker mode.
+use the default `'*'` = 8.
 
-**Evidence:** `apps/api/scripts/load/paper-queue-bench.ts`, raw `perf/results/paper-queues.json`. Each cell ran twice.
+### `paper:exec`
 
-| Limit | Worker mode: 240 queued orders, 3 workers × 4 slots (jobs/s) | Inline mode: orders of 120 left queued, 4 clients | same, 16 clients |
-| --- | --- | --- | --- |
-| 1 | 57, 81 | 7, 9 | 38, 46 |
-| 2 | 145, 127 | 0, 0 | 8, 12 |
-| **4** | **198, 217** | **0, 0** | **0, 0** |
-| 8 | 146, 136 | 0, 0 | 0, 1 |
-| 12 (worker) / 16 (inline) | 168, 185 | 0, 0 | 0, 1 |
+**Measured** (queued orders cleared per second by 3 workers × 4 slots, two runs each):
 
-| Settlement limit (1 worker × 3 slots, 3 markets, 1,200 positions) | Reports/s | Longest wait of a paper order arriving meanwhile |
+| Added database round trip | Limit 4 | Limit 8 |
 | --- | --- | --- |
-| 1 | 189 (first settlement), 274 | 1.0 s, 0.9 s |
-| **2** | **316, 319** | **1.0 s, 1.0 s** |
-| 8 | 493, 419 | 1.2 s, 1.7 s |
+| none | **198, 217** | 146, 136 |
+| 2 ms | 32, 30 | 30, **39** |
+| 5 ms | 15, 18 | **27, 24** |
+| 20 ms | 5, 5 | **8.5, 7** |
 
-- **`paper:exec` = 4.** Nothing was gained above 4, and below it users get 202s. One second of waiting is the worker's
-  poll interval, not queueing.
-- **`paper:settlement` = 2.** One job settles a whole market and holds its slot throughout. At 8, settlements can take
-  every slot of a worker and paper orders wait for them. Keep this limit at least 2 below the slots of one worker
-  (default 4).
-- **What is not known:** hosted database latency, and real order volume (there is none). Re-measure on the hosted
-  database before relying on these numbers.
+With the API executing its own orders and no added latency, limits 1 and 2 left orders queued (202); from 4 up at most 1 of
+120 was.
+
+**Recommended:** keep 8 until it is measured on the hosted database. 4 is not unsafe: at 5 ms it still clears roughly 900
+orders within their 60 s deadline. It is reasonable if you want to spare database connections.
+
+**Assumed:** the hosted round trip is 2 ms or more; order bursts are small. There is no real volume to check either.
+
+### `paper:settlement`
+
+**Measured** (longest wait of a paper order while three markets settle, 1 worker × 3 slots):
+
+| Added database round trip | Limit 1 | Limit 2 | Limit 8 |
+| --- | --- | --- | --- |
+| none | 1.0, 0.9 s | 1.0, 1.0 s | 1.2, 1.7 s |
+| 5 ms | 0.2, 0.1 s | 1.0, 1.2 s | **3.3**, 1.2 s |
+
+**Recommended:** 2. One job settles a whole market and holds its slot throughout; at 8, settlements can take every slot
+of a worker. Keep it at least 2 below one worker's slots (default 4). Use 1 if order waiting time matters more to you than
+settlement speed.
+
+**Assumed:** a dedicated worker with 4 slots. The planned serverless hosting has none (§4).
 
 To apply after your decision, per environment (audited; takes effect at the next claim):
 ```bash
-pnpm --filter @synodos/api admin:jobs set-limit paper:exec 4
 pnpm --filter @synodos/api admin:jobs set-limit paper:settlement 2
 ```
 
-## 3. Safeguards, monitoring, failure, rollback
+## 3. Proposition ceiling
 
-**Watch** `admin:jobs status` (or `/internal/ops/status`). Nothing alerts on these automatically yet; the thresholds
-are proposals.
+Every live proposition is evaluated once a minute, so N propositions need N ÷ 60 jobs/s.
 
-| Signal | Act when | Action |
-| --- | --- | --- |
-| `paper:exec` oldest wait | over 10 s (orders expire at 60 s) | check that a worker is running, then its database latency |
-| DEAD `EXECUTE_PAPER_ORDER` | any | inspect; do not retry after the deadline |
-| `paper:settlement` oldest wait | over 5 min | check for `DEFERRED:EXECUTION_IN_FLIGHT` or a DEAD job |
-| DEAD `SETTLE_MARKET` | any | fix the cause, then `admin:jobs retry <id>`: settlement is idempotent |
-| ledger check (runbook §9c) | any mismatch | treat as an incident (runbook §8) |
+**Measured** (3 workers × 4 slots, limit 4 per queue):
 
+| Propositions | Needed jobs/s | Added round trip | Jobs/s while work was waiting | Result |
+| --- | --- | --- | --- | --- |
+| 2,500 | 41 | none | 63 | kept up |
+| 2,500 | 41 | 2 ms | 35 | **fell behind** |
+| 2,500 | 41 | 5 ms | 25 | **fell behind** |
+| 5,000 | 83 | none | 77 | at the limit: 0–4,152 jobs left at the end |
+| 10,000 | 167 | none | 83, 92 | **not supported**: waits over 150 s (p95) |
+
+Falling behind was safe in every run: no lost, duplicated or dead jobs, and no fairness violation. Signals arrive late.
+
+**Recommended:** 2,500 only where the database is on the same machine or as fast. For a hosted database start at **1,000**.
+
+**Assumed:** 1,000 is a calculation, not a measurement: 25 jobs/s at 5 ms allows about 1,500, less a third as reserve.
+
+## 4. What is not known
+
+- **No hosted SYNODOS database exists**, so nothing has been measured on one. Plan, stop rules and decision rules:
+  [hosted-queue-validation.md](ops/hosted-queue-validation.md).
+- **The planned hosting runs jobs inside web requests**, without workers, with 2–3 database connections and at most 30 s per
+  request. The figures of §2 (worker rows) and §3 do not apply to it. Either add a worker process or measure that setup.
+
+## 5. Safeguards, failure, rollback
+
+- **Monitoring:** `scripts/db/paper-queue-health.sql` and `admin:jobs status`; thresholds in the
+  [validation plan](ops/hosted-queue-validation.md) §4. Nothing sends alerts by itself yet.
+- **DEAD `EXECUTE_PAPER_ORDER`:** inspect; do not retry after the deadline.
+- **DEAD `SETTLE_MARKET`:** fix the cause, then `admin:jobs retry <id>`: settlement is idempotent. A settlement that waited
+  about 12 minutes for an order in flight also ends here.
+- **Ledger mismatch** (runbook §9c): treat as an incident (runbook §8).
 - **Pause a queue:** set its limit to 0. Paused settlement waits safely. Paused execution makes new orders answer 202
   and expire after 60 s.
 - **Inline mode:** an order left queued is only picked up by the next pipeline run (every 60 s by default), about as long
-  as its deadline, so it may expire. On serverless, runs also need traffic. Prefer worker mode if 202s appear.
+  as its deadline, so it may expire.
 - **Undo a limit:** set the previous value (8). Running jobs are never interrupted.
 - **Undo the release:** migrations 0015 and 0016 are forward-only, and the PR #9 build refuses to start on the upgraded
-  database. After migration, going back means a corrective release, or restoring the backup taken before migrating
-  (which loses later data). So back up first.
-
-## 4. Operating envelope
-
-Every live proposition is evaluated once a minute, so N propositions need N ÷ 60 jobs/s. Measured with 3 workers × 4
-slots, a limit of 4 per queue and injected faults:
-
-| Propositions | Needed jobs/s | Measured | Verdict |
-| --- | --- | --- | --- |
-| 2,500 | 42 | backlog cleared between cycles (0–435 left at the end) | recommended ceiling |
-| 5,000 | 83 | 77 jobs/s under backlog on Build 6; 0–4,152 left at the end | at the limit: do not plan for it |
-| 10,000 | 167 | 83 and 92 jobs/s under backlog on Build 6; queue wait p95 over 150 s | **not supported** |
-
-At 10,000 the system stayed correct (no fairness or duplicate violations, no dead jobs) but fell steadily behind. That is
-a safe overload, not capacity. Going past 2,500 needs more workers or higher limits, measured first on the target
-database.
-
-## 5. Merge plan
-
-Checked against GitHub on 22 Dec 2026. The chain is linear: each PR's base is the exact head of the one before.
-
-| Order | PR | Head | Base now | Hosted CI on that head |
-| --- | --- | --- | --- | --- |
-| 1 | #4 | `4e93100` | `main` | passed (run 45290221619) |
-| 2 | #5 | `02f67e5` | #4's branch | passed (45456750761) |
-| 3 | #7 | `1dd873a` | #5's branch | passed (45564381620) |
-| 4 | #8 | `b6baf8a` | #7's branch | passed (45995599045) |
-| 5 | #9 | `4249714` | #8's branch | passed (46308625759) |
-| 6 | #11 | see the PR | #9's branch | **has not run** |
-
-- **PR #11's base is right today.** It shows only Build 6. After #9 merges, change the base to `main`.
-- **Change each base by hand.** Merged branches are not deleted automatically here, so GitHub will not move the bases.
-  Merging a PR while it still targets the previous branch would **not** reach `main`.
-- **Use merge commits.** A trial merge in this order was conflict-free, and after each step the tree equalled that PR's
-  head. With squash merges the second PR already conflicts.
-- **For each PR:**
-  1. set its base to `main`; the file list must not change;
-  2. confirm CI passed on the exact head;
-  3. merge with a merge commit;
-  4. wait for `main`'s own CI to finish before the next one, because a new push cancels the run in progress.
-- **Nothing enforces this.** `main` has no branch protection, and none of the six PRs has a review. Consider requiring
-  the three CI jobs.
-- **Before the first merge,** check that no hosting project deploys `main` automatically (not visible from here).
-- **Outside the stack:** #6 (docs, on #5) conflicts with the finished stack in `next-sprint-plan.md`; decide whether to
-  close or rework it. #10 is a separate draft and already conflicts with #11's branch.
-
-## 6. Running CI once billing is fixed
-
-GitHub starts no job for PR #11: "recent account payments have failed or your spending limit needs to be increased".
-Changing the code cannot fix that.
-
-1. The account owner settles the payment or raises the limit under *Billing & plans*.
-2. PR #11 → **Checks** → the newest CI run → **Re-run all jobs**. Or `gh run rerun <run id>`. GitHub allows this for 30
-   days after a run was created; later, use `gh workflow run ci.yml --ref feat/build6-close-paper-loop`.
-3. Check that the run's commit is the PR head, that every job shows steps and a runner, and that all three jobs passed:
-   quality, secret scan, end-to-end. A job with 0 steps did not run.
-4. A changed base does not start CI by itself. After moving PR #11 to `main`, start it with the `gh workflow run` command
-   above.
+  database. Going back means a corrective release, or restoring the backup taken before migrating (which loses later
+  data). So back up first.

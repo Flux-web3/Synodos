@@ -1,8 +1,8 @@
 {
   "harness": "scripts/mutation/build6.py",
-  "commit": "9edc6960188afd2e5999ae92e982ec8fadd2e86b",
+  "commit": "456bbef4e365e1a80a3171374ec4c12db9e520a3",
   "tally": {
-    "KILLED": 45,
+    "KILLED": 52,
     "ERRORED": 0,
     "SURVIVED": 0,
     "INVALID": 0
@@ -153,7 +153,7 @@
       "breaks": "fill transaction does not re-check the resolution",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) ENTRY (worker): a resolution between the check and the fill expires the order; nothing is filled",
@@ -179,7 +179,7 @@
       "breaks": "fill transaction does not lock out resolutions",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
@@ -195,7 +195,7 @@
       "breaks": "lock order inverted (portfolio before resolution): deadlock with a fill",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
@@ -211,7 +211,7 @@
       "breaks": "entries authorized on a resolved market",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)",
@@ -227,7 +227,7 @@
       "breaks": "exits authorized on a resolved market",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised an exit on a resolved market is refused even before its settlement ran",
@@ -243,7 +243,7 @@
       "breaks": "stale orders are filled after the deadline",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "B. durable paper execution (SYN-56) past the execution deadline the job expires the order instead of filling a stale book",
@@ -259,7 +259,7 @@
       "breaks": "job acknowledgement not in the effects transaction",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "B. durable paper execution (SYN-56) the API only records a durable intent (202); the worker executes it exactly once",
@@ -407,6 +407,11 @@
           "assertion": true
         },
         {
+          "test": "C3. guards that no other test exercised a settlement that waited too long for an exit is DEAD, not falsely done; a retry pays the position",
+          "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
+          "assertion": true
+        },
+        {
           "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
           "why": "AssertionError: expected { replayed: false, \u2026(8) } to match object { execution: 'COMPLETED', \u2026(1) }",
           "assertion": true
@@ -425,7 +430,7 @@
       "breaks": "a stale worker can commit (no fence, ack refusal ignored)",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a stale worker cannot commit fills while the new owner has not finished",
@@ -441,7 +446,7 @@
       "breaks": "frozen capability version not checked against the order",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised frozen inputs with another capability profile version fail the order, nothing is filled",
@@ -457,7 +462,7 @@
       "breaks": "frozen fee schedule version not checked against the order",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised frozen inputs with another fee schedule version fail the order, nothing is filled",
@@ -473,7 +478,7 @@
       "breaks": "an expired order keeps its cash reservation",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "B. durable paper execution (SYN-56) past the execution deadline the job expires the order instead of filling a stale book",
@@ -499,7 +504,7 @@
       "breaks": "already executed orders are simulated again",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised re-delivering an executed order is acknowledged without simulating again, even past its deadline",
@@ -515,7 +520,7 @@
       "breaks": "a non-SYNTHETIC provider may resolve markets",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one",
@@ -531,11 +536,11 @@
       "breaks": "non-SYNTHETIC markets may be resolved",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one",
-          "why": "Error: promise resolved \"'6d8a174d-af05-45ec-b25a-611448e03978'\" instead of rejecting",
+          "why": "Error: promise resolved \"'9de6409c-507d-4171-92ea-63971e6abbad'\" instead of rejecting",
           "assertion": true
         }
       ]
@@ -547,7 +552,7 @@
       "breaks": "stale head accepted by the service",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
@@ -563,7 +568,7 @@
       "breaks": "a correction enqueues settlement of the superseded event",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) DISPUTED fails closed: nothing settled, position preserved, RESOLUTION_REVIEW; the determination then settles",
@@ -604,11 +609,11 @@
       "breaks": "unknown outcome accepted",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
-          "why": "Error: promise resolved \"'b68327db-d367-4458-b1b4-03d5a50706f1'\" instead of rejecting",
+          "why": "Error: promise resolved \"'d9a07862-8e42-4a93-bb65-0ca1796fc467'\" instead of rejecting",
           "assertion": true
         }
       ]
@@ -620,11 +625,123 @@
       "breaks": "event ids sorted as text: 9 counts as newer than 10",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised the newest event stays the head when event ids gain a digit (99 \u2192 100): corrections still apply",
-          "why": "AssertionError: expected '3151dbb8-256e-49f1-bb34-86aa6a56eab3' to be 'f16766cf-59e3-43e2-8f4a-881416ee24d6' // Object.is equality",
+          "why": "AssertionError: expected 'f3d830da-d764-4346-9fb2-6f7fff14dccf' to be '95c89939-f217-4375-8b52-6926574e461e' // Object.is equality",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "R7",
+      "file": "apps/api/src/loop/resolution.ts",
+      "line": 64,
+      "breaks": "the resolution history is listed in text order",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 51,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised the newest event stays the head when event ids gain a digit (99 \u2192 100): corrections still apply",
+          "why": "AssertionError: expected [ [ 100, \u2026(1) ], [ 99, \u2026(1) ] ] to deeply equal [ [ 99, \u2026(1) ], [ 100, \u2026(1) ] ]",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "U1",
+      "file": "apps/api/src/trading/repository.ts",
+      "line": 38,
+      "breaks": "simultaneous first entries on a market fail on its second unique key",
+      "status": "KILLED",
+      "scope": "whole package",
+      "testsRun": 287,
+      "failedTests": [
+        {
+          "test": "first use of a market by several users at once every concurrent first write succeeds: no deadlock, no duplicate-key error",
+          "why": "AssertionError: expected [ '23505', '23505', '23505', \u2026(11) ] to deeply equal []",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "U2",
+      "file": "apps/api/src/trading/repository.ts",
+      "line": 42,
+      "breaks": "a market clashing on its venue id is silently not stored",
+      "status": "KILLED",
+      "scope": "whole package",
+      "testsRun": 287,
+      "failedTests": [
+        {
+          "test": "first use of a market by several users at once an existing market is still updated; another market under the same venue id is refused",
+          "why": "Error: promise resolved \"undefined\" instead of rejecting",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "J1",
+      "file": "apps/api/src/intel/jobs.ts",
+      "line": 439,
+      "breaks": "a job may be deferred without any limit",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 51,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a settlement that waited too long for an exit is DEAD, not falsely done; a retry pays the position",
+          "why": "AssertionError: expected { status: 'QUEUED', last_error: null } to match object { status: 'DEAD' }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "J2",
+      "file": "apps/api/src/intel/jobs.ts",
+      "line": 441,
+      "breaks": "a job out of deferrals counts as done although its work was not",
+      "status": "KILLED",
+      "scope": "target files",
+      "testsRun": 51,
+      "failedTests": [
+        {
+          "test": "C3. guards that no other test exercised a settlement that waited too long for an exit is DEAD, not falsely done; a retry pays the position",
+          "why": "AssertionError: expected { status: 'SUCCEEDED', \u2026(1) } to match object { status: 'DEAD' }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "J3",
+      "file": "apps/api/src/intel/processing.ts",
+      "line": 203,
+      "breaks": "evaluation is never planned while the catalogue is busy",
+      "status": "KILLED",
+      "scope": "whole package",
+      "testsRun": 287,
+      "failedTests": [
+        {
+          "test": "fan-out with backpressure and per-proposition idempotency evaluation waits for upstream work, but is planned anyway once its deferrals are used up",
+          "why": "AssertionError: expected { claimed: 1, succeeded: +0, \u2026(3) } to match object { claimed: 1, succeeded: 1 }",
+          "assertion": true
+        }
+      ]
+    },
+    {
+      "id": "J4",
+      "file": "apps/api/src/intel/ops.ts",
+      "line": 109,
+      "breaks": "an operator retry gets no new deferrals",
+      "status": "KILLED",
+      "scope": "whole package",
+      "testsRun": 287,
+      "failedTests": [
+        {
+          "test": "job runtime: leases, fencing, fairness, retries a job that still cannot run after its last deferral is DEAD and visible, never SUCCEEDED; a retry waits again",
+          "why": "AssertionError: expected { status: 'DEAD', \u2026(3) } to match object { status: 'QUEUED', defer_count: 1 }",
           "assertion": true
         }
       ]
@@ -636,11 +753,16 @@
       "breaks": "settlement does not wait for in-flight executions",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) settlement waits for an execution still in flight in the market (deferred, never half-known)",
           "why": "AssertionError: expected { status: 'SUCCEEDED', \u2026(1) } to match object { status: 'QUEUED', \u2026(1) }",
+          "assertion": true
+        },
+        {
+          "test": "C3. guards that no other test exercised a settlement that waited too long for an exit is DEAD, not falsely done; a retry pays the position",
+          "why": "AssertionError: expected { status: 'SUCCEEDED', \u2026(1) } to match object { status: 'DEAD' }",
           "assertion": true
         }
       ]
@@ -652,7 +774,7 @@
       "breaks": "a superseded event applied after the head moved mid-run",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
@@ -668,7 +790,7 @@
       "breaks": "a job for a superseded event is not skipped",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a settlement whose event is superseded while it waits applies nothing under the old event",
@@ -684,7 +806,7 @@
       "breaks": "cross-path report not skipped",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a report settled through the proposition path can never be paid again through the market path",
@@ -700,7 +822,7 @@
       "breaks": "settlement discards P&L realized by an earlier partial exit",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
@@ -716,7 +838,7 @@
       "breaks": "a correction overtaking a settlement in progress is lost",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a correction that overtakes a settlement in progress is still applied, not lost",
@@ -732,7 +854,7 @@
       "breaks": "corrected P&L on the timeline omits earlier corrections",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger",
@@ -748,7 +870,7 @@
       "breaks": "an entry may use another user's forecast",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "A. immutable forecasts (SYN-22) an entry authorized by a forecast links it; an expired forecast cannot authorize, a foreign one is 404",
@@ -764,7 +886,7 @@
       "breaks": "an expired forecast authorizes an entry",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "A. immutable forecasts (SYN-22) an entry authorized by a forecast links it; an expired forecast cannot authorize, a foreign one is 404",
@@ -780,7 +902,7 @@
       "breaks": "idempotency key reused for a different forecast",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "A. immutable forecasts (SYN-22) captures at the explicit boundary, idempotently; a different request under the same key is 409",
@@ -796,7 +918,7 @@
       "breaks": "forecast can be recorded after the outcome",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C2. races with resolution events (no fill after a resolution; no lost correction) a forecast waiting on a concurrent resolution is refused, never recorded after the outcome",
@@ -812,7 +934,7 @@
       "breaks": "a forecast for the other outcome authorizes an entry",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised a forecast for the other outcome cannot authorize an entry",
@@ -828,7 +950,7 @@
       "breaks": "analytics not scoped to the user",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "D. forecast scoring and analytics (SYN-24) scores every eligible forecast exactly, excludes VOID/DISPUTED/unresolved, labels SIMULATED, is user-scoped",
@@ -837,7 +959,7 @@
         },
         {
           "test": "D. forecast scoring and analytics (SYN-24) requires authentication and validates filters",
-          "why": "AssertionError: expected 62 to be +0 // Object.is equality",
+          "why": "AssertionError: expected 63 to be +0 // Object.is equality",
           "assertion": true
         }
       ]
@@ -849,7 +971,7 @@
       "breaks": "disputed forecasts reach the scoring engine",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "D. forecast scoring and analytics (SYN-24) scores every eligible forecast exactly, excludes VOID/DISPUTED/unresolved, labels SIMULATED, is user-scoped",
@@ -865,7 +987,7 @@
       "breaks": "resolution chain guard missing",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) the resolution chain is append-only, linear and SYNTHETIC-only; unknown outcomes are refused",
@@ -881,7 +1003,7 @@
       "breaks": "market path may pay a proposition-settled report",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C. SYNTHETIC resolution and settlement (SYN-32, SYN-52) a report settled through the proposition path can never be paid again through the market path",
@@ -897,7 +1019,7 @@
       "breaks": "proposition path may pay a market-settled report",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
@@ -913,7 +1035,7 @@
       "breaks": "settlement records can be rewritten by the owner",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
@@ -929,7 +1051,7 @@
       "breaks": "a report's forecast link can be changed",
       "status": "KILLED",
       "scope": "target files",
-      "testsRun": 50,
+      "testsRun": 51,
       "failedTests": [
         {
           "test": "C3. guards that no other test exercised the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)",
