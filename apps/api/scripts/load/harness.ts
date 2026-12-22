@@ -9,6 +9,8 @@
 // alerts/lifecycle/scoring) to completion with the production handlers, then (optimized only) issues the
 // API reads in-process and records EXPLAIN (ANALYZE, BUFFERS) plans with and without each index.
 //   baseline  = row-by-row observation inserts, one job at a time
+//   --pipeline-only skips the API reads and EXPLAIN section; --drop-index <name> drops one index after the
+//   migrations (attribution runs, see scripts/load/ab.py); --out <file> writes the JSON there instead.
 //   optimized = batched inserts (unnest, 500 rows), 8 concurrent jobs with per-queue fairness
 // Results: docs/perf/results/<profile>.json (+ a printed summary). Numbers describe THIS machine only.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -55,6 +57,8 @@ const ADMIN_URL =
 const RUNTIME_URL =
   process.env.LOAD_DATABASE_URL ??
   'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_load_test';
+const PIPELINE_ONLY = process.argv.includes('--pipeline-only');
+const DROP_INDEX = arg('drop-index');
 for (const u of [ADMIN_URL, RUNTIME_URL])
   if (!new URL(u).pathname.endsWith('_load_test'))
     throw new Error('Refusing: the load database name must end in _load_test');
@@ -87,6 +91,7 @@ async function freshDatabase(): Promise<void> {
   const admin = new pg.Pool({ connectionString: ADMIN_URL });
   try {
     await migrate(admin, resolveMigrationsDir());
+    if (DROP_INDEX) await admin.query(`DROP INDEX ${pg.escapeIdentifier(DROP_INDEX)}`);
   } finally {
     await admin.end();
   }
@@ -358,6 +363,7 @@ const results: Record<string, unknown> = {
   clock: T0.toISOString(),
   machine: { node: process.version, cpus: (await import('node:os')).cpus().length },
   dataClass: 'SYNTHETIC',
+  ...(DROP_INDEX ? { droppedIndex: DROP_INDEX } : {}),
 };
 const pipeline: unknown[] = [];
 for (const v of variants) {
@@ -367,7 +373,7 @@ for (const v of variants) {
   process.stdout.write(
     `  ${out.wallMs} ms, ${out.jobs.claimed} jobs, dead ${out.counts.dead_jobs}\n`,
   );
-  if (v === 'optimized' || variants.length === 1) {
+  if (!PIPELINE_ONLY && (v === 'optimized' || variants.length === 1)) {
     process.stdout.write(`[${profile}] API reads…\n`);
     results.api = await apiReads(db, config);
     await db.end();
@@ -378,7 +384,10 @@ for (const v of variants) {
 results.pipeline = pipeline;
 const dir = new URL('../../../../docs/perf/results/', import.meta.url);
 mkdirSync(dir, { recursive: true });
-writeFileSync(new URL(`${profile}.json`, dir), `${JSON.stringify(results, null, 2)}\n`);
+writeFileSync(
+  arg('out') ?? new URL(`${profile}.json`, dir),
+  `${JSON.stringify(results, null, 2)}\n`,
+);
 process.stdout.write(
   `${JSON.stringify(
     {
