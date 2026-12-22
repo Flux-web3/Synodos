@@ -117,7 +117,17 @@ test('closed paper loop: forecast → durable execution → synthetic resolution
   expect(out).toContain('recorded SYNTHETIC resolution event');
 
   // 5. Settlement by the worker, then a re-delivery of the same job: exactly one payout.
-  expect(runWorkerOnce('SETTLE_MARKET').succeeded).toBeGreaterThanOrEqual(1);
+  // The API's own pipeline (every 60 s) may claim the job first, so check the result, not who did it.
+  runWorkerOnce('SETTLE_MARKET');
+  await expect
+    .poll(() =>
+      sql(
+        `SELECT j.status, (SELECT count(*)::int FROM market_settlements WHERE report_id = $2) AS settlements
+           FROM jobs j WHERE j.kind = 'SETTLE_MARKET' AND j.payload->>'marketId' = $1`,
+        [market, reportId],
+      ),
+    )
+    .toEqual([{ status: 'SUCCEEDED', settlements: 1 }]);
   await sql(
     `UPDATE jobs SET status = 'QUEUED', attempts = 0, lease_token = NULL, run_after = now()
       WHERE kind = 'SETTLE_MARKET' AND payload->>'marketId' = $1`,
