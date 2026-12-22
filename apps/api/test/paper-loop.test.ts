@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dec, type SimulationResult } from '@synodos/domain';
+import type { MarketDataProvider } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
 import {
   claimJobs,
@@ -10,10 +11,12 @@ import {
   type JobRow,
 } from '../src/intel/jobs';
 import { createIntelUniverse } from '../src/intel/universe';
+import { settleMarket } from '../src/loop/marketSettlement';
 import {
   appendResolutionEvent,
   lockMarketResolution,
   resolutionLockKey,
+  resolveFromSyntheticProvider,
 } from '../src/loop/resolution';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
 import { reconcileStaleOrders } from '../src/trading/reconciler';
@@ -925,75 +928,89 @@ describe('C. SYNTHETIC resolution and settlement (SYN-32, SYN-52)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------
-describe('C2. races with resolution events (no fill after a resolution; no lost correction)', () => {
-  // Generated `u-mock-*` markets of the "small" SYNTHETIC universe: used by no other test, one per test.
-  const env = { DATABASE_URL: DB_URL, INTEL_UNIVERSE: 'small' };
-  const fresh = createIntelUniverse('small')
-    .seeds.mock.filter(
-      (m) =>
-        m.id.startsWith('u-mock-') &&
-        m.status === 'OPEN' &&
-        m.baseYesTicks >= 30 &&
-        m.baseYesTicks <= 70 &&
-        m.halfSpreadTicks <= 2 &&
-        (m.depthScale ?? 1) === 1 &&
-        !m.quoteLagMs &&
-        Date.parse(m.closeTime) > FIXED_NOW.getTime() + 7 * 86_400_000,
+// Generated `u-mock-*` markets of the "medium" SYNTHETIC universe: one unused market per test.
+const generatedEnv = { DATABASE_URL: DB_URL, INTEL_UNIVERSE: 'medium' };
+const fresh = createIntelUniverse('medium')
+  .seeds.mock.filter(
+    (m) =>
+      m.id.startsWith('u-mock-') &&
+      m.status === 'OPEN' &&
+      m.baseYesTicks >= 30 &&
+      m.baseYesTicks <= 70 &&
+      m.halfSpreadTicks <= 2 &&
+      (m.depthScale ?? 1) === 1 &&
+      !m.quoteLagMs &&
+      Date.parse(m.closeTime) > FIXED_NOW.getTime() + 7 * 86_400_000,
+  )
+  .map((m) => m.id);
+const nextMarket = () => {
+  const m = fresh.shift();
+  if (!m) throw new Error('no unused u-mock-* market left');
+  return m;
+};
+/** Runs `hook` after the simulation: past executeQueued's first resolution check, before recording. */
+const racing = (hook: () => Promise<unknown>): ExecutionPort => ({
+  mode: 'PAPER',
+  execute: async (args) => {
+    const sim = await new PaperExecutionEngine().execute(args);
+    await hook();
+    return sim;
+  },
+});
+const order = async (orderId: string) =>
+  (
+    await t.db.query<{ status: string; cancel_reason: string | null; reserved_amount: string }>(
+      `SELECT status, cancel_reason, reserved_amount::text FROM orders WHERE id = $1`,
+      [orderId],
     )
-    .map((m) => m.id);
-  const nextMarket = () => {
-    const m = fresh.shift();
-    if (!m) throw new Error('no unused u-mock-* market left');
-    return m;
-  };
-  /** Runs `hook` after the simulation: past executeQueued's first resolution check, before recording. */
-  const racing = (hook: () => Promise<unknown>): ExecutionPort => ({
-    mode: 'PAPER',
-    execute: async (args) => {
-      const sim = await new PaperExecutionEngine().execute(args);
-      await hook();
-      return sim;
-    },
-  });
-  const order = async (orderId: string) =>
-    (
-      await t.db.query<{ status: string; cancel_reason: string | null; reserved_amount: string }>(
-        `SELECT status, cancel_reason, reserved_amount::text FROM orders WHERE id = $1`,
-        [orderId],
-      )
-    ).rows[0]!;
-  const effects = async (orderId: string) => ({
-    fills: await count(t.db, `SELECT count(*) AS n FROM fills WHERE order_id = $1`, [orderId]),
-    ledger: await count(t.db, `SELECT count(*) AS n FROM ledger_entries WHERE order_id = $1`, [
-      orderId,
-    ]),
-  });
-  const buy = { quantity: '10', limitPrice: '0.95' };
-  const estimate = {
-    probability: {
-      value: '0.97',
-      source: 'USER_ESTIMATE',
-      uncertaintyLow: null,
-      uncertaintyHigh: null,
-    },
-  };
-  /** Poll until a backend holds (or waits for) the market's resolution lock in the given mode. */
-  async function lockSeen(marketId: string, mode: 'ShareLock' | 'ExclusiveLock', granted: boolean) {
-    for (let i = 0; i < 200; i += 1) {
-      const n = await count(
-        admin,
-        `SELECT count(*) AS n FROM pg_locks, (SELECT hashtextextended($1, 0) AS k) h
+  ).rows[0]!;
+const effects = async (orderId: string) => ({
+  fills: await count(t.db, `SELECT count(*) AS n FROM fills WHERE order_id = $1`, [orderId]),
+  ledger: await count(t.db, `SELECT count(*) AS n FROM ledger_entries WHERE order_id = $1`, [
+    orderId,
+  ]),
+});
+const buy = { quantity: '10', limitPrice: '0.95' };
+const estimate = {
+  probability: {
+    value: '0.97',
+    source: 'USER_ESTIMATE',
+    uncertaintyLow: null,
+    uncertaintyHigh: null,
+  },
+};
+/** Poll until a backend holds (or waits for) the market's resolution lock in the given mode. */
+async function lockSeen(marketId: string, mode: 'ShareLock' | 'ExclusiveLock', granted: boolean) {
+  let n = 0;
+  for (let i = 0; i < 200 && n === 0; i += 1) {
+    n = await count(
+      admin,
+      `SELECT count(*) AS n FROM pg_locks, (SELECT hashtextextended($1, 0) AS k) h
           WHERE locktype = 'advisory' AND objsubid = 1 AND mode = $2 AND granted = $3
             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
             AND ((classid::bigint << 32) | objid::bigint) = h.k`,
-        [resolutionLockKey(marketId), mode, granted],
-      );
-      if (n > 0) return;
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    throw new Error(`${mode} granted=${granted} never seen on ${marketId}`);
+      [resolutionLockKey(marketId), mode, granted],
+    );
+    if (n === 0) await new Promise((r) => setTimeout(r, 25));
   }
+  expect(n, `${mode} granted=${granted} on ${marketId}`).toBeGreaterThan(0);
+}
 
+/** Poll until exactly n backends of this database wait for a row lock. */
+const rowWaiters = async (n: number) => {
+  let waiting = -1;
+  for (let i = 0; i < 200 && waiting !== n; i += 1) {
+    waiting = await count(
+      admin,
+      `SELECT count(*) AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (waiting !== n) await new Promise((r) => setTimeout(r, 25));
+  }
+  expect(waiting, 'backends waiting for a lock').toBe(n);
+};
+
+describe('C2. races with resolution events (no fill after a resolution; no lost correction)', () => {
   it.each(['worker', 'expedite'] as const)(
     'ENTRY (%s): a resolution between the check and the fill expires the order; nothing is filled',
     async (path) => {
@@ -1005,7 +1022,7 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
           raced += 1;
           await resolve(m, 'RESOLVED', 'yes');
         }),
-        env: { ...env, INTEL_PIPELINE_MODE: path === 'worker' ? 'worker' : 'off' },
+        env: { ...generatedEnv, INTEL_PIPELINE_MODE: path === 'worker' ? 'worker' : 'off' },
       });
       try {
         const { client, userId } = await registeredClient(w.app);
@@ -1050,7 +1067,7 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
       execution: racing(async () => {
         if (armed) await resolve(m, 'RESOLVED', 'yes');
       }),
-      env: { ...env, INTEL_PIPELINE_MODE: 'off' },
+      env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'off' },
     });
     try {
       const { client, userId } = await registeredClient(w.app);
@@ -1081,7 +1098,7 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
 
   it('a fill being recorded makes the resolution wait; a queued entry waits WITHOUT its portfolio lock (no deadlock)', async () => {
     const m = nextMarket();
-    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'worker' } });
+    const w = await makeApp({ now, env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'worker' } });
     const blocker = await admin.connect();
     try {
       const { client, userId } = await registeredClient(w.app);
@@ -1118,21 +1135,8 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
 
   it('a correction that overtakes a settlement in progress is still applied, not lost', async () => {
     const m = nextMarket();
-    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'off' } });
+    const w = await makeApp({ now, env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'off' } });
     const blocker = await admin.connect();
-    /** Poll until exactly n backends of this database wait for a row lock. */
-    const rowWaiters = async (n: number) => {
-      for (let i = 0; i < 200; i += 1) {
-        const waiting = await count(
-          admin,
-          `SELECT count(*) AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-        );
-        if (waiting === n) return;
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      throw new Error(`${n} row-lock waiters never seen`);
-    };
     const settle = () => drain(w.db, ['SETTLE_MARKET'], w.app.intel.handlers);
     try {
       const { client, userId } = await registeredClient(w.app);
@@ -1172,7 +1176,7 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
 
   it('a forecast waiting on a concurrent resolution is refused, never recorded after the outcome', async () => {
     const m = nextMarket();
-    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'off' } });
+    const w = await makeApp({ now, env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'off' } });
     const resolver = await admin.connect();
     try {
       const { client, userId } = await registeredClient(w.app);
@@ -1196,6 +1200,280 @@ describe('C2. races with resolution events (no fill after a resolution; no lost 
       resolver.release();
       await w.close();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Each test here closes a gap found by the Build 6 mutation campaign (scripts/mutation/build6.py).
+describe('C3. guards that no other test exercised', () => {
+  const openHolding = async (w: TestContext, marketId: string) => {
+    const u = await registeredClient(w.app);
+    const e = await entry(u.client, marketId, { ...buy, ...estimate });
+    expect(e.json()).toMatchObject({ execution: 'COMPLETED', reportStatus: 'OPEN' });
+    return { ...u, reportId: e.json().reportId as string, orderId: e.json().orderId as string };
+  };
+  let off: TestContext;
+  let worker: TestContext;
+  beforeAll(async () => {
+    off = await makeApp({ now, env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'off' } });
+    worker = await makeApp({ now, env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'worker' } });
+  });
+  afterAll(async () => {
+    await off?.close();
+    await worker?.close();
+  });
+  const settle = () => drain(off.db, ['SETTLE_MARKET'], off.app.intel.handlers);
+
+  it('an exit on a resolved market is refused even before its settlement ran', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    await resolve(m, 'RESOLVED', 'yes');
+    expect(await reportStatus(h.reportId)).toBe('OPEN'); // not settled yet: only the resolution check applies
+    const x = await h.client.post(`/paper/reports/${h.reportId}/exit`, exitRequest());
+    expect(x.statusCode).toBe(422);
+    expect(x.json().error.details.reasonCodes).toEqual(['MARKET_RESOLVED']);
+    expect(
+      await count(off.db, `SELECT count(*) AS n FROM orders WHERE report_id = $1`, [h.reportId]),
+    ).toBe(1); // the entry only
+    await settle();
+  });
+
+  it('a stale worker cannot commit fills while the new owner has not finished', async () => {
+    const { client } = await registeredClient(worker.app);
+    const { orderId } = (await entry(client, nextMarket(), { ...buy, ...estimate })).json();
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT id::text FROM jobs WHERE dedupe_key = $1`,
+      [`paper-exec:${orderId}`],
+    );
+    const ids = [rows[0]!.id];
+    const h = worker.app.intel.handlers;
+    try {
+      const [stale] = await claimJobs(worker.db, 'stale', 1, clock, { ids, leaseMs: 5_000 });
+      clock = new Date(clock.getTime() + 6_000);
+      const [owner] = await claimJobs(worker.db, 'owner', 1, clock, { ids, leaseMs: 30_000 });
+      expect(owner).toBeDefined();
+      // The order is still AUTHORIZED, so only the lease fence can stop the stale worker.
+      expect(await runClaimedJob(worker.db, h, stale!, 'stale', now, 5_000, 1_000)).toBe('STALE');
+      expect((await order(orderId)).status).toBe('AUTHORIZED');
+      expect(await effects(orderId)).toEqual({ fills: 0, ledger: 0 });
+      await runClaimedJob(worker.db, h, owner!, 'owner', now, 30_000, 1_000);
+      expect((await order(orderId)).status).toBe('FILLED');
+    } finally {
+      clock = new Date(FIXED_NOW);
+    }
+  });
+
+  it.each([
+    ['capability profile id', '{profile,profileId}'],
+    ['capability profile version', '{profile,version}'],
+    ['fee schedule id', '{feeSchedule,scheduleId}'],
+    ['fee schedule version', '{feeSchedule,version}'],
+  ])('frozen inputs with another %s fail the order, nothing is filled', async (_what, path) => {
+    const { client } = await registeredClient(worker.app);
+    const { orderId, reportId } = (
+      await entry(client, nextMarket(), { ...buy, ...estimate })
+    ).json();
+    const { rowCount } = await admin.query(
+      `UPDATE jobs SET payload = jsonb_set(payload, $2::text[], '"tampered"', false)
+        WHERE dedupe_key = $1 AND payload #> $2::text[] IS NOT NULL`,
+      [`paper-exec:${orderId}`, path],
+    );
+    expect(rowCount).toBe(1);
+    await drain(worker.db, ['EXECUTE_PAPER_ORDER'], worker.app.intel.handlers);
+    expect(await order(orderId)).toMatchObject({
+      status: 'FAILED',
+      cancel_reason: 'EXECUTION_INPUT_MISMATCH',
+    });
+    expect(await effects(orderId)).toEqual({ fills: 0, ledger: 0 });
+    expect(await reportStatus(reportId)).toBe('FAILED');
+  });
+
+  it('re-delivering an executed order is acknowledged without simulating again, even past its deadline', async () => {
+    let simulated = 0;
+    const w = await makeApp({
+      now,
+      execution: racing(async () => (simulated += 1)),
+      env: { ...generatedEnv, INTEL_PIPELINE_MODE: 'worker' },
+    });
+    try {
+      const { client } = await registeredClient(w.app);
+      const { orderId } = (await entry(client, nextMarket(), { ...buy, ...estimate })).json();
+      const run = () => drain(w.db, ['EXECUTE_PAPER_ORDER'], w.app.intel.handlers);
+      const again = () =>
+        admin.query(
+          `UPDATE jobs SET status = 'QUEUED', completed_at = NULL, run_after = $2 WHERE dedupe_key = $1`,
+          [`paper-exec:${orderId}`, clock.toISOString()],
+        );
+      await run();
+      const done = await effects(orderId);
+      expect(done.fills).toBeGreaterThan(0);
+      await again();
+      await run();
+      clock = new Date(clock.getTime() + 120_000); // past ORDER_AUTHORIZED_TTL_MS
+      await again();
+      await run();
+      expect(simulated).toBe(1);
+      expect((await order(orderId)).status).toBe('FILLED');
+      expect(await effects(orderId)).toEqual(done);
+      const { rows } = await admin.query<{ status: string; last_error: string | null }>(
+        `SELECT status, last_error FROM jobs WHERE dedupe_key = $1`,
+        [`paper-exec:${orderId}`],
+      );
+      expect(rows[0]).toEqual({ status: 'SUCCEEDED', last_error: null });
+    } finally {
+      clock = new Date(FIXED_NOW);
+      await w.close();
+    }
+  });
+
+  it('only a SYNTHETIC provider is ever asked for a resolution, and only SYNTHETIC markets accept one', async () => {
+    const m = nextMarket();
+    await openHolding(off, m);
+    const asked: string[] = [];
+    const provider = (dataClass: 'SYNTHETIC' | 'VENUE_API') =>
+      ({
+        venue: 'mock',
+        dataClass,
+        getResolution: async (marketId: string) => {
+          asked.push(marketId);
+          return { status: 'OPEN', resolvedOutcomeId: null, resolutionSource: 'x', rulesHash: 'x' };
+        },
+      }) as unknown as MarketDataProvider;
+    const later = new Date('2099-01-01T00:00:00Z'); // every market is closed by then
+    expect(await resolveFromSyntheticProvider(off.db, provider('VENUE_API'), 1_000, later)).toEqual(
+      { checked: 0, recorded: 0 },
+    );
+    expect(asked).toEqual([]);
+    // Control: the same call does ask a SYNTHETIC provider, so the refusal above is not vacuous.
+    await resolveFromSyntheticProvider(off.db, provider('SYNTHETIC'), 1_000, later);
+    expect(asked).toContain(m);
+
+    const real = `test-venue-api-${randomUUID()}`;
+    await admin.query(
+      `INSERT INTO markets SELECT r.* FROM markets m, LATERAL jsonb_populate_record(m,
+         jsonb_build_object('market_id', $2::text, 'venue_market_id', $2::text, 'data_class', 'VENUE_API')) r
+        WHERE m.market_id = $1`,
+      [m, real],
+    );
+    await expect(resolve(real, 'RESOLVED', 'yes')).rejects.toMatchObject({
+      statusCode: 422,
+      details: { reasonCodes: ['RESOLUTION_SOURCE_NOT_PERMITTED'] },
+    });
+  });
+
+  it('a settlement whose event is superseded while it waits applies nothing under the old event', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    const blocker = await admin.connect();
+    try {
+      const first = await resolve(m, 'RESOLVED', 'yes');
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM trade_reports WHERE id = $1 FOR UPDATE', [h.reportId]);
+      const old = settle(); // past its first head check; waits for the report
+      await rowWaiters(1);
+      const second = await resolve(m, 'RESOLVED', 'no', first);
+      await blocker.query('COMMIT');
+      await old;
+      await settle();
+      const { rows } = await off.db.query(
+        `SELECT kind, basis, resolution_event_id FROM market_settlements WHERE report_id = $1 ORDER BY id`,
+        [h.reportId],
+      );
+      expect(rows).toEqual([{ kind: 'SETTLEMENT', basis: 'LOST', resolution_event_id: second }]);
+      // A late delivery for the superseded event stops immediately.
+      expect(
+        await settleMarket(
+          off.db,
+          { payload: { marketId: m, eventId: first } },
+          { fence: async () => undefined, now },
+        ),
+      ).toMatchObject({ skipped: 'SUPERSEDED', settled: 0, corrected: 0 });
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      blocker.release();
+    }
+  });
+
+  it('a partial exit, then settlement and two corrections: every P&L figure agrees with the ledger', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    const x = await h.client.post(
+      `/paper/reports/${h.reportId}/exit`,
+      exitRequest({ quantity: '4' }),
+    );
+    expect(x.json()).toMatchObject({ reportStatus: 'OPEN', order: { status: 'FILLED' } });
+    const partial = await position(h.reportId);
+    expect(dec(partial.realized_pnl).isZero()).toBe(false); // otherwise this proves nothing
+    const agree = async (eventType: string) => {
+      const { rows } = await off.db.query<{ pnl: string }>(
+        `SELECT payload->>'realizedPnl' AS pnl FROM trade_report_events
+          WHERE report_id = $1 AND event_type = $2 ORDER BY sequence DESC LIMIT 1`,
+        [h.reportId, eventType],
+      );
+      const ledger = await sumLedger(h.reportId);
+      expect(ledger.amount.equals(ledger.realized)).toBe(true);
+      expect(dec(rows[0]!.pnl).equals(ledger.amount)).toBe(true);
+      return ledger.amount;
+    };
+    const e1 = await resolve(m, 'RESOLVED', 'yes');
+    await settle();
+    const won = await agree('TradeReportSettled');
+    expect(dec((await position(h.reportId)).realized_pnl).equals(won)).toBe(true);
+    const e2 = await resolve(m, 'RESOLVED', 'no', e1);
+    await settle();
+    const lost = await agree('TradeReportSettlementCorrected');
+    expect(won.minus(lost).equals(dec(partial.quantity))).toBe(true);
+    await resolve(m, 'RESOLVED', 'yes', e2);
+    await settle();
+    expect((await agree('TradeReportSettlementCorrected')).equals(won)).toBe(true);
+  });
+
+  it('a forecast for the other outcome cannot authorize an entry', async () => {
+    const m = nextMarket();
+    const { client, userId } = await registeredClient(off.app);
+    const f = await client.post('/forecasts', forecastBody(m, '0.97'));
+    expect(f.statusCode).toBe(201);
+    const r = await entry(client, m, {
+      ...buy,
+      ...estimate,
+      outcomeId: 'no',
+      forecastId: f.json().forecast.id,
+    });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error.details.code).toBe('FORECAST_MISMATCH');
+    expect(
+      await count(off.db, `SELECT count(*) AS n FROM trade_reports WHERE user_id = $1`, [userId]),
+    ).toBe(0);
+  });
+
+  it('the database refuses a second payout path, rewritten settlements and a changed forecast link (owner too)', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    await resolve(m, 'RESOLVED', 'yes');
+    await settle();
+    const refused = { code: '23001' };
+    await t.app.intel.syncCatalog(); // propositions for the foreign key
+    await expect(
+      admin.query(
+        `INSERT INTO paper_settlements (report_id, user_id, proposition_id, outcome, quantity, payout, realized_pnl)
+         SELECT $1, $2, proposition_id, 'YES', 10, 10, 0 FROM propositions LIMIT 1`,
+        [h.reportId, h.userId],
+      ),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      admin.query(`UPDATE market_settlements SET basis = 'LOST' WHERE report_id = $1`, [
+        h.reportId,
+      ]),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      admin.query(`DELETE FROM market_settlements WHERE report_id = $1`, [h.reportId]),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      admin.query(
+        `UPDATE trade_reports SET forecast_id = NULL WHERE id = $1 AND forecast_id IS NOT NULL`,
+        [h.reportId],
+      ),
+    ).rejects.toMatchObject(refused);
   });
 });
 

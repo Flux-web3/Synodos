@@ -14,7 +14,7 @@ them and run in parallel, each checkout on its own *_test databases. Rules:
   * the original is restored from a backup copy taken before the first mutation (never from Git) and its
     SHA-256 is verified after every mutant.
 """
-import argparse, concurrent.futures as cf, hashlib, json, os, queue, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures as cf, hashlib, json, os, queue, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 DOM, API = 'packages/domain', 'apps/api'
@@ -96,6 +96,8 @@ MUTANTS = [
     ('M5', MIG, ' OR NEW.forecast_id IS DISTINCT FROM OLD.forecast_id', '', "a report's forecast link can be changed"),
 ]
 TARGET = {DOM: ['test/forecast-settlement.test.ts', 'test/scoring.test.ts'], API: ['test/paper-loop.test.ts']}
+# vitest reports failed .rejects/.resolves assertions with these messages under a plain Error name
+ASSERTION = re.compile(r'AssertionError|Error: promise (resolved|rejected) .* instead of (rejecting|resolving)|Error: expected ', re.S)
 sha = lambda b: hashlib.sha256(b).hexdigest()
 read = lambda p: open(p, 'rb').read()
 
@@ -113,7 +115,7 @@ def suite(co, shard, pkg, files):
             return {'ran': 0, 'failed': [], 'log': (r.stdout + r.stderr)[-600:]}
     tests = [t for s in d['testResults'] for t in s['assertionResults'] if t['status'] in ('passed', 'failed')]
     bad = [{'test': t['fullName'], 'why': (t['failureMessages'] or ['?'])[0].split('\n')[0][:200],
-            'assertion': any(x.startswith('AssertionError') for x in t['failureMessages'])} for t in tests if t['status'] == 'failed']
+            'assertion': any(ASSERTION.match(x) for x in t['failureMessages'])} for t in tests if t['status'] == 'failed']
     broken = [s['message'][:300] for s in d['testResults'] if s['status'] == 'failed' and not s['assertionResults']]
     return {'ran': len(tests), 'failed': bad, 'log': ' | '.join(broken)}
 
