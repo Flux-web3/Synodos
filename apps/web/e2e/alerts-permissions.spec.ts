@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { browserStatus, insertAlert } from './fixtures';
+import { browserStatus, insertAlert, supersededMeanwhile } from './fixtures';
 
 // Build 4 Workstream C — browser-notification permission lifecycle and alert delivery correctness.
 // A deterministic fake of the Notification and Permissions APIs is injected per page (browsers differ in
@@ -125,12 +125,16 @@ const checkAlerts = (page: Page) =>
 /** Insert an alert after the page baseline, trigger a check, and wait until the browser channel decided. */
 async function deliver(page: Page, address: string, o: { expiresInMs?: number } = {}) {
   await page.waitForTimeout(300); // let the notifier take its baseline first
-  const id = await insertAlert(address, o);
-  await expect(async () => {
-    await checkAlerts(page);
-    expect(await browserStatus(id)).not.toMatch(/^(NOT_ATTEMPTED|ATTEMPTING)$/);
-  }).toPass({ timeout: 15_000 });
-  return id;
+  for (;;) {
+    const id = await insertAlert(address, o);
+    await expect(async () => {
+      await checkAlerts(page);
+      expect(await browserStatus(id)).not.toMatch(/^(NOT_ATTEMPTED|ATTEMPTING)$/);
+    }).toPass({ timeout: 15_000 });
+    // The pipeline can publish a newer signal version between the insert and the check. Skipping the alert is
+    // then correct, but not what these tests are about: send one for the new version. Any other result stands.
+    if (!(await supersededMeanwhile(id))) return id;
+  }
 }
 const shownPermission = (page: Page) => page.getByTestId('browser-permission');
 

@@ -130,6 +130,16 @@ export async function browserStatus(alertId: string): Promise<string> {
   return r!.browser_status;
 }
 
+/** The alert was skipped as superseded AND its signal really has a newer version. */
+export async function supersededMeanwhile(alertId: string): Promise<boolean> {
+  const rows = await sql(
+    `SELECT 1 FROM alerts a JOIN signals s USING (signal_id)
+      WHERE a.id = $1 AND a.browser_status = 'SKIPPED_SUPERSEDED' AND s.current_version > a.version`,
+    [alertId],
+  );
+  return rows.length > 0;
+}
+
 // ---- Build 6: run the real operator CLI and the real worker (one-shot) against the E2E database ------
 import { execFileSync } from 'node:child_process';
 
