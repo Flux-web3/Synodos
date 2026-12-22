@@ -532,7 +532,7 @@ SHA-256.
 | E2E, embedded | `E2E_API_MODE=embedded pnpm test:e2e` | 0: 66, 1 skipped (it tests the separate API, which this mode lacks) |
 | E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 |
 
-The migration, lockdown, API, emulation, pooler, build and audit rows ran at `0be4ba3`; only two E2E test files changed
+The migration, lockdown, API, emulation, pooler, build and audit rows ran at `0be4ba3`; only three E2E test files changed
 between that and `9edc696`. Everything else ran at `9edc696`. The same gates had passed at `1ede428`, before the
 resolution-head fix (281 API tests then).
 
