@@ -23,6 +23,7 @@ BIN = f'{DOM}/src/forecasts/binary.ts'
 SCO = f'{DOM}/src/scoring/forecast.ts'
 SVC = f'{API}/src/trading/paperService.ts'
 RES = f'{API}/src/loop/resolution.ts'
+REP = 'apps/api/src/trading/repository.ts'
 STL = f'{API}/src/loop/marketSettlement.ts'
 FCS = f'{API}/src/loop/forecasts.ts'
 ANA = f'{API}/src/loop/analytics.ts'
@@ -68,6 +69,10 @@ MUTANTS = [
     ('R4', RES, "'SETTLE_MARKET',\n      { marketId: input.marketId, eventId },", "'SETTLE_MARKET',\n      { marketId: input.marketId, eventId: input.supersedesEventId ?? eventId },", 'a correction enqueues settlement of the superseded event'),
     ('R5', RES, 'input.outcomeId !== null &&\n      !m[0]', 'false &&\n      !m[0]', 'unknown outcome accepted'),
     ('R6', RES, 'ORDER BY ${NEWEST} DESC LIMIT 1', 'ORDER BY id DESC LIMIT 1', 'event ids sorted as text: 9 counts as newer than 10'),
+    ('R7', RES, 'WHERE market_id = $1 ORDER BY ${NEWEST}`', 'WHERE market_id = $1 ORDER BY id`', 'the resolution history is listed in text order'),
+    # --- market reference rows
+    ('U1', REP, 'ON CONFLICT DO NOTHING`,', 'ON CONFLICT (market_id) DO NOTHING`,', 'simultaneous first entries on a market fail on its second unique key'),
+    ('U2', REP, "throw new Error('another market is already registered under this venue market id');", '', 'a market clashing on its venue id is silently not stored'),
     # --- settlement
     ('S1', STL, 'if (!r.skipped && r.inFlight > 0)', 'if (false)', 'settlement does not wait for in-flight executions'),
     ('S2', STL, 'return head && head.event_id === eventId ? head : null;', 'return head;', 'a superseded event applied after the head moved mid-run'),

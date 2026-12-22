@@ -1,9 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dec, type CanonicalMarket, type SimulationResult } from '@synodos/domain';
 import { MockMarketDataProvider, type MarketDataProvider } from '@synodos/venues';
-import { createPool, type Tx } from '../src/db/pool';
+import { createPool, withTransaction, type Tx } from '../src/db/pool';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
-import { TradeReportRepository, type EntryReportRecord } from '../src/trading/repository';
+import {
+  TradeReportRepository,
+  upsertMarket,
+  type EntryReportRecord,
+} from '../src/trading/repository';
 import { testConfig } from './env';
 import {
   count,
@@ -531,6 +535,50 @@ describe('risk reservations under concurrency', () => {
       [userId],
     );
     expect(dec(rows[0]!.exposure).lessThanOrEqualTo(dec('1000'))).toBe(true);
+  });
+});
+
+describe('first use of a market by several users at once', () => {
+  const template = async () =>
+    (await new MockMarketDataProvider({ now: () => FIXED_NOW }).getMarket(
+      'mock-arvenia-election-2027',
+    ))!;
+
+  it('every concurrent first write succeeds: no deadlock, no duplicate-key error', async () => {
+    const base = await template();
+    const db = createPool(testConfig({ DATABASE_POOL_MAX: '8' }));
+    const failures: string[] = [];
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => db.query('SELECT 1'))); // open every connection
+      for (let i = 0; i < 150; i += 1) {
+        const m = { ...base, marketId: `race-${i}`, venueMarketId: `race-${i}` };
+        await Promise.all(
+          Array.from({ length: 8 }, () =>
+            withTransaction(db, (tx) => upsertMarket(tx, m)).catch((e: { code?: string }) =>
+              failures.push(String(e.code)),
+            ),
+          ),
+        );
+      }
+    } finally {
+      await db.end();
+    }
+    expect(failures).toEqual([]);
+    expect(
+      await count(t.db, `SELECT count(*) AS n FROM markets WHERE market_id LIKE 'race-%'`),
+    ).toBe(150);
+  });
+
+  it('an existing market is still updated; another market under the same venue id is refused', async () => {
+    const m = { ...(await template()), marketId: 'upsert-a', venueMarketId: 'upsert-a' };
+    await upsertMarket(t.db, m);
+    await upsertMarket(t.db, { ...m, question: 'Reworded?' });
+    const { rows } = await t.db.query(`SELECT question FROM markets WHERE market_id = 'upsert-a'`);
+    expect(rows).toEqual([{ question: 'Reworded?' }]);
+    await expect(upsertMarket(t.db, { ...m, marketId: 'upsert-b' })).rejects.toThrow();
+    expect(
+      await count(t.db, `SELECT count(*) AS n FROM markets WHERE market_id = 'upsert-b'`),
+    ).toBe(0);
   });
 });
 
