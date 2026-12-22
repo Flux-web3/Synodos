@@ -996,14 +996,17 @@ async function lockSeen(marketId: string, mode: 'ShareLock' | 'ExclusiveLock', g
   expect(n, `${mode} granted=${granted} on ${marketId}`).toBeGreaterThan(0);
 }
 
-/** Poll until exactly n backends of this database wait for a row lock. */
+/**
+ * Poll until exactly n backends of this database wait for a lock. Uses pg_locks, not wait_event: a managed
+ * provider's non-superuser owner cannot read the latter for other roles.
+ */
 const rowWaiters = async (n: number) => {
   let waiting = -1;
   for (let i = 0; i < 200 && waiting !== n; i += 1) {
     waiting = await count(
       admin,
-      `SELECT count(*) AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      `SELECT count(DISTINCT l.pid) AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+        WHERE NOT l.granted AND a.datname = current_database()`,
     );
     if (waiting !== n) await new Promise((r) => setTimeout(r, 25));
   }
