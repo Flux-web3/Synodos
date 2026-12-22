@@ -11,6 +11,7 @@ import {
   TableScroll,
 } from '@/components/ui';
 import { dateTime, money, signClass } from '@/lib/format';
+import { coverageText, totalText } from '@/lib/portfolio';
 import type { DecisionItem, Portfolio, ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -62,13 +63,9 @@ export default function DashboardPage() {
           />
           <Kpi
             label="Unrealized P&L (estimate)"
-            value={money(p.unrealizedPnl.value)}
+            value={totalText(p.unrealizedPnl.value)}
             tone={signClass(p.unrealizedPnl.value)}
-            hint={
-              p.unrealizedPnl.complete
-                ? 'Executable-bid mark, net of exit fees'
-                : 'Some marks unavailable'
-            }
+            hint={coverageText(p.unrealizedPnl) ?? 'Executable-bid mark, net of exit fees'}
           />
           <Kpi
             label="Open positions"

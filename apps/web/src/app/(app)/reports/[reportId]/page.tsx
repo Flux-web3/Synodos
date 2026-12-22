@@ -12,6 +12,7 @@ import {
   TableScroll,
 } from '@/components/ui';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
+import { unpricedText } from '@/lib/portfolio';
 import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -219,6 +220,7 @@ interface ReportView {
       kind: string;
       liquidationValue?: string;
       unrealizedPnl?: string;
+      fullyLiquidatable?: boolean;
       asOf?: string;
       reason?: string;
     };
@@ -901,7 +903,10 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <p className="small muted">
             Mark: {post.mark.kind}
             {post.mark.asOf ? ` as of ${dateTime(post.mark.asOf)}` : ''}
-            {post.mark.reason ? ` — ${post.mark.reason}` : ''}
+            {post.mark.fullyLiquidatable === false
+              ? ' — partial valuation: buyers want less than the whole position, the rest is counted as $0'
+              : ''}
+            {post.mark.reason ? ` — ${unpricedText(post.mark.reason)}` : ''}
           </p>
         )}
       </section>

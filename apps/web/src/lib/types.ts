@@ -195,6 +195,22 @@ export interface DecisionItem {
   classification: string;
 }
 
+/** One row of a portfolio breakdown. `null` P&L = at least one open position has no usable price. */
+export interface PortfolioGroup {
+  key: string | null;
+  label: string;
+  reports: number;
+  openPositions: number;
+  unpricedPositions: number;
+  partiallyPricedPositions: number;
+  realizedPnl: string;
+  unrealizedPnl: string | null;
+  netPnl: string | null;
+  feesPaid: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
 export interface Portfolio {
   label: string;
   currency: string;
@@ -202,7 +218,22 @@ export interface Portfolio {
   cash: string;
   realizedPnl: string;
   feesPaid: string;
-  unrealizedPnl: { value: string; complete: boolean; method: string };
+  corrections: string;
+  netPnl: string | null;
+  snapshotAt: string;
+  unrealizedPnl: {
+    value: string | null;
+    complete: boolean;
+    openPositions: number;
+    unpricedPositions: number;
+    partiallyPricedPositions: number;
+    method: string;
+  };
+  breakdown?: {
+    venue: PortfolioGroup[];
+    market: PortfolioGroup[];
+    strategy: (PortfolioGroup & { versions: PortfolioGroup[] })[];
+  };
   positions: {
     id: string;
     report_id: string;
@@ -217,6 +248,7 @@ export interface Portfolio {
     opened_at: string;
     mark: {
       kind: string;
+      reason?: string;
       liquidationValue?: string;
       unrealizedPnl?: string;
       fullyLiquidatable?: boolean;

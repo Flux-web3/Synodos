@@ -728,3 +728,10 @@ input[aria-invalid='true'] {
     break-inside: avoid;
   }
 }
+
+.breakdown-nav {
+  margin-bottom: 12px;
+}
+tfoot td {
+  border-top: 2px solid var(--border);
+}
