@@ -8,74 +8,32 @@ import {
   ZERO,
   type Decimal,
 } from '@synodos/domain';
-import { createSyntheticMarketData, type MarketDataProvider } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
-import { runWorkerOnce } from '../src/intel/jobs';
-import { createIntelUniverse } from '../src/intel/universe';
-import { appendResolutionEvent } from '../src/loop/resolution';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
 import {
-  FIXED_NOW,
-  exitRequest,
   makeApp,
   probabilityEntry,
   registeredClient,
   type Client,
   type TestContext,
 } from './helpers';
+import {
+  buy,
+  exit,
+  faults,
+  inner,
+  nextMarket,
+  now,
+  pausingDb,
+  provider,
+  resolve,
+  settle,
+  universe,
+} from './tradeKit';
 
 /** Portfolio P&L breakdown through the real trade, exit, settlement and correction paths. */
 const DB_URL = isolatedUrl(TEST_DATABASE_URL, 'portfolio');
 const env = { DATABASE_URL: DB_URL, INTEL_UNIVERSE: 'medium', INTEL_PIPELINE_MODE: 'off' };
-const now = () => FIXED_NOW;
-const universe = createIntelUniverse('medium');
-const markets = universe.seeds.mock
-  .filter(
-    (m) =>
-      m.id.startsWith('u-mock-') &&
-      m.status === 'OPEN' &&
-      m.baseYesTicks >= 30 &&
-      m.baseYesTicks <= 70 &&
-      m.halfSpreadTicks <= 2 &&
-      (m.depthScale ?? 1) === 1 &&
-      !m.quoteLagMs &&
-      Date.parse(m.closeTime) > FIXED_NOW.getTime() + 7 * 86_400_000,
-  )
-  .map((m) => m.id);
-const nextMarket = () => {
-  const m = markets.shift();
-  if (!m) throw new Error('no unused market left');
-  return m;
-};
-
-/** Market data whose book or fee schedule can be made to fail per market. */
-type Fault = 'ERROR' | 'HANG' | 'NO_BIDS' | 'THIN' | 'STALE' | 'FUTURE' | 'FEES_UNKNOWN';
-const faults = new Map<string, Fault>();
-const inner = createSyntheticMarketData({ now, universeSeeds: universe.seeds });
-const provider = new Proxy(inner, {
-  get(target, prop) {
-    if (prop === 'getOrderBook')
-      return async (m: string, o: string) => {
-        const f = faults.get(m);
-        if (f === 'ERROR') throw new Error('venue down');
-        if (f === 'HANG') return new Promise(() => undefined);
-        const book = await target.getOrderBook(m, o);
-        if (f === 'NO_BIDS') return { ...book, bids: [] };
-        if (f === 'THIN') return { ...book, bids: [{ price: book.bids[0]!.price, quantity: '1' }] };
-        const shift = f === 'STALE' ? -30_001 : f === 'FUTURE' ? 1 : 0;
-        const receivedAt = new Date(FIXED_NOW.getTime() + shift).toISOString();
-        return shift ? { ...book, provenance: { ...book.provenance, receivedAt } } : book;
-      };
-    if (prop === 'getFeeSchedule')
-      return async (m: string) => {
-        const s = await target.getFeeSchedule(m);
-        return faults.get(m) === 'FEES_UNKNOWN' ? { ...s, status: 'UNKNOWN' } : s;
-      };
-    const v = Reflect.get(target, prop, target) as unknown;
-    return typeof v === 'function' ? v.bind(target) : v;
-  },
-}) as MarketDataProvider;
-
 let t: TestContext;
 let admin: Db;
 beforeAll(async () => {
@@ -88,63 +46,6 @@ afterAll(async () => {
   await t?.close();
   await admin?.end();
 });
-
-const settle = async () => {
-  for (let i = 0; i < 50; i += 1) {
-    const r = await runWorkerOnce(t.db, t.app.intel.handlers, FIXED_NOW, {
-      limit: 50,
-      kinds: ['SETTLE_MARKET'],
-      clock: now,
-    });
-    if (r.claimed === 0) return;
-  }
-};
-async function resolve(
-  marketId: string,
-  status: 'RESOLVED' | 'VOID' | 'DISPUTED',
-  outcomeId: string | null,
-  supersedes: string | null = null,
-) {
-  const { event } = await appendResolutionEvent(
-    t.db,
-    {
-      marketId,
-      status,
-      outcomeId,
-      source: 'SYNTHETIC_FIXTURE',
-      evidenceRef: `test-fixture:${marketId}`,
-      supersedesEventId: supersedes,
-      dedupeKey: `test:${randomUUID()}`,
-      recordedBy: 'test',
-      resolvedAt: FIXED_NOW,
-    },
-    FIXED_NOW,
-  );
-  return event.event_id;
-}
-const buy = async (c: Client, marketId: string, extra: Record<string, unknown> = {}) => {
-  const r = await c.post(
-    '/paper/entries',
-    probabilityEntry({
-      marketId,
-      quantity: '10',
-      limitPrice: '0.95',
-      probability: {
-        value: '0.98',
-        source: 'USER_ESTIMATE',
-        uncertaintyLow: '0.97',
-        uncertaintyHigh: '0.99',
-      },
-      ...extra,
-    }),
-  );
-  if (r.statusCode !== 201) throw new Error(`entry failed: ${r.body}`);
-  return r.json().reportId as string;
-};
-const exit = async (c: Client, reportId: string, quantity: string | null = null) => {
-  const r = await c.post(`/paper/reports/${reportId}/exit`, exitRequest({ quantity }));
-  if (r.json().order?.status !== 'FILLED') throw new Error(`exit failed: ${r.body}`);
-};
 
 interface Row {
   key: string | null;
@@ -241,15 +142,15 @@ describe('portfolio breakdown on real trade data', () => {
     await exit(client, id.part!, '4');
     await exit(client, id.void!, '3');
     await exit(client, id.sold!);
-    await resolve(m.won!, 'RESOLVED', 'yes');
-    await resolve(m.lost!, 'RESOLVED', 'no');
-    await resolve(m.void!, 'VOID', null);
-    await resolve(m.disp!, 'DISPUTED', null);
-    const first = await resolve(m.corr!, 'RESOLVED', 'yes');
-    await settle();
+    await resolve(t, m.won!, 'RESOLVED', 'yes');
+    await resolve(t, m.lost!, 'RESOLVED', 'no');
+    await resolve(t, m.void!, 'VOID', null);
+    await resolve(t, m.disp!, 'DISPUTED', null);
+    const first = await resolve(t, m.corr!, 'RESOLVED', 'yes');
+    await settle(t);
     const before = await view(client);
-    await resolve(m.corr!, 'RESOLVED', 'no', first);
-    await settle();
+    await resolve(t, m.corr!, 'RESOLVED', 'no', first);
+    await settle(t);
 
     const v = await view(client);
     reconcile(before);
@@ -456,32 +357,8 @@ describe('portfolio breakdown on real trade data', () => {
 
 describe('concurrent changes', () => {
   it('a fill and a settlement committed in the middle of a read do not change that read', async () => {
-    let atFirstRead: (() => Promise<void>) | null = null;
-    const pool = createPool(testConfig({ DATABASE_URL: DB_URL }));
-    const db = new Proxy(pool, {
-      get(target, prop) {
-        const v = Reflect.get(target, prop, target) as unknown;
-        if (prop !== 'connect') return typeof v === 'function' ? v.bind(target) : v;
-        return async () => {
-          const client = await target.connect();
-          const query = client.query.bind(client);
-          let inSnapshot = false;
-          client.query = (async (...args: Parameters<typeof query>) => {
-            const r = await query(...args);
-            const sql = String(args[0]);
-            if (sql.includes('REPEATABLE READ')) inSnapshot = true;
-            else if (inSnapshot && atFirstRead) {
-              const hook = atFirstRead;
-              atFirstRead = null;
-              await hook();
-            }
-            return r;
-          }) as typeof client.query;
-          return client;
-        };
-      },
-    }) as Db;
-    const paused = await makeApp({ now, provider, universe, env, db });
+    const pausing = pausingDb('portfolio');
+    const paused = await makeApp({ now, provider, universe, env, db: pausing.db });
     try {
       const { client } = await registeredClient(t.app);
       const [held, extra] = [nextMarket(), nextMarket()];
@@ -491,12 +368,12 @@ describe('concurrent changes', () => {
       }) as Client;
       const before = await view(client);
       let changed = false;
-      atFirstRead = async () => {
+      pausing.pauseOnce(async () => {
         await buy(client, extra);
-        await resolve(held, 'RESOLVED', 'yes');
-        await settle();
+        await resolve(t, held, 'RESOLVED', 'yes');
+        await settle(t);
         changed = true;
-      };
+      });
       const during = await view(reader);
       expect(changed).toBe(true);
       expect({ ...during, snapshotAt: null }).toEqual({ ...before, snapshotAt: null });
@@ -506,7 +383,7 @@ describe('concurrent changes', () => {
       expect(after.breakdown.market).toHaveLength(2);
     } finally {
       await paused.app.close();
-      await pool.end();
+      await pausing.end();
     }
   });
 
@@ -520,10 +397,10 @@ describe('concurrent changes', () => {
           const m = nextMarket();
           const report = await buy(client, m);
           await exit(client, report, '3');
-          const first = await resolve(m, 'RESOLVED', 'yes');
-          await settle();
-          await resolve(m, 'RESOLVED', 'no', first);
-          await settle();
+          const first = await resolve(t, m, 'RESOLVED', 'yes');
+          await settle(t);
+          await resolve(t, m, 'RESOLVED', 'no', first);
+          await settle(t);
         }
       } finally {
         writing = false;

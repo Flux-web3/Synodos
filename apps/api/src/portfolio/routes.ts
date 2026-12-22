@@ -2,18 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   computePortfolio,
-  PortfolioInvariantError,
   toDecimalString,
   type BreakdownGroup,
   type Decimal,
   type FigureSet,
-  type PortfolioBreakdown,
 } from '@synodos/domain';
 import type { MarketDataProvider } from '@synodos/venues';
 import type { Db } from '../db/pool';
-import { AppError } from '../errors';
 import { authOf, requireAuth } from '../http/security';
 import { readPortfolioFacts } from './facts';
+import { reconciled } from './reconciled';
 import { markView, valuePositions } from './valuation';
 
 const Query = z.object({ breakdown: z.enum(['true', 'false']).optional() });
@@ -44,7 +42,9 @@ export function registerPortfolioRoutes(
     const userId = authOf(req).user.id;
     const query = Query.parse(req.query);
     // Prices are fetched after the snapshot closes: a slow provider never holds a database connection.
-    const facts = await readPortfolioFacts(db, userId, provider.venue);
+    const facts = await reconciled(req.log, { userId }, () =>
+      readPortfolioFacts(db, userId, provider.venue),
+    );
     const { portfolio, accounting, openPositions } = facts;
     const valued = await valuePositions(
       { provider, timeoutMs, now },
@@ -53,22 +53,12 @@ export function registerPortfolioRoutes(
       facts.riskPolicy,
     );
 
-    let result: PortfolioBreakdown;
-    try {
-      result = computePortfolio({
+    const result = await reconciled(req.log, { portfolioId: portfolio.id }, () =>
+      computePortfolio({
         ...accounting,
         valuations: new Map([...valued].map(([id, v]) => [id, v.valuation])),
-      });
-    } catch (err) {
-      if (!(err instanceof PortfolioInvariantError)) throw err;
-      req.log.error(
-        { err, invariant: err.invariant, portfolioId: portfolio.id },
-        'portfolio figures do not reconcile',
-      );
-      throw new AppError('INTERNAL', 500, 'Portfolio figures do not reconcile; none are shown', {
-        invariant: err.invariant,
-      });
-    }
+      }),
+    );
     const unattributedReports = accounting.reports.filter(
       (r) => !r.venueId || !r.strategyId || !r.strategyVersion,
     ).length;

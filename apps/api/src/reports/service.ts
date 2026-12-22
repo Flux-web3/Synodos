@@ -5,6 +5,8 @@ import {
   verifySnapshotIntegrity,
   toDecimalString,
   ZERO,
+  type VenueDataRightsPolicy,
+  type VenueId,
 } from '@synodos/domain';
 import type { MarketDataProvider } from '@synodos/venues';
 import { audit } from '../audit';
@@ -14,33 +16,9 @@ import { markView, valuePositions, type OpenPositionRow } from '../portfolio/val
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { loadRiskPolicy } from '../trading/repository';
 import { toCsv } from './csv';
+import { readHistoryExport, type HistoryFilter, type HistoryItem } from './history';
 import { currentSignalRights, redactSignalDerived, type SignalRights } from './signalRedaction';
-import { REPORT_REALIZED_SQL } from '../loop/marketSettlement';
 import { effectiveResolution } from '../loop/resolution';
-
-const REPORT_STATUSES = [
-  'RESOLUTION_REVIEW',
-  'PENDING_EXECUTION',
-  'OPEN',
-  'CLOSING',
-  'CLOSED',
-  'SETTLED',
-  'UNFILLED',
-  'CANCELLED',
-  'FAILED',
-  'RECONCILIATION_REQUIRED',
-] as const;
-
-export interface ReportListFilter {
-  status?: string;
-  engine?: string;
-  tradeType?: string;
-  marketId?: string;
-  from?: string;
-  to?: string;
-  limit: number;
-  offset: number;
-}
 
 export class ReportService {
   constructor(
@@ -49,51 +27,6 @@ export class ReportService {
     private readonly providerTimeoutMs: number,
     private readonly now: () => Date,
   ) {}
-
-  async list(userId: string, f: ReportListFilter) {
-    if (f.status && !REPORT_STATUSES.includes(f.status as (typeof REPORT_STATUSES)[number])) {
-      throw new AppError('VALIDATION_FAILED', 400, 'Unknown status filter');
-    }
-    const { rows } = await this.db.query(
-      `SELECT r.id, r.status, r.engine, r.trade_type, r.market_id, r.outcome_id, r.created_at, r.closed_at, m.question,
-              p.quantity, p.cost_basis, ${REPORT_REALIZED_SQL}::text AS realized_pnl, p.fees_paid, r.forecast_id,
-              (SELECT COALESCE(SUM(quantity), 0) FROM fills WHERE report_id = r.id AND side = 'BUY') AS entry_filled_quantity
-         FROM trade_reports r JOIN markets m ON m.market_id = r.market_id LEFT JOIN positions p ON p.report_id = r.id
-        WHERE r.user_id = $1
-          AND ($2::text IS NULL OR r.status = $2) AND ($3::text IS NULL OR r.engine = $3)
-          AND ($4::text IS NULL OR r.trade_type = $4) AND ($5::text IS NULL OR r.market_id = $5)
-          AND ($6::timestamptz IS NULL OR r.created_at >= $6) AND ($7::timestamptz IS NULL OR r.created_at < $7)
-        ORDER BY r.created_at DESC LIMIT $8 OFFSET $9`,
-      [
-        userId,
-        f.status ?? null,
-        f.engine ?? null,
-        f.tradeType ?? null,
-        f.marketId ?? null,
-        f.from ?? null,
-        f.to ?? null,
-        f.limit,
-        f.offset,
-      ],
-    );
-    return rows.map((r) => ({
-      reportId: r.id,
-      label: 'PAPER / SIMULATED',
-      status: r.status,
-      engine: r.engine,
-      tradeType: r.trade_type,
-      marketId: r.market_id,
-      outcomeId: r.outcome_id,
-      question: r.question,
-      createdAt: r.created_at,
-      closedAt: r.closed_at,
-      entryFilledQuantity: r.entry_filled_quantity,
-      openQuantity: r.quantity,
-      realizedPnl: r.realized_pnl,
-      feesPaid: r.fees_paid,
-      forecastId: r.forecast_id,
-    }));
-  }
 
   async decisions(userId: string, limit: number) {
     const { rows } = await this.db.query(
@@ -344,7 +277,7 @@ export class ReportService {
           records: settlements.rows,
           correctionsRealizedPnl: toDecimalString(corrections),
         },
-        feesPaid: position ? position.fees_paid : '0',
+        feesPaid: position ? toDecimalString(dec(position.fees_paid)) : '0',
         returnOnCost:
           position && r.status === 'CLOSED' && !costIn.isZero()
             ? realized.dividedBy(costIn).toFixed(6)
@@ -361,34 +294,41 @@ export class ReportService {
   }
 
   private async assertExportRights(userId: string, marketId: string): Promise<void> {
-    const { rows } = await this.db.query<{ venue_id: string }>(
+    const { rows } = await this.db.query<{ venue_id: VenueId }>(
       'SELECT venue_id FROM markets WHERE market_id = $1',
       [marketId],
     );
-    const venue = rows[0]?.venue_id as Parameters<typeof loadDataRightsPolicy>[1] | undefined;
+    const venue = rows[0]?.venue_id;
     if (!venue) throw new AppError('NOT_FOUND', 404, 'Market not found');
-    const decision = evaluateDataRights(await loadDataRightsPolicy(this.db, venue), {
+    await this.assertVenueExport(userId, venue, await loadDataRightsPolicy(this.db, venue));
+  }
+
+  private async assertVenueExport(
+    userId: string,
+    venue: VenueId,
+    policy: VenueDataRightsPolicy | null,
+  ): Promise<void> {
+    const decision = evaluateDataRights(policy, {
       venue,
       category: 'ORDER_BOOKS',
       purpose: 'EXPORT',
       form: 'NORMALIZED',
       at: this.now(),
     });
-    if (decision.outcome !== 'ALLOW') {
-      await audit(this.db, {
-        actorType: 'USER',
-        actorId: userId,
-        subjectUserId: userId,
-        action: 'report.export_denied',
-        metadata: { venue, reasonCodes: decision.reasonCodes },
-      });
-      throw new AppError(
-        'DATA_RIGHTS_DENIED',
-        403,
-        'Export blocked: venue data-rights policy does not permit export',
-        decision,
-      );
-    }
+    if (decision.outcome === 'ALLOW') return;
+    await audit(this.db, {
+      actorType: 'USER',
+      actorId: userId,
+      subjectUserId: userId,
+      action: 'report.export_denied',
+      metadata: { venue, reasonCodes: decision.reasonCodes },
+    });
+    throw new AppError(
+      'DATA_RIGHTS_DENIED',
+      403,
+      'Export blocked: venue data-rights policy does not permit export',
+      decision,
+    );
   }
 
   private async recordExport(
@@ -396,6 +336,7 @@ export class ReportService {
     reportId: string | null,
     format: 'JSON' | 'CSV',
     scope: 'REPORT' | 'HISTORY',
+    rows?: number,
   ): Promise<void> {
     await this.db.query(
       'INSERT INTO trade_report_exports (user_id, report_id, format, scope) VALUES ($1, $2, $3, $4)',
@@ -408,7 +349,7 @@ export class ReportService {
       action: 'report.exported',
       entityType: 'trade_report',
       entityId: reportId ?? 'history',
-      metadata: { format, scope },
+      metadata: { format, scope, ...(rows !== undefined && { rows }) },
     });
   }
 
@@ -461,6 +402,8 @@ export class ReportService {
         'fill_model',
         'book_snapshot_id',
         'occurred_at',
+        'report_realized_pnl',
+        'report_fees_paid',
       ],
       view.execution.fills.map((f) => [
         view.report.reportId,
@@ -476,47 +419,51 @@ export class ReportService {
         f.fill_model_version,
         f.book_snapshot_id,
         f.occurred_at,
+        view.postTrade.realizedPnl,
+        view.postTrade.feesPaid,
       ]),
     );
   }
 
-  async exportHistoryCsv(userId: string): Promise<string> {
-    const list = await this.list(userId, { limit: 1000, offset: 0 });
-    for (const m of new Set(list.map((l) => l.marketId))) await this.assertExportRights(userId, m);
-    await this.recordExport(userId, null, 'CSV', 'HISTORY');
-    return toCsv(
-      [
-        'report_id',
-        'label',
-        'status',
-        'engine',
-        'trade_type',
-        'market_id',
-        'outcome_id',
-        'question',
-        'created_at',
-        'closed_at',
-        'entry_filled_quantity',
-        'open_quantity',
-        'realized_pnl',
-        'fees_paid',
-      ],
-      list.map((l) => [
-        l.reportId,
-        l.label,
-        l.status,
-        l.engine,
-        l.tradeType,
-        l.marketId,
-        l.outcomeId,
-        l.question,
-        l.createdAt,
-        l.closedAt,
-        l.entryFilledQuantity,
-        l.openQuantity,
-        l.realizedPnl,
-        l.feesPaid,
-      ]),
+  /** Every report that matches the filter, from one snapshot. See readHistoryExport. */
+  async exportHistoryCsv(
+    userId: string,
+    filter: HistoryFilter,
+  ): Promise<{ csv: string; rows: number; snapshotAt: string }> {
+    const history = await readHistoryExport(this.db, userId, filter);
+    for (const r of history.rights) await this.assertVenueExport(userId, r.venue, r.policy);
+    await this.recordExport(userId, null, 'CSV', 'HISTORY', history.items.length);
+    const csv = toCsv(
+      HISTORY_COLUMNS.map(([name]) => name),
+      history.items.map((l) => HISTORY_COLUMNS.map(([, value]) => value(l))),
     );
+    return { csv, rows: history.items.length, snapshotAt: history.snapshotAt };
   }
 }
+
+/** New columns go at the end, so that existing readers of the file keep working. */
+const HISTORY_COLUMNS: [name: string, value: (l: HistoryItem) => unknown][] = [
+  ['report_id', (l) => l.reportId],
+  ['label', (l) => l.label],
+  ['status', (l) => l.status],
+  ['engine', (l) => l.engine],
+  ['trade_type', (l) => l.tradeType],
+  ['market_id', (l) => l.marketId],
+  ['outcome_id', (l) => l.outcomeId],
+  ['question', (l) => l.question],
+  ['created_at', (l) => l.createdAt],
+  ['closed_at', (l) => l.closedAt],
+  ['entry_filled_quantity', (l) => l.entryFilledQuantity],
+  ['open_quantity', (l) => l.openQuantity],
+  ['realized_pnl', (l) => l.realizedPnl],
+  ['fees_paid', (l) => l.feesPaid],
+  ['venue', (l) => l.venue],
+  ['source', (l) => l.source],
+  ['data_class', (l) => l.dataClass],
+  ['category', (l) => l.category],
+  ['strategy', (l) => l.strategyId],
+  ['strategy_version', (l) => l.strategyVersion],
+  ['result', (l) => l.result],
+  ['corrections_included_in_realized', (l) => l.corrections],
+  ['open_cost_basis', (l) => l.openCostBasis],
+];

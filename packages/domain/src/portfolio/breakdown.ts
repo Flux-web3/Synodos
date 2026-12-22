@@ -93,7 +93,8 @@ export function valueSharedPositions(
   );
 }
 
-export type TradeResult = 'WIN' | 'LOSS' | 'BREAK_EVEN' | 'OPEN' | 'NO_FILL' | 'PENDING';
+export const TRADE_RESULTS = ['WIN', 'LOSS', 'BREAK_EVEN', 'OPEN', 'NO_FILL', 'PENDING'] as const;
+export type TradeResult = (typeof TRADE_RESULTS)[number];
 const ENDED_WITHOUT_FILL = new Set(['UNFILLED', 'CANCELLED', 'FAILED']);
 
 /** Exactly one result per report. `realized` includes corrections, at full stored precision. */
@@ -167,7 +168,7 @@ export interface PortfolioBreakdown {
 
 export class PortfolioInvariantError extends Error {
   constructor(
-    readonly invariant: 'I1' | 'I2' | 'I3' | 'I4' | 'I6' | 'I8',
+    readonly invariant: 'I1' | 'I2' | 'I3' | 'I4' | 'I6' | 'I8' | 'I11' | 'RESULT',
     detail: string,
   ) {
     super(`Portfolio invariant ${invariant} failed: ${detail}`);
@@ -215,7 +216,8 @@ function add(a: FigureSet, b: FigureSet): FigureSet {
 }
 const total = (sets: readonly FigureSet[]) => sets.reduce(add, EMPTY);
 
-function reportFigures(r: ReportFacts, valuation: PositionValuation | undefined): FigureSet {
+/** I1–I3: a report's ledger rows, position and corrections tell the same story. Throws otherwise. */
+export function assertReportReconciles(r: ReportFacts): void {
   const cost = r.position?.costBasis ?? ZERO;
   must(
     'I1',
@@ -225,6 +227,11 @@ function reportFigures(r: ReportFacts, valuation: PositionValuation | undefined)
   );
   must('I2', r.ledgerAmount, r.ledgerRealized.minus(cost), `cash of report ${r.reportId}`);
   must('I3', r.ledgerFees, r.position?.feesPaid ?? ZERO, `fees of report ${r.reportId}`);
+}
+
+function reportFigures(r: ReportFacts, valuation: PositionValuation | undefined): FigureSet {
+  assertReportReconciles(r);
+  const cost = r.position?.costBasis ?? ZERO;
   const open = !!r.position && !r.position.quantity.isZero();
   const saleValue = !open ? ZERO : valuation?.kind === 'PRICED' ? valuation.saleValue : null;
   const unrealized = saleValue && saleValue.minus(cost);

@@ -162,7 +162,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerMarketRoutes(app, db, provider, config.PROVIDER_TIMEOUT_MS, now);
   registerTradingRoutes(app, trading);
   registerPortfolioRoutes(app, db, provider, config.PROVIDER_TIMEOUT_MS, now);
-  registerReportRoutes(app, reportService);
+  registerReportRoutes(app, reportService, db);
   registerIntelRoutes(app, db, new SignalPaperService({ db, trading, now }), now, universe);
   registerLoopRoutes(app, db, forecasts);
 

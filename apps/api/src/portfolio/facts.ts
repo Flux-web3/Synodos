@@ -1,7 +1,6 @@
 import {
   dec,
   type PortfolioInput,
-  type ReportFacts,
   type RiskPolicy,
   type VenueDataRightsPolicy,
   type VenueId,
@@ -9,6 +8,12 @@ import {
 import { withSnapshot, type Db } from '../db/pool';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { getPortfolio, loadRiskPolicy, type PortfolioRow } from '../trading/repository';
+import {
+  REPORT_FACTS_COLUMNS,
+  REPORT_FACTS_SQL,
+  toReportFacts,
+  type ReportFactsRow,
+} from './reportFacts';
 import type { OpenPositionRow } from './valuation';
 
 export interface OpenPositionDetail extends OpenPositionRow {
@@ -29,27 +34,8 @@ export interface PortfolioFacts {
   rights: VenueDataRightsPolicy | null;
 }
 
-interface ReportRow {
-  id: string;
-  status: string;
-  market_id: string;
-  venue_id: string | null;
-  question: string;
-  strategy_id: string | null;
-  strategy_version: string | null;
-  amount: string;
-  realized: string;
-  fees: string;
-  corrections: string;
-  quantity: string | null;
-  cost_basis: string | null;
-  realized_pnl: string | null;
-  fees_paid: string | null;
-}
-
 /**
- * Everything the portfolio figures need, from ONE database snapshot. Ledger rows and corrections are
- * aggregated per report before the join, so no join can multiply an amount.
+ * Everything the portfolio figures need, from ONE database snapshot.
  */
 export async function readPortfolioFacts(
   db: Db,
@@ -80,32 +66,8 @@ export async function readPortfolioFacts(
                  FROM ledger_entries WHERE portfolio_id = $1) l`,
       [portfolio.id],
     );
-    const { rows: reports } = await tx.query<ReportRow>(
-      `WITH led AS (
-         SELECT report_id, SUM(amount) AS amount, SUM(realized_pnl) AS realized,
-                -SUM(amount) FILTER (WHERE entry_type = 'FEE') AS fees
-           FROM ledger_entries WHERE portfolio_id = $1 AND report_id IS NOT NULL GROUP BY report_id
-       ), cor AS (
-         SELECT s.report_id, SUM(s.realized_pnl_delta) AS corrections
-           FROM market_settlements s JOIN trade_reports r ON r.id = s.report_id
-          WHERE r.portfolio_id = $1 AND s.kind = 'CORRECTION' GROUP BY s.report_id
-       )
-       SELECT r.id, r.status, r.market_id, m.venue_id, m.question,
-              v.snapshot->'strategy'->>'strategyId' AS strategy_id,
-              v.snapshot->'strategy'->>'strategyVersion' AS strategy_version,
-              COALESCE(led.amount, 0)::text AS amount,
-              COALESCE(led.realized, 0)::text AS realized,
-              COALESCE(led.fees, 0)::text AS fees,
-              COALESCE(cor.corrections, 0)::text AS corrections,
-              p.quantity::text, p.cost_basis::text, p.realized_pnl::text, p.fees_paid::text
-         FROM trade_reports r
-         JOIN markets m ON m.market_id = r.market_id
-         LEFT JOIN trade_report_versions v ON v.report_id = r.id AND v.version = 1
-         LEFT JOIN led ON led.report_id = r.id
-         LEFT JOIN cor ON cor.report_id = r.id
-         LEFT JOIN positions p ON p.report_id = r.id
-        WHERE r.portfolio_id = $1 AND r.user_id = $2
-        ORDER BY r.created_at DESC, r.id`,
+    const { rows: reports } = await tx.query<ReportFactsRow>(
+      `SELECT ${REPORT_FACTS_COLUMNS} FROM ${REPORT_FACTS_SQL} x ORDER BY x.created_at DESC, x.id`,
       [portfolio.id, userId],
     );
     const { rows: openPositions } = await tx.query<OpenPositionDetail>(
@@ -135,7 +97,7 @@ export async function readPortfolioFacts(
           realized: dec(l.other_realized),
           fees: dec(l.other_fees),
         },
-        reports: reports.map(toFacts),
+        reports: reports.map(toReportFacts),
       },
       openPositions,
       recentLedger,
@@ -144,26 +106,3 @@ export async function readPortfolioFacts(
     };
   });
 }
-
-const toFacts = (r: ReportRow): ReportFacts => ({
-  reportId: r.id,
-  status: r.status,
-  venueId: r.venue_id,
-  marketId: r.market_id,
-  marketLabel: r.question,
-  strategyId: r.strategy_id,
-  strategyVersion: r.strategy_version,
-  ledgerAmount: dec(r.amount),
-  ledgerRealized: dec(r.realized),
-  ledgerFees: dec(r.fees),
-  corrections: dec(r.corrections),
-  position:
-    r.quantity === null
-      ? null
-      : {
-          quantity: dec(r.quantity),
-          costBasis: dec(r.cost_basis!),
-          realizedPnl: dec(r.realized_pnl!),
-          feesPaid: dec(r.fees_paid!),
-        },
-});
