@@ -6,7 +6,7 @@ SYN-53, SYN-54, SYN-57. Working name: Build 7, unrelated to the "Build 7" label 
 **Goal:** a trader can see where simulated profit and loss comes from, and why each trade was made, without gaps.
 
 **Audit result:** of 30 acceptance criteria, 18 are met, 9 are partly met, 2 are missing and 1 cannot be tested yet.
-Coding starts after PR #11 is on `main` and the owner has answered the decisions in section 5.
+Decisions D1–D4 are approved (section 5). **Coding has not started and waits for PR #11 to reach `main`** (section 6).
 
 ## 1. Acceptance criteria and evidence
 
@@ -68,98 +68,162 @@ Tests are in `apps/api/test/` unless a path is given.
 | 57.6 | Entry rationale unchanged by later information | Met | `reports.test.ts:77`, `:167`; `trading.test.ts:446` |
 | 57.7 | Paper/live and gross/net/estimated/realized not conflated | Met per report | `reports.test.ts:52`, `:262`. Portfolio page: see 32.3 |
 
-**Count:** met 3 + 1 + 3 + 5 + 6 = 18 of 30, partial 2 + 4 + 2 + 1 + 0 = 9, missing 1 + 0 + 1 + 0 + 0 = 2, not testable 1.
+**Count:** 18 met, 9 partly met, 2 missing, 1 not testable; 30 in total.
 
 ## 2. Scope
 
 | # | Work | Closes |
 | --- | --- | --- |
-| A | **P&L breakdowns** by venue, market and strategy in the API and on the portfolio page, under the contract in section 3 | 32.3, 32.4, 32.5 |
-| B | **History filters** for venue, category, strategy and result; mode shown as fixed PAPER; the missing status; paging | 54.4 |
-| C | **Journal and export gaps:** decision detail, timeline links, CSV source columns, complete history export, secret scan | 33.1, 33.3, 33.4, 33.5 |
+| A | **P&L breakdowns** by venue, market and strategy, with versions under each strategy, on the contract in section 3 | 32.3, 32.4, 32.5 |
+| B | **History:** filters for venue, category, strategy and result; mode shown as fixed PAPER; the missing status; paging; complete export | 54.4 |
+| C | **Journal and export gaps:** decision detail, timeline links, CSV source columns, secret scan | 33.1, 33.3, 33.4, 33.5 |
 | D | **Report snapshot v2:** exit buffer, momentum and volatility, alternative side and no-trade | 53.2, 53.3, 53.6 |
 | E | **Missing tests** for 53.1 and 53.5 | 53.1, 53.5 |
 
 **Existing faults this build fixes**
 
-- The portfolio page shows a partial unrealized total without a warning.
+- The portfolio page and the API show a partial unrealized total when a price is missing.
+- Marks do not check the age of the price.
 - `GET /portfolio` reads cash, positions and ledger in separate queries, so a concurrent trade can make them disagree.
 - `/reports/export.csv` stops at 1,000 rows without saying so.
+- History is sorted by time only and paged by offset, so reports can repeat or be skipped.
 
 **Not in this build**
 
 - AI narratives (rest of SYN-56), PDF export (SYN-55), fill alerts (SYN-34), strategy runners (SYN-30, SYN-31).
 - Real market data, new venues, multi-currency totals, performance claims. Synthetic results do not show forecasting skill.
-- Drawdown and exposure (rest of FR-056), and tax or time-period reports.
+- Drawdown and exposure (rest of FR-056), and P&L earned within a period.
 - Changes to settlement, execution, risk limits, workers or Build 6 behaviour.
 - PR #10, hosting, deployment and anything live (ADR-010).
 
-## 3. P&L reconciliation contract
+## 3. P&L contract
 
-### Definitions
+### 3.1 Definitions
 
-| Figure | Source | Rule |
+| Term | Exact definition |
+| --- | --- |
+| **Fees** | Minus the sum of `FEE` ledger amounts: every entry and exit fee charged. Shown for information. **Already inside realized and unrealized P&L** |
+| **Settlement correction** | A later change to a settled result, posted as an `ADJUSTMENT` ledger row. Sum of `realized_pnl_delta` over `CORRECTION` rows in `market_settlements`. **Already inside realized P&L**; also shown separately |
+| **Realized P&L** | Sum of `ledger_entries.realized_pnl`: sale proceeds and settlement payouts, less exit fees, less the released cost including its entry fees, plus corrections. Net of fees |
+| **Open position** | A position with quantity above zero, whatever the report status. A disputed market or a partial exit leaves it open |
+| **Open cost basis** | Sum of `cost_basis` over open positions. Includes their entry fees |
+| **Sale value** | What an open position would bring now: sold into the current bids, less exit fees, rounded once per position to 10 decimals, half-even |
+| **Unrealized P&L** | Sale value − open cost basis. Always an estimate |
+| **Net P&L** | Realized + unrealized. **Nothing else is added or subtracted** |
+
+**Void markets** return the remaining cost including entry fees. Fees still show what was charged, although the entry part was refunded.
+
+**No "gross P&L" figure.** Realized + fees is wrong for void markets and for open positions.
+
+### 3.2 Missing prices (D4)
+
+A required price is **missing** when, for any open position:
+
+- the order book or the fee schedule cannot be read in time;
+- the price is older than `maxQuoteAgeMs` in the user's risk policy, or has a time in the future;
+- the venue's data rights do not allow display;
+- the book has no bids at all.
+
+| Level | Unrealized and net |
+| --- | --- |
+| That position | `null`, with the reason |
+| Every group that contains it, and the portfolio | `null`, with "n of m positions have no price" |
+| Groups that do not contain it | shown normally |
+
+Realized P&L, fees, corrections, cost basis and cash never depend on prices and stay available. Zero, the last known price and partial
+sums are never used. With no open positions, unrealized is exactly zero.
+
+**Thin bids** are not missing: the part that cannot be sold counts as zero, as today, and the row is marked "not fully sellable" (D8).
+
+### 3.3 Result (D3)
+
+Decided from the position, in this order. Every report gets exactly one result.
+
+| Condition | Result |
+| --- | --- |
+| No position; status Unfilled, Cancelled or Failed | `NO_FILL` |
+| No position; any other status | `PENDING` |
+| Open position, even after a profitable partial exit | `OPEN` |
+| Closed position, realized P&L including corrections above / below / equal to zero | `WIN` / `LOSS` / `BREAK_EVEN` |
+
+The comparison uses the full stored value, not the rounded one. A loss of 0.001 is a loss, even if the screen shows 0.00. A correction
+can change the result; the report's history keeps both events.
+
+### 3.4 Attribution
+
+Each report has exactly one value per dimension, fixed at entry.
+
+| Dimension | Key |
+| --- | --- |
+| Venue | `markets.venue_id` (cannot change) |
+| Market | `trade_reports.market_id` |
+| Strategy (D1) | `strategy.strategyId` in entry snapshot version 1 |
+| Strategy version (D1) | `strategy.strategyVersion` in the same snapshot, shown inside its strategy |
+| Category (D2, filter only) | `market.category` in the same snapshot, never `markets.category` |
+
+A missing key goes to a visible "Unattributed" group and raises an operator warning. So does any ledger row without a report, except
+`SIMULATED_DEPOSIT`.
+
+### 3.5 Invariants
+
+Compared exactly, as decimals, with no tolerance.
+
+| # | Invariant | Level |
 | --- | --- | --- |
-| **Realized** | sum of `ledger_entries.realized_pnl` | Already net of entry and exit fees. Includes settlements and corrections |
-| **Unrealized** | one mark per open position: sale value at the current bids, less exit fees, less open cost basis | The cost basis already contains entry fees. Always an estimate |
-| **Net** | realized + unrealized | **Never subtract fees again** |
-| **Fees paid** | minus the sum of `FEE` ledger amounts | Information only: "already included in P&L" |
-| **Open cost basis** | sum over open positions | Links P&L to cash |
+| I1 | Realized = position realized + corrections | report |
+| I2 | Sum of ledger amounts = realized − open cost basis | report |
+| I3 | Fees = position `fees_paid` = sum of fees on its fills | report |
+| I4 | Cash = starting cash + realized − open cost basis | portfolio |
+| I5 | Starting cash + net = cash + total sale value, when all prices exist | portfolio |
+| I6 | For venue, market and strategy separately: sum over groups = portfolio, for realized, fees, corrections, open cost basis, number of reports and of open positions | breakdown |
+| I7 | The same for unrealized and net when all prices exist. Otherwise the portfolio is `null` if and only if at least one group is `null` | breakdown |
+| I8 | Sum over versions = their strategy, for every figure in I6 and I7 | breakdown |
+| I9 | For each filter (venue, category, strategy, trade type, status, result): totals over all its values = the unfiltered totals. Combined filters = the intersection | filters |
+| I10 | Walking all pages gives each matching report once; the page rows add up to the returned totals when nothing changes meanwhile | paging |
+| I11 | The history export holds exactly the matching reports; its columns add up to the totals of the same filter at the export's snapshot | export |
+| I12 | Realized P&L and fees in a report's JSON and CSV equal its page and its history row | export |
 
-**No "gross P&L" figure.** Realized + fees is wrong for open positions, whose entry fees are not yet realized, and for void
-markets, where the refund returns the entry fees.
+**Checked on existing synthetic test databases** with a trial query, using the application's own database role:
 
-### Identities
+- I1–I3 (position fees): no mismatch in 10,776 reports with a position, 1,526 of them corrected. For all 1,526,
+  `positions.realized_pnl` alone would be wrong.
+- I4 and I6 (realized, fees and cost basis; plus I8 and category): no mismatch in 1,307 portfolios with 11,015 reports. No key was missing.
+- Not checked yet: I5, I7, I9–I12 and the fill part of I3. They need code that does not exist.
 
-They hold exactly, as decimals with no tolerance, for every report, every group and the portfolio.
+### 3.6 Computation rules
 
-1. Ledger realized = position realized + sum of settlement corrections.
-2. Sum of ledger amounts, without the deposit = realized − open cost basis. So cash = starting cash + realized − open cost basis.
-3. Ledger fees = position fees.
-4. Starting cash + net = cash + sale value of open positions. Only when every position has a price.
-5. For each dimension and each figure: sum over groups = portfolio total.
-
-**Checked now:** a read-only query over the existing local test databases found no mismatch in identities 1–3 in 10,776 reports with
-a position, of which 1,526 had corrections. For all 1,526, `positions.realized_pnl` alone would have given the wrong result.
-This is synthetic test data. Identities 4 and 5 have not been checked.
-
-### Rules
-
-1. **One group per report and dimension.** Each ledger row belongs to one report, and each report has one market, venue and
-   strategy. Sum the ledger per report first, then join. Joining ledger rows to fills, orders or settlements multiplies them.
-2. **Same rows for total and groups.** The API computes both from one per-report result, never from two queries.
-3. **Nothing is dropped.** The starting deposit is excluded by type. Any other row without a report goes to an "Unattributed" group
-   and raises an operator warning.
-4. **One database snapshot.** Read ledger, positions and reports inside the existing `withSnapshot`. Fetch prices after it closes.
-5. **One mark per position,** computed once and reused in all three breakdowns.
-6. **Missing price:** the unrealized and net figures of that group and of the portfolio are `null`, with the number of unpriced
-   positions. Never zero and never a partial sum. Realized and fees remain available.
-7. **Too little depth to sell everything:** the unsellable part counts as zero, as today, and the row says so.
-8. **Rounding only on screen.** The API returns full decimal strings. A footer shows the portfolio total itself, not a sum of rounded rows.
-9. **A failed identity is an error.** The API returns no breakdown and logs the identity and portfolio id. It never adjusts a figure to fit.
-
-### Grouping keys
-
-| Dimension | Key | Why |
-| --- | --- | --- |
-| Venue | `markets.venue_id` | Never changes for a market |
-| Market | `trade_reports.market_id` | Two markets with the same question stay separate |
-| Strategy | `strategyId` in the frozen snapshot, without its version | Fixed at entry; separates manual from signal trades. See D1 |
+1. **Aggregate the ledger per report first, then join.** Joining ledger rows to fills, orders or corrections multiplies them.
+2. **One computation.** Totals and all breakdowns come from the same per-report rows and the same prices, in one response. Two requests
+   would use different prices and could not agree.
+3. **One database snapshot.** Read inside the existing `withSnapshot`; fetch prices after it closes. The response gives the snapshot time
+   and each price time. A trade committed later appears in the next response.
+4. **Decimals only.** Sums run in PostgreSQL `NUMERIC` or `Decimal`. The API returns full decimal strings. Rounding a sale value once per
+   position keeps later sums exact.
+5. **Rounding only on screen.** The total row shows the rounded total, not the sum of rounded rows. A note says rows may differ by a cent.
+6. **A failed invariant is an error.** I1–I4, I6 and I8 are checked on each request. On failure the API returns an error, logs the
+   invariant and portfolio id, and never adjusts a figure.
 
 ## 4. API and screens
 
 | Change | Detail |
 | --- | --- |
-| `GET /portfolio` | Keeps its fields. Unrealized `value` becomes `null` when incomplete; the web app changes in the same commit |
-| `GET /portfolio/breakdown?by=venue\|market\|strategy` | New. Rows: key, label, reports, open positions, realized, unrealized, net, fees, open cost basis, unpriced count. Also the portfolio totals |
-| `GET /reports` | New filters `venue`, `category`, `strategy`, `result`. Unknown values return 400. Returns the total count for paging |
+| `GET /portfolio` | Keeps its fields. Unrealized `value` becomes `null` when a price is missing; adds net P&L, corrections, unpriced count and snapshot time |
+| `GET /portfolio?breakdown=true` | Adds `venue`, `market` and `strategy` lists; each strategy holds its `versions`. Rows: key, label, reports, open positions, realized, unrealized, net, fees, corrections, open cost basis, unpriced count |
+| `GET /reports` | New filters `venue`, `category`, `strategy`, `strategyVersion`, `result`; returns `totals` and `nextCursor`. Malformed values return 400; a valid value without matches returns an empty list |
+| `GET /reports/export.csv` | Same filters, every row, one database snapshot. New columns at the end: venue, source, data class, category, strategy, strategy version, result, corrections, open cost basis |
 | `GET /decisions/:id` | New. Stored checks, inputs and reason codes |
-| CSV exports | New columns at the end: venue, source, data class, strategy. History export contains every row |
-| Portfolio page | Breakdown table with a venue/market/strategy switch, a total row, "estimate" and "unavailable" labels |
+| Portfolio page | Breakdown with a venue/market/strategy switch, expandable versions, total row, "estimate" and "unavailable" labels |
 | Report page | New v2 fields. A v1 report shows them as "not recorded in this report version" |
 
-Every new or changed endpoint is limited to the signed-in user and has a cross-tenant test. New fields that come from a signal
-follow the existing current-rights redaction, on screen and in exports.
+**Paging.** Sort by `created_at`, then `id`, newest first. The cursor carries both, with the time at full microsecond precision: a
+JavaScript date would cut it to milliseconds and skip rows. `offset` stays for existing callers. Pages are not one snapshot; the export is.
+
+**Date filter.** It selects trades by entry time and shows their whole-life P&L. It is not P&L earned in that period, and the page says so.
+
+**Unrealized P&L is not in the history totals or the history export.** It is an estimate at one moment. Open cost basis is there instead.
+
+**Access.** Every new or changed endpoint is limited to the signed-in user, with a cross-tenant test. New signal-derived fields follow
+the current-rights redaction on screen and in exports.
 
 ### Report snapshot v2
 
@@ -171,102 +235,141 @@ follow the existing current-rights redaction, on screen and in exports.
 - **No-trade:** the thresholds the trade had to pass, and by how much it passed. No generated text.
 - If the other side's book cannot be read, the trade is still allowed and the field is unavailable. The entry checks do not change.
 
-## 5. Decisions for the owner
+## 5. Decisions
 
-| # | Question | Recommendation |
-| --- | --- | --- |
-| D1 | What is a "strategy" in the breakdown? | The strategy id, for example `manual-probability` or `synodos-price-scalp`, with all versions together. Engine is too coarse; trade type already has its own filter |
-| D2 | Category filter: today's category or the one at entry? | The one at entry, from the frozen report. A venue can change a category later, which would move past trades |
-| D3 | What is a "result"? | Closed or settled reports: win, loss or break-even by the sign of realized P&L, including corrections. Others: open or no fill. Disputed: under review |
-| D4 | One missing price makes the whole unrealized total unavailable. Accept? | Yes. Show "unavailable: 1 of 5 positions has no price", with realized P&L still visible |
-| D5 | Unknown signal type: reject, or accept with the label "unknown"? | Keep rejecting. It is stricter and matches the rule never to invent a type. Record it as an accepted deviation from 53.4 |
-| D6 | Read the other side's order book at entry? | Yes, from the same provider, with a timeout and without blocking the trade |
-| D7 | Close SYN-57 without 57.5? | Move 57.5 to SYN-56, where an LLM first exists |
+**Approved by the owner, 22 Dec 2026**
 
-D1–D4 are needed before work A and B. D5–D7 are needed before work D or acceptance.
+| # | Decision |
+| --- | --- |
+| D1 | Strategy breakdowns group by strategy id across versions, with a drill-down to each version |
+| D2 | The category filter uses the category recorded at entry |
+| D3 | Win, loss and break-even use corrected realized net P&L, including fees and settlement corrections. Open positions remain open |
+| D4 | One missing required price makes the entire unrealized total unavailable. A partial total is never shown as complete |
+
+**Still open.** None blocks step 0.
+
+| # | Question | Recommendation | Needed before |
+| --- | --- | --- | --- |
+| D5 | Unknown signal type: reject, or accept with the label "unknown"? | Keep rejecting; record an accepted deviation from 53.4 | step 6 |
+| D6 | Read the other side's order book at entry? | Yes, with a timeout, never blocking the trade | step 6 |
+| D7 | Close SYN-57 without 57.5? | Move 57.5 to SYN-56, where an LLM first exists | acceptance |
+| D8 | Bids exist but cannot absorb the whole position: count the rest as zero with a label, or treat the price as missing? | Zero with a label, as today. It understates the value and never overstates it | step 1 |
 
 ## 6. Dependencies
 
-| Dependency | Effect |
+| Dependency | State on 22 Dec 2026 | Effect |
+| --- | --- | --- |
+| **PR #11 on `main`** | **Open, not merged.** Its four [release gates](ops/build6-release-handover.md) are open | Blocks all coding |
+| GitHub billing | Blocked | No CI, so no acceptance |
+| Decisions D5–D8 | Open | See section 5 |
+| PR #10 | Open draft, with defects | None for this build |
+| Market-data licence, AI provider, hosting | — | Not needed |
+
+## 7. Migrations and PR #10
+
+**This build needs no migration.** Confirmed as follows:
+
+| Need | Why existing tables are enough |
 | --- | --- |
-| PR #11 merged to `main` | Hard. The build uses its settlements, corrections and job queue |
-| GitHub billing | Hard for acceptance: CI cannot run until it is fixed |
-| Owner decisions D1–D7 | See section 5 |
-| PR #10 | None in function. See section 7 |
-| Market-data licence, AI provider, hosting | Not needed |
+| Breakdowns, versions, category, result | The trial query in section 3.5 ran with the application's role and existing columns |
+| Snapshot v2 | `trade_report_versions.schema_version` is free text and `snapshot` is JSON |
+| Export records | The history export uses the existing scope `HISTORY` |
+| Decision detail | `trade_decisions` already stores checks and inputs |
 
-## 7. PR #10 and migrations
+The one possible reason is an index, if step 7 shows that a large portfolio is too slow. That would be a separate owner decision.
 
-Inspected read-only at `1edfd34`. PR #10 was not changed.
+**Allocation, if a migration ever becomes necessary**
 
-**Overlap.** PR #10 does not touch reports, portfolio, trading or ledger code. Shared files are small: `apps/api/src/app.ts`,
-`apps/api/test/env.ts`, the navigation in `AppShell.tsx` and `README.md`. Against PR #11 its one text conflict is
-`docs/perf/results/small.json`.
+| Situation at merge time | This build uses | PR #10 |
+| --- | --- | --- |
+| PR #10 not merged | **0017** | moves its files to follow this build |
+| PR #10 merged, with its grants fix as 0027 | **0028** | unchanged |
 
-**Migration history**
+- **Never reserve a later number and merge first.** Tested: with a trial 0027 applied before PR #10's 0017–0026, 0017 replaced the
+  grants function and the application lost access to the 0027 table.
+- Migration 0017 of PR #10 and any other file that replaces `apply_app_grants()` or `jobs_kind_check` must carry the full current list.
+- `main` ends at 0011 and PR #11 at 0016. PR #10 has 0017–0026; its 0001–0016 are identical to PR #11's.
 
-| Branch | Last migration |
-| --- | --- |
-| `main` | 0011 |
-| PR #11 | 0016 |
-| PR #10 | 0026 (adds 0017–0026, for research tables; none changes trade or ledger tables) |
+**PR #10 cannot be merged as it is.** Its migrations stop at 0025, and even when repaired the application cannot use the new tables. Defects,
+evidence and fixes: [PR #10 migration review](ops/pr10-migration-review.md). This build does not depend on them.
 
-**Two faults found in PR #10,** confirmed by applying its migrations to a temporary local database, since deleted:
+## 8. Tests
 
-1. `0025_vie_surge_fundamental_attribution.sql` fails with a syntax error at line 65. As committed, 0017–0026 cannot be applied in full.
-2. Tables from 0021 on lose the application's read access. The migration runner ends by calling `apply_app_grants()`, which revokes
-   everything and grants back only its own list. Confirmed for two such tables.
+| # | Area | Test |
+| --- | --- | --- |
+| T1 | Reconciliation | At least 1,000 generated portfolios, fixed seed: several venues, markets, strategies and versions; partial fills and exits, wins, losses, voids, corrections, missing prices. I1–I8 exact |
+| T2 | Reconciliation, real database | One portfolio with each of those cases and a disputed market, written through the real trade and settlement paths. I1–I12 exact |
+| T3 | Fees | Net is not reduced by fees again. Entry fee only, exit fee, zero-fee, and void after a partial exit |
+| T4 | Corrections | Win → loss → win, win → void, and a correction of zero. Realized P&L, result, breakdown, filter and export all follow; position and earlier ledger rows do not change |
+| T5 | Missing prices | Each cause in 3.2. Only affected groups and the portfolio are `null`; realized P&L stays. One missing price among many; all missing; no open positions |
+| T6 | Thin bids | The remainder counts as zero and the row is marked |
+| T7 | Concurrent update, controlled | Stop the reader after its first query, commit a fill and a settlement, continue. The response equals the earlier state exactly |
+| T8 | Concurrent update, load | At least 200 breakdown reads during trades, exits, settlements and corrections. No invariant failure |
+| T9 | Paging | 1,000, 1,001 and 2,500 reports; many with the same time, some differing by microseconds. Each appears once. New trades between pages cause no repeat and no gap |
+| T10 | Export | The same 2,500 reports: all rows present and totals equal. A correction committed during the export is fully in or fully out |
+| T11 | Versions | Two versions of one strategy and the same version text in two strategies. Versions add up; registering a new version moves no old trade |
+| T12 | Category | Change a market's category after entry. The trade stays under the old one |
+| T13 | Result | Every row of 3.3, a value of ±0.0000000001, and a disputed open position |
+| T14 | Precision | 10-decimal prices and quantities, cost that does not divide evenly, values near the column limit, a sum of 10,000 tiny amounts. Exact strings; no exponent form; no JavaScript numbers |
+| T15 | Filters | Each filter alone, all pairs, and all together. I9 exact |
+| T16 | Access | Another user's reports, decisions, filters, cursors and exports are not reachable |
+| T17 | Exports | No password hash, session value, token or internal user id in any export. Withdrawn signal rights hide new fields |
+| T18 | Old reports | Stored v1 reports verify, open and export with the same hash after v2 is introduced |
+| T19 | Browser | Portfolio: complete, one price missing, thin bids, empty. Version drill-down. Filters and paging beyond one page |
 
-**How the runner behaves.** It applies any file not yet recorded, in file-name order. It accepts gaps and duplicate numbers. It refuses
-to run if an applied file was changed or removed.
+**Deliberate faults.** The tests must fail when the code is changed to: subtract fees twice; ignore corrections; join fills to ledger rows;
+treat a missing price as zero; drop an unattributed row; use today's category; use the position's realized P&L; read outside the snapshot;
+cut the cursor to milliseconds; cap the export at 1,000.
 
-**Recommendation**
+## 9. Build sequence
 
-1. **This build adds no migration.** Every grouping key, filter and result comes from existing columns, and snapshot v2 is JSON.
-2. **If one becomes unavoidable, merge order decides.** Take the next free number on `main` when merging: 0017 if this build merges first,
-   0027 if PR #10 has.
-3. **Do not reserve 0027 in advance.** If 0027 were applied first and 0017 later, 0017 would replace `apply_app_grants()` with an older
-   list, and 0027's tables would lose access on existing databases but not on new ones.
-4. **Whoever merges second renumbers.** For PR #10 this is safe on shared systems: no hosted database exists. Local databases that already
-   ran its files must be recreated. Its fault in 0025 needs a fix anyway.
-5. Any later migration that replaces `apply_app_grants()` or `jobs_kind_check` must contain the full current list.
-
-## 8. Build sequence
-
-Each step ends with all local gates passing. A later step does not start on a failing one.
+Each step ends with all local gates passing. No step starts on a failing one.
 
 | Step | Work | Finished when |
 | --- | --- | --- |
-| 0 | Branch from the updated `main`; record D1–D7 | Gates pass unchanged on the new base |
-| 1 | Reconciliation tests first | The tests for identities 1–5 exist; the breakdown tests fail because the feature is missing |
-| 2 | Domain function that groups per-report figures, then the API (A) | Step 1 tests pass; cross-tenant and concurrent-write tests pass |
-| 3 | Portfolio page (A) | Browser tests cover complete, unpriced, partly sellable and empty portfolios |
-| 4 | Filters, paging and full export (B) | Each filter tested alone and combined; an export of 1,001 or more reports is complete |
-| 5 | Journal and export gaps (C) | 33.1, 33.3, 33.4 and 33.5 each have a passing test |
-| 6 | Snapshot v2 (D) and missing tests (E) | A stored v1 report still verifies and exports; v2 has a test for every field |
-| 7 | Release check | Section 9 is complete, with evidence for each line |
+| 0 | Confirm PR #11 is on `main`; branch from it | Gates pass unchanged on the new base |
+| 1 | Domain rules: definitions, result, grouping, invariants | T1, T3–T6, T11, T13, T14 pass at domain level |
+| 2 | Portfolio API with breakdown (A) | T2 (I1–I8), T5, T7, T8, T16 pass |
+| 3 | Portfolio and dashboard pages (A) | T19 passes for the portfolio |
+| 4 | Filters, paging, totals and complete export (B) | T2 (I9–I12), T4, T9, T10, T12, T15 pass; T19 for history |
+| 5 | Journal and export gaps (C) | T16 and T17 pass; 33.1, 33.3, 33.4 and 33.5 have tests |
+| 6 | Snapshot v2 (D) and missing tests (E) | T18 passes; every v2 field, 53.1 and 53.5 have tests |
+| 7 | Deliberate faults, measurement, evidence | Sections 10 and 11 are complete |
 
-Snapshot v2 comes last because it changes a permanent record format. If it is delayed, steps 1–5 can still be released, but SYN-53 stays open.
+Snapshot v2 comes last because it changes a permanent record format. If it is delayed, steps 1–5 can be released, but SYN-53 stays open.
 
-## 9. Definition of Done
+## 10. Acceptance criteria
 
-1. Each criterion in section 1 has a passing test or a recorded owner decision (53.4, 57.5).
-2. **Reconciliation property test:** at least 1,000 generated portfolios with several venues, markets and strategies, mixing partial fills,
-   partial exits, wins, losses, voids, corrections and missing prices. Zero mismatches; exact comparison.
-3. **Database test:** identities 1–5 hold for a portfolio containing each of those cases, including disputed markets.
-4. **Concurrency test:** at least 200 reads of the breakdown during trading and settlement, each one consistent.
-5. **Deliberate faults are caught:** tests fail when fees are subtracted twice, corrections are ignored, a join multiplies rows, a missing
-   price counts as zero, or an unattributed row is dropped.
-6. Every report created before this build keeps its hash and can be opened and exported.
-7. No secret, session value or internal user id appears in any export. Withdrawn signal rights also hide the new fields.
-8. A portfolio with 1,000 reports is measured and the time recorded. The owner sets any limit from that; no capacity is claimed.
-9. `pnpm format:check`, `lint`, `typecheck`, `test`, `build` and `test:e2e` pass with no skipped or weakened test.
-10. No new migration, or one that follows section 7 and is tested on both a new and an upgraded database.
+| # | A reviewer can confirm that |
+| --- | --- |
+| A1 | Venue, market and strategy breakdowns each add up exactly to the portfolio for every figure |
+| A2 | A strategy opens to its versions, and they add up to it |
+| A3 | Net P&L is realized + unrealized, and fees are labelled "already included" |
+| A4 | A corrected settlement changes P&L, result, breakdown, filter and export in the same way, and the correction is visible |
+| A5 | With one price missing, the portfolio's unrealized and net P&L say "unavailable" with the count, and realized P&L is still shown |
+| A6 | A trade stays in its entry category after the market's category changes |
+| A7 | Each report has one result, and open positions are never a win or a loss |
+| A8 | More than 1,000 reports can be paged and exported without a missing or repeated row |
+| A9 | Figures stay consistent while trades and settlements run |
+| A10 | Rejected decisions can be opened with their checks and inputs |
+| A11 | Probability and Scalp reports show every field of SYN-53, or "unavailable" with a reason |
+| A12 | Old reports still verify, and no user sees another user's data |
 
-## 10. Release gates
+## 11. Definition of Done
 
-1. PR #11 is merged to `main` with the owner's approval, after its own release gates.
+1. A1–A12 are shown with evidence, and every criterion in section 1 has a passing test or a recorded owner decision (53.4, 57.5).
+2. T1–T19 pass with zero mismatches, and every deliberate fault is caught.
+3. `pnpm format:check`, `lint`, `typecheck`, `test`, `build` and `test:e2e` pass with no skipped or weakened test.
+4. No migration is added. If that changes, section 7 applies, with tests on a new and on an upgraded database, and owner approval.
+5. A portfolio with 1,000 and one with 2,500 reports are measured and the times recorded. The owner sets any limit; no capacity is claimed.
+6. No change to settlement, execution, risk checks or existing ledger rows. The Build 6 tests pass unchanged, except where D4 changes the
+   unrealized total or a test names the snapshot version.
+7. API documentation and the implementation log are updated. Notion shows evidence, not Done.
+
+**Release gates, in order**
+
+1. PR #11 is on `main` with the owner's approval, after its own gates.
 2. GitHub CI is green on the exact commit to be merged. Local results do not replace it.
 3. The owner reviews the breakdown page and one Probability and one Scalp report.
-4. The owner accepts D1–D7 and the evidence for each criterion. Only then do Notion items move to Done.
+4. The owner accepts the evidence and D5–D8. Only then do Notion items move to Done.
 5. The owner approves the merge. Deployment is a separate decision.
