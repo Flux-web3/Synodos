@@ -3,7 +3,7 @@ import {
   dec,
   evaluateDataRights,
   toDecimalString,
-  valueOpenPosition,
+  valueSharedPositions,
   type FeeSchedule,
   type OrderBookSnapshot,
   type PositionState,
@@ -56,8 +56,9 @@ function mayShow(policy: VenueDataRightsPolicy | null, provider: MarketDataProvi
 }
 
 /**
- * Values open positions at current bids. Each market outcome is fetched once, so positions in the same
- * outcome share one price. A failed, stale or unlicensed price is UNAVAILABLE with a reason, never zero.
+ * Values open positions at current bids. `positions` must hold EVERY open position of the portfolio in the
+ * outcomes it contains: they share one order book and its bids are counted once. A failed, stale or
+ * unlicensed price is UNAVAILABLE with a reason, never zero.
  */
 export async function valuePositions(
   deps: { provider: MarketDataProvider; timeoutMs: number; now: () => Date },
@@ -98,25 +99,33 @@ export async function valuePositions(
   await Promise.all(Array.from({ length: MAX_PARALLEL_QUOTES }, fetchNext));
 
   const now = deps.now();
-  for (const p of positions) {
-    const q = quotes.get(key(p)) ?? null;
-    let valuation: PositionValuation = { kind: 'UNAVAILABLE', reason: 'PRICE_UNAVAILABLE' };
+  const byOutcome = new Map<string, OpenPositionRow[]>();
+  for (const p of positions) byOutcome.set(key(p), [...(byOutcome.get(key(p)) ?? []), p]);
+  for (const [k, held] of byOutcome) {
+    const q = quotes.get(k) ?? null;
+    let valuations: ReadonlyMap<string, PositionValuation> = new Map();
     if (q) {
       try {
-        valuation = valueOpenPosition(
-          positionState(p),
+        valuations = valueSharedPositions(
+          held.map((p) => ({ id: p.report_id, quantity: dec(p.quantity) })),
           { bids: q.book.bids, receivedAt: q.book.provenance.receivedAt },
           q.fees,
           { now, maxQuoteAgeMs: policy.maxQuoteAgeMs },
         );
       } catch {
-        // A malformed book or fee schedule is an unusable price for this position only.
+        // A malformed book or fee schedule is an unusable price for this outcome only.
       }
     }
-    result.set(p.report_id, {
-      valuation,
-      provenance: valuation.kind === 'PRICED' ? q!.book.provenance : null,
-    });
+    for (const p of held) {
+      const valuation = valuations.get(p.report_id) ?? {
+        kind: 'UNAVAILABLE',
+        reason: 'PRICE_UNAVAILABLE',
+      };
+      result.set(p.report_id, {
+        valuation,
+        provenance: valuation.kind === 'PRICED' ? q!.book.provenance : null,
+      });
+    }
   }
   return result;
 }

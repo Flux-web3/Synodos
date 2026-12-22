@@ -1,7 +1,7 @@
 import type { BookLevel } from '../contracts/market';
-import { ZERO, type Decimal } from '../decimal';
+import { ACCOUNTING_SCALE, assertAccountingScale, dec, Decimal, sum, ZERO } from '../decimal';
 import type { FeeSchedule } from '../execution/fees';
-import { markToExecutableBid, type PositionState } from './position';
+import { EMPTY_POSITION, markToExecutableBid, type PositionState } from './position';
 
 /**
  * Portfolio P&L and its breakdowns (docs/next-build-plan.md §3).
@@ -14,24 +14,83 @@ export type UnpricedReason =
   'PRICE_UNAVAILABLE' | 'PRICE_STALE' | 'FEES_UNKNOWN' | 'DISPLAY_NOT_PERMITTED' | 'NO_BIDS';
 
 export type PositionValuation =
-  /** partial: bids could not absorb the whole position; the unsold part is worth zero. */
+  /** partial: bids could not absorb everything held in the outcome; the unsold part is worth zero. */
   | { kind: 'PRICED'; saleValue: Decimal; partial: boolean }
   | { kind: 'UNAVAILABLE'; reason: UnpricedReason };
 
-/** What an open position would bring now. Anything unknown or stale is unavailable, never zero. */
-export function valueOpenPosition(
-  position: PositionState,
+const UNIT = new Decimal(10).pow(ACCOUNTING_SCALE);
+/** A value of at most ACCOUNTING_SCALE decimals as an exact whole number of its smallest units. */
+const toUnits = (v: Decimal) => {
+  assertAccountingScale(v);
+  return BigInt(v.times(UNIT).toFixed(0));
+};
+const fromUnits = (u: bigint) => dec(u).dividedBy(UNIT);
+
+/**
+ * Splits `amount` in proportion to the quantities. Exact: the parts always add up to `amount`. Units
+ * that cannot be divided go to the largest remainders, then to the smaller id, never by input order.
+ */
+function splitByQuantity(
+  amount: Decimal,
+  positions: readonly { id: string; quantity: Decimal }[],
+): Map<string, Decimal> {
+  const total = toUnits(amount);
+  const shares = positions.map((p) => ({ id: p.id, q: toUnits(p.quantity) }));
+  const all = shares.reduce((a, s) => a + s.q, 0n);
+  const parts = shares.map(({ id, q }) => {
+    // BigInt division truncates towards zero; make it a floor so that remainders are never negative.
+    const remainder = (((total * q) % all) + all) % all;
+    return { id, units: (total * q - remainder) / all, remainder };
+  });
+  let left = total - parts.reduce((a, p) => a + p.units, 0n);
+  parts.sort((a, b) =>
+    a.remainder !== b.remainder ? (a.remainder > b.remainder ? -1 : 1) : a.id < b.id ? -1 : 1,
+  );
+  for (const p of parts) {
+    if (left === 0n) break;
+    p.units += 1n;
+    left -= 1n;
+  }
+  return new Map(parts.map((p) => [p.id, fromUnits(p.units)]));
+}
+
+/**
+ * What the open positions of ONE market outcome would bring now. They compete for the same bids, so their
+ * combined quantity is sold into the book once and the proceeds, after exit fees, are split by quantity:
+ * every contract gets the same average price. Holding one position or several of the same total size is
+ * therefore worth the same. If the bids cannot absorb the combined quantity, all of them are partial.
+ * Anything unknown or stale makes all of them unavailable, never zero.
+ */
+export function valueSharedPositions(
+  positions: readonly { id: string; quantity: Decimal }[],
   quote: { bids: readonly BookLevel[]; receivedAt: string },
   fees: FeeSchedule,
   ctx: { now: Date; maxQuoteAgeMs: number },
-): PositionValuation {
+): Map<string, PositionValuation> {
+  if (new Set(positions.map((p) => p.id)).size !== positions.length)
+    throw new RangeError('duplicate position id');
+  if (positions.some((p) => p.quantity.lessThanOrEqualTo(0)))
+    throw new RangeError('open positions must have a quantity');
+  if (positions.length === 0) return new Map();
+  const unavailable = (reason: UnpricedReason) =>
+    new Map(positions.map((p) => [p.id, { kind: 'UNAVAILABLE' as const, reason }]));
+
   const age = ctx.now.getTime() - Date.parse(quote.receivedAt);
-  if (!(age >= 0 && age <= ctx.maxQuoteAgeMs))
-    return { kind: 'UNAVAILABLE', reason: 'PRICE_STALE' };
-  if (fees.status !== 'KNOWN') return { kind: 'UNAVAILABLE', reason: 'FEES_UNKNOWN' };
-  if (quote.bids.length === 0) return { kind: 'UNAVAILABLE', reason: 'NO_BIDS' };
-  const m = markToExecutableBid(position, quote.bids, fees);
-  return { kind: 'PRICED', saleValue: m.liquidationValue, partial: !m.fullyLiquidatable };
+  if (!(age >= 0 && age <= ctx.maxQuoteAgeMs)) return unavailable('PRICE_STALE');
+  if (fees.status !== 'KNOWN') return unavailable('FEES_UNKNOWN');
+  if (quote.bids.length === 0) return unavailable('NO_BIDS');
+  const sale = markToExecutableBid(
+    { ...EMPTY_POSITION, quantity: sum(positions.map((p) => p.quantity)) },
+    quote.bids,
+    fees,
+  );
+  const partial = !sale.fullyLiquidatable;
+  return new Map(
+    [...splitByQuantity(sale.liquidationValue, positions)].map(([id, saleValue]) => [
+      id,
+      { kind: 'PRICED' as const, saleValue, partial },
+    ]),
+  );
 }
 
 export type TradeResult = 'WIN' | 'LOSS' | 'BREAK_EVEN' | 'OPEN' | 'NO_FILL' | 'PENDING';
@@ -221,9 +280,9 @@ function assertSame(
   whole: FigureSet,
   what: string,
 ): void {
-  const sum = total(parts);
-  for (const f of SUMMED) must(invariant, sum[f], whole[f], `${f} by ${what}`);
-  if (sum.reports !== whole.reports || sum.openPositions !== whole.openPositions)
+  const added = total(parts);
+  for (const f of SUMMED) must(invariant, added[f], whole[f], `${f} by ${what}`);
+  if (added.reports !== whole.reports || added.openPositions !== whole.openPositions)
     throw new PortfolioInvariantError(invariant, `report count by ${what}`);
 }
 

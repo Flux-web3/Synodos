@@ -10,7 +10,7 @@ import type { MarketDataProvider } from '@synodos/venues';
 import { audit } from '../audit';
 import type { Db } from '../db/pool';
 import { AppError } from '../errors';
-import { markView, valuePositions } from '../portfolio/valuation';
+import { markView, valuePositions, type OpenPositionRow } from '../portfolio/valuation';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { loadRiskPolicy } from '../trading/repository';
 import { toCsv } from './csv';
@@ -241,23 +241,27 @@ export class ReportService {
     // Same valuation as the portfolio page, so one position never has two different estimates.
     let mark: unknown = null;
     if (opts.mark && position && !dec(position.quantity).isZero()) {
-      const open = {
-        ...position,
-        report_id: r.id,
-        market_id: r.market_id,
-        outcome_id: r.outcome_id,
-      };
-      const [rights, policy] = await Promise.all([
+      // Every open position in this outcome: they compete for the same bids.
+      const [{ rows: held }, rights, policy] = await Promise.all([
+        this.db.query<OpenPositionRow>(
+          `SELECT report_id, market_id, outcome_id, quantity, cost_basis, realized_pnl, fees_paid
+             FROM positions
+            WHERE user_id = $1 AND portfolio_id = $2 AND market_id = $3 AND outcome_id = $4 AND quantity > 0`,
+          [userId, r.portfolio_id, r.market_id, r.outcome_id],
+        ),
         loadDataRightsPolicy(this.db, this.provider.venue),
         loadRiskPolicy(this.db, userId),
       ]);
-      const valued = await valuePositions(
-        { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
-        [open],
-        rights,
-        policy,
-      );
-      mark = markView(open, valued.get(r.id));
+      const open = held.find((h) => h.report_id === r.id);
+      if (open) {
+        const valued = await valuePositions(
+          { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
+          held,
+          rights,
+          policy,
+        );
+        mark = markView(open, valued.get(open.report_id));
+      }
     }
 
     const expectedAvg = snapshot.order.expectedAveragePrice;

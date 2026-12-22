@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { dec, toDecimalString, ZERO, type Decimal } from '@synodos/domain';
+import {
+  dec,
+  EMPTY_POSITION,
+  markToExecutableBid,
+  toDecimalString,
+  ZERO,
+  type Decimal,
+} from '@synodos/domain';
 import { createSyntheticMarketData, type MarketDataProvider } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
 import { runWorkerOnce } from '../src/intel/jobs';
@@ -337,6 +344,44 @@ describe('portfolio breakdown on real trade data', () => {
       expect(rowFor(v, m).partiallyPricedPositions).toBe(1);
       expect(v.positions[0]!.mark).toMatchObject({ kind: 'ESTIMATE', fullyLiquidatable: false });
       expect(dec(v.netPnl!).lessThan(dec(full.netPnl!))).toBe(true);
+    } finally {
+      faults.delete(m);
+    }
+  });
+
+  it('several positions in one outcome share its bids, on the portfolio and on each report page', async () => {
+    const { client } = await registeredClient(t.app);
+    const m = nextMarket();
+    const ids = [
+      await buy(client, m),
+      await buy(client, m),
+      await buy(client, m, { quantity: '20' }),
+    ];
+    await exit(client, ids[1]!, '4'); // 10, 6 and 20 left
+    const other = nextMarket();
+    await buy(client, other);
+    const before = await view(client);
+    faults.set(m, 'THIN'); // one contract wanted, 36 held
+    try {
+      const v = await view(client);
+      reconcile(v);
+      const bid = (await inner.getOrderBook(m, 'yes')).bids[0]!.price;
+      const whole = markToExecutableBid(
+        { ...EMPTY_POSITION, quantity: dec('36') },
+        [{ price: bid, quantity: '1' }],
+        await inner.getFeeSchedule(m),
+      ).liquidationValue;
+      const marks = v.positions.filter((p) => p.market_id === m);
+      expect(marks).toHaveLength(3);
+      expect(marks.reduce((a, p) => a.plus(dec(p.mark.liquidationValue!)), ZERO).toFixed()).toBe(
+        whole.toFixed(),
+      );
+      expect(rowFor(v, m)).toMatchObject({ openPositions: 3, partiallyPricedPositions: 3 });
+      expect(rowFor(v, other)).toEqual(rowFor(before, other));
+      for (const p of marks) {
+        const report = (await client.get(`/reports/${p.report_id}`)).json();
+        expect(report.postTrade.mark).toEqual(p.mark);
+      }
     } finally {
       faults.delete(m);
     }
