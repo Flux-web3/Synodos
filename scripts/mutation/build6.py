@@ -7,8 +7,9 @@ Each --checkout is a separate, installed and built working copy (default: this o
 them and run in parallel, each checkout on its own *_test databases. Rules:
   * a mutant must match its anchor exactly once, or the campaign aborts (nothing is "killed" by a typo);
   * every checkout must be GREEN unmutated first;
-  * KILLED needs at least one test that RAN and failed. A run where no test executed (compile, import or
-    environment error) is INVALID, never a kill;
+  * KILLED needs at least one test that ran and failed an ASSERTION. If tests failed only by throwing or timing
+    out the result is ERRORED (investigated by hand, never counted as a kill). A run where no test executed
+    (compile, import or environment error) is INVALID;
   * a mutant that survives its target file is re-run against the whole package suite before it is SURVIVED;
   * the original is restored from a backup copy taken before the first mutation (never from Git) and its
     SHA-256 is verified after every mutant.
@@ -72,6 +73,7 @@ MUTANTS = [
     ('S3', STL, "if (head.event_id !== eventId) return { ...out, skipped: 'SUPERSEDED' };", '', 'a job for a superseded event is not skipped'),
     ('S4', STL, "if (viaProposition) return 'SKIPPED';", '', 'cross-path report not skipped'),
     ('S5', STL, "const realized = dec(p.realized_pnl).plus(target.realizedPnl);", 'const realized = target.realizedPnl;', 'settlement discards P&L realized by an earlier partial exit'),
+    ('S7', STL, '[marketId, eventId, [...visited], BATCH],', '[marketId, eventId, [...done, ...visited], BATCH],', 'a correction overtaking a settlement in progress is lost'),
     ('S6', STL, 'const realized = dec(p.realized_pnl).plus(priorCorrections).plus(delta);', 'const realized = dec(p.realized_pnl).plus(delta);', 'corrected P&L on the timeline omits earlier corrections'),
     # --- forecasts
     ('F1', FCS, 'WHERE f.id = $1 AND f.user_id = $2`,\n    [forecastId, userId],', 'WHERE f.id = $1 AND $2::uuid IS NOT NULL`,\n    [forecastId, userId],', "an entry may use another user's forecast"),
@@ -110,7 +112,8 @@ def suite(co, shard, pkg, files):
         except ValueError:
             return {'ran': 0, 'failed': [], 'log': (r.stdout + r.stderr)[-600:]}
     tests = [t for s in d['testResults'] for t in s['assertionResults'] if t['status'] in ('passed', 'failed')]
-    bad = [{'test': t['fullName'], 'why': (t['failureMessages'] or ['?'])[0].split('\n')[0][:200]} for t in tests if t['status'] == 'failed']
+    bad = [{'test': t['fullName'], 'why': (t['failureMessages'] or ['?'])[0].split('\n')[0][:200],
+            'assertion': any(x.startswith('AssertionError') for x in t['failureMessages'])} for t in tests if t['status'] == 'failed']
     broken = [s['message'][:300] for s in d['testResults'] if s['status'] == 'failed' and not s['assertionResults']]
     return {'ran': len(tests), 'failed': bad, 'log': ' | '.join(broken)}
 
@@ -132,7 +135,7 @@ def one(co, shard, m, backup):
     finally:
         shutil.copyfile(backup, path)
     assert sha(read(path)) == sha(orig), f'{mid}: restore failed'
-    status = 'KILLED' if r['failed'] else 'SURVIVED' if r['ran'] and not r['log'] else 'INVALID'
+    status = 'KILLED' if any(f['assertion'] for f in r['failed']) else 'ERRORED' if r['failed'] else 'SURVIVED' if r['ran'] and not r['log'] else 'INVALID'
     line = text[:text.index(old)].count('\n') + 1
     print(f"{mid:4} {status:9} {rel.split('/')[-1]}:{line} {what} [{len(r['failed'])}/{r['ran']} failed, {scope}, {time.time()-t:.0f}s]", flush=True)
     return {'id': mid, 'file': rel, 'line': line, 'breaks': what, 'status': status, 'scope': scope, 'testsRun': r['ran'],
@@ -189,7 +192,7 @@ def main():
             res = [r for f in [ex.submit(worker, i) for i in range(len(cos))] for r in f.result()]
     order = [m[0] for m in MUTANTS]
     res.sort(key=lambda r: order.index(r['id']))
-    tally = {s: sum(r['status'] == s for r in res) for s in ('KILLED', 'SURVIVED', 'INVALID')}
+    tally = {s: sum(r['status'] == s for r in res) for s in ('KILLED', 'ERRORED', 'SURVIVED', 'INVALID')}
     print(json.dumps(tally))
     if a.out:
         head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=cos[0], capture_output=True, text=True).stdout.strip()

@@ -100,7 +100,9 @@ export async function settleMarket(
     }
   }
 
-  // 2. Reports already settled through this path whose effective resolution changed.
+  // 2. Reports already settled through this path whose effective resolution changed. Tracked separately from
+  // step 1: a report skipped there because an older event's job settled it meanwhile needs correcting here.
+  const visited = new Set<string>();
   for (;;) {
     const { rows } = await db.query<{ report_id: string }>(
       `SELECT DISTINCT s.report_id FROM market_settlements s
@@ -108,11 +110,11 @@ export async function settleMarket(
           AND NOT EXISTS (SELECT 1 FROM market_settlements x WHERE x.report_id = s.report_id AND x.resolution_event_id = $2)
           AND NOT (s.report_id = ANY ($3::uuid[]))
         ORDER BY s.report_id LIMIT $4`,
-      [marketId, eventId, [...done], BATCH],
+      [marketId, eventId, [...visited], BATCH],
     );
     if (rows.length === 0) break;
     for (const r of rows) {
-      done.add(r.report_id);
+      visited.add(r.report_id);
       const res = await withTransaction(db, async (tx) => {
         await ctx.fence(tx);
         return correctOne(tx, r.report_id, marketId, eventId);

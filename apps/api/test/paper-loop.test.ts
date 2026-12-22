@@ -925,7 +925,7 @@ describe('C. SYNTHETIC resolution and settlement (SYN-32, SYN-52)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------
-describe('C2. execution vs resolution race (no fill may commit after a resolution event)', () => {
+describe('C2. races with resolution events (no fill after a resolution; no lost correction)', () => {
   // Generated `u-mock-*` markets of the "small" SYNTHETIC universe: used by no other test, one per test.
   const env = { DATABASE_URL: DB_URL, INTEL_UNIVERSE: 'small' };
   const fresh = createIntelUniverse('small')
@@ -1109,6 +1109,60 @@ describe('C2. execution vs resolution race (no fill may commit after a resolutio
       expect((await order(e.orderId)).status).toBe('FILLED');
       await drain(w.db, ['SETTLE_MARKET'], w.app.intel.handlers);
       expect(await reportStatus(e.reportId)).toBe('SETTLED');
+    } finally {
+      await blocker.query('ROLLBACK').catch(() => undefined);
+      blocker.release();
+      await w.close();
+    }
+  });
+
+  it('a correction that overtakes a settlement in progress is still applied, not lost', async () => {
+    const m = nextMarket();
+    const w = await makeApp({ now, env: { ...env, INTEL_PIPELINE_MODE: 'off' } });
+    const blocker = await admin.connect();
+    /** Poll until exactly n backends of this database wait for a row lock. */
+    const rowWaiters = async (n: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const waiting = await count(
+          admin,
+          `SELECT count(*) AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (waiting === n) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error(`${n} row-lock waiters never seen`);
+    };
+    const settle = () => drain(w.db, ['SETTLE_MARKET'], w.app.intel.handlers);
+    try {
+      const { client, userId } = await registeredClient(w.app);
+      const e = await entry(client, m, { ...buy, ...estimate });
+      expect(e.json()).toMatchObject({ execution: 'COMPLETED', reportStatus: 'OPEN' });
+      const reportId = e.json().reportId as string;
+      const held = await position(reportId);
+      const first = await resolve(m, 'RESOLVED', 'yes');
+      // Stop the first settlement after it locked the report and read the head: it needs the position.
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM positions WHERE report_id = $1 FOR UPDATE', [reportId]);
+      const old = settle();
+      await rowWaiters(1);
+      // The correction commits; its own job starts while the report still looks unsettled.
+      await resolve(m, 'RESOLVED', 'no', first);
+      const corrected = settle();
+      await rowWaiters(2);
+      await blocker.query('COMMIT');
+      await Promise.all([old, corrected]);
+      const { rows } = await t.db.query<{ kind: string; basis: string; payout_delta: string }>(
+        `SELECT kind, basis, payout_delta::text FROM market_settlements WHERE report_id = $1 ORDER BY id`,
+        [reportId],
+      );
+      expect(rows.map((r) => [r.kind, r.basis])).toEqual([
+        ['SETTLEMENT', 'WON'],
+        ['CORRECTION', 'LOST'],
+      ]);
+      expect(dec(rows[1]!.payout_delta).equals(dec(held.quantity).negated())).toBe(true);
+      // The effective outcome is a loss: cash = deposit − cost.
+      expect((await cash(userId)).equals(dec('10000').minus(dec(held.cost_basis)))).toBe(true);
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined);
       blocker.release();
