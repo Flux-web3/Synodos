@@ -171,6 +171,10 @@ test('interrupted update (server error, then a dropped connection) keeps the wor
   const before = await page.evaluate(
     async () => (await navigator.serviceWorker.getRegistration())!.active!.scriptURL,
   );
+  // From the static offline page (no app JavaScript), like the upgrade test: the app's own register('/sw.js')
+  // could otherwise re-install the worker during the last navigation, and with Playwright's worker routing on
+  // that navigation sometimes never starts (7 of 50 runs; 0 of 300 without routing).
+  await page.goto('/offline.html');
   for (const fail of ['500', 'abort'] as const) {
     const url = `/sw.js?v=broken-${fail}`;
     await c.route(`**${url}`, (r) =>
