@@ -1,12 +1,12 @@
 # Next build — reports and portfolio completion (specification)
 
-**22 Dec 2026. Specification only; nothing is implemented.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
+**22 Dec 2026. Specification; steps 1–3 are implemented on the local branch `feat/portfolio-breakdown`.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
 SYN-53, SYN-54, SYN-57. Working name: Build 7, unrelated to the "Build 7" label inside draft PR #10.
 
 **Goal:** a trader can see where simulated profit and loss comes from, and why each trade was made, without gaps.
 
 **Audit result:** of 30 acceptance criteria, 18 are met, 9 are partly met, 2 are missing and 1 cannot be tested yet.
-Decisions D1–D4 are approved (section 5). **Coding has not started and waits for PR #11 to reach `main`** (section 6).
+The audit describes the state before step 1. Decisions D1–D8 are approved (section 5).
 
 ## 1. Acceptance criteria and evidence
 
@@ -64,7 +64,7 @@ Tests are in `apps/api/test/` unless a path is given.
 | 57.2 | First fill maps to exactly one report | Met | Foreign keys; `paper-loop.test.ts:401`, `:494`, `:587` |
 | 57.3 | Partial fills/exits, cancelled and unknown orders represented | Met | `trading.test.ts:161`, `:446`; `audit-regressions.test.ts:131`, `:199` |
 | 57.4 | Report totals reconcile to orders, fills, fees and ledger | Met per report | `audit-regressions.test.ts:89`; `paper-loop.test.ts:1438`. Portfolio level: see 32.5 |
-| 57.5 | LLM outage does not prevent report creation | **Not testable yet** | No LLM exists, so nothing can fail. Test it with SYN-56 |
+| 57.5 | LLM outage does not prevent report creation | **Moved to SYN-56** (D7) | No LLM exists, so nothing can fail |
 | 57.6 | Entry rationale unchanged by later information | Met | `reports.test.ts:77`, `:167`; `trading.test.ts:446` |
 | 57.7 | Paper/live and gross/net/estimated/realized not conflated | Met per report | `reports.test.ts:52`, `:262`. Portfolio page: see 32.3 |
 
@@ -133,7 +133,7 @@ A required price is **missing** when, for any open position:
 Realized P&L, fees, corrections, cost basis and cash never depend on prices and stay available. Zero, the last known price and partial
 sums are never used. With no open positions, unrealized is exactly zero.
 
-**Thin bids** are not missing: the part that cannot be sold counts as zero, as today, and the row is marked "not fully sellable" (D8).
+**Thin bids** are not missing: the part that cannot be sold counts as zero, as today, and the valuation is labelled partial (D8).
 
 ### 3.3 Result (D3)
 
@@ -246,22 +246,18 @@ the current-rights redaction on screen and in exports.
 | D3 | Win, loss and break-even use corrected realized net P&L, including fees and settlement corrections. Open positions remain open |
 | D4 | One missing required price makes the entire unrealized total unavailable. A partial total is never shown as complete |
 
-**Still open.** None blocks step 0.
-
-| # | Question | Recommendation | Needed before |
-| --- | --- | --- | --- |
-| D5 | Unknown signal type: reject, or accept with the label "unknown"? | Keep rejecting; record an accepted deviation from 53.4 | step 6 |
-| D6 | Read the other side's order book at entry? | Yes, with a timeout, never blocking the trade | step 6 |
-| D7 | Close SYN-57 without 57.5? | Move 57.5 to SYN-56, where an LLM first exists | acceptance |
-| D8 | Bids exist but cannot absorb the whole position: count the rest as zero with a label, or treat the price as missing? | Zero with a label, as today. It understates the value and never overstates it | step 1 |
+| D5 | Unknown signal types are rejected. Accepted deviation from 53.4 |
+| D6 | The other side's order book is captured at entry when available. It never blocks a trade |
+| D7 | The AI outage test (57.5) moves to SYN-56, where AI is introduced |
+| D8 | Thin bids: the unfilled part is valued at zero and the valuation is labelled partial. With no bids at all, the price is unavailable |
 
 ## 6. Dependencies
 
 | Dependency | State on 22 Dec 2026 | Effect |
 | --- | --- | --- |
-| **PR #11 on `main`** | **Open, not merged.** Its four [release gates](ops/build6-release-handover.md) are open | Blocks all coding |
+| **PR #11 on `main`** | **Open, not merged.** Its four [release gates](ops/build6-release-handover.md) are open | Blocks the merge, not the coding. Steps 1–3 are built on `feat/portfolio-breakdown`, on top of PR #11's head, because `market_settlements` exists only there |
 | GitHub billing | Blocked | No CI, so no acceptance |
-| Decisions D5–D8 | Open | See section 5 |
+| Decisions D1–D8 | Approved | — |
 | PR #10 | Open draft, with defects | None for this build |
 | Market-data licence, AI provider, hosting | — | Not needed |
 
@@ -371,5 +367,5 @@ Snapshot v2 comes last because it changes a permanent record format. If it is de
 1. PR #11 is on `main` with the owner's approval, after its own gates.
 2. GitHub CI is green on the exact commit to be merged. Local results do not replace it.
 3. The owner reviews the breakdown page and one Probability and one Scalp report.
-4. The owner accepts the evidence and D5–D8. Only then do Notion items move to Done.
+4. The owner accepts the evidence. Only then do Notion items move to Done.
 5. The owner approves the merge. Deployment is a separate decision.

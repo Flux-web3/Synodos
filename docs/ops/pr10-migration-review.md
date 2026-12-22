@@ -15,6 +15,7 @@ as the application role `synodos_app`. Repairs were tried in a scratch copy only
 | M1 | Blocks | **0025 is not valid SQL.** Lines 59–91 repeat the end of the file after it is complete. Error: `syntax error at or near ")"` | Delete lines 59–91. Editing in place is safe: the file can never have been applied |
 | M2 | Blocks | **Eight tables lose all application access.** 0021, 0022 and 0024–0026 grant access once, but the runner then calls `apply_app_grants()`, which revokes everything and restores only the list in 0017 | Add a new migration that replaces `apply_app_grants()` with the full list (section 2). Do not edit 0017 |
 | M3 | Blocks | **Two queries are refused even with correct grants.** `fundamentalEvents.ts:321` uses `FOR SHARE` on `intel_source_rights`, and `:695` uses `FOR UPDATE` on `intel_events`. PostgreSQL requires an UPDATE right for both, which the role rightly lacks | Remove both row locks and rely on the advisory locks. All callers already take them first, and adding a rights version takes the same lock. Do not grant UPDATE on these append-only tables |
+| M6 | High | **A repeated surge request is refused with 409** although nothing changed, as soon as one event matches (section 3) | Compare the fields, not the JSON text |
 | M4 | Process | **The database tests cannot have passed on this head.** Set-up fails at 0025 before the first test. The recorded CI jobs also failed, within two seconds | Run all gates after the fixes |
 | M5 | Maintenance | 0017 drops the comments in `apply_app_grants()` that explain its security rules | Restore them in the new migration |
 
@@ -45,15 +46,20 @@ PR #10's own six test files for these features, 60 tests:
 | M1 | 33 | 27 |
 | M1, M2 | 41 | 19 |
 | M1, M2, M3 | 53 | **7** |
+| M1, M2, M3 and the test and code fixes below | 60 | 0 |
 
-The last seven are outside the migrations and need work by the author of PR #10:
+With every fix in section 6, the **whole API test suite passes: 323 of 323**. Format, lint and typecheck pass too. Build, browser tests and
+CI were not run.
 
-- Four event-study tests insert text that is not a valid SHA-256 value, so the database rejects the test data.
-- The surge handoff test gets 409 instead of 200.
-- The unzoned-timestamp test expects a different error message.
-- The paginated ingestion test counts 9 instead of 2.
+Causes of the seven failures, and one more that only the full suite shows:
 
-The causes of the last three were not investigated. The rest of PR #10's tests were not run.
+| Tests | Cause | Kind |
+| --- | --- | --- |
+| Four in `event-study.integration.test.ts` | `hash()` repeats a letter 64 times. For `g` to `m` this is not a SHA-256 value, so the database rejects it | Test |
+| Surge handoff: 409 on retry | `vieSurgeAttribution.ts:370` compares `JSON.stringify` texts. `jsonb` does not keep key order, so an identical retry with at least one event looks changed | **Product defect (M6)** |
+| Unzoned timestamp | The input schema rejects the value first, with its own message | Test |
+| Paginated ingestion: 9 instead of 2 | It counts every event in a database shared with other tests | Test |
+| `no-live-path.test.ts` | The new route `POST /fundamental/event-studies` is not in the reviewed route list | Test, after review |
 
 ## 4. Other checks
 
@@ -77,14 +83,25 @@ and is not ready, and its migration run refuses to start. Tested.
 - 0018 briefly locks the `jobs` table, checks every row and builds an index. Apply it with workers stopped.
 - After 0018, queued `INGEST_FUNDAMENTAL_EVENTS` jobs would block a return to the old list of job kinds.
 
-## 6. Steps before PR #10 can be merged
+## 6. Remediation plan
 
-1. Merge PR #11 first, then update PR #10. GitHub reports a conflict.
-2. Delete lines 59–91 of 0025 (M1).
-3. Add the grants migration as **0027** (M2), or as the number after its last file if it was renumbered.
-4. Replace the two row locks (M3) and test that a revoked right stops a concurrent write.
-5. Add the new tables to the lockdown and runtime-role scripts.
-6. Fix the seven remaining tests without weakening a check.
-7. Pass all gates locally and in CI, on a new and on an upgraded database.
+All changes are listed here. Changes 1–8 were tried in the scratch copy. PR #10 itself is unchanged.
 
-Local databases that already ran 0017–0024 can continue: those files do not change unless PR #10 is renumbered. No hosted database exists.
+| # | File | Change |
+| --- | --- | --- |
+| 1 | `migrations/0025_…attribution.sql` | Delete lines 59–91 |
+| 2 | `migrations/0027_grants.sql` (new) | Replace `apply_app_grants()` with the full list of section 2. Also restore 0016's comments (not in the trial) |
+| 3 | `src/intel/fundamentalEvents.ts:321`, `:695` | Remove `FOR SHARE` and `FOR UPDATE`; the advisory locks stay |
+| 4 | `src/intel/vieSurgeAttribution.ts:370` | Compare length, `sourceId` and `version` of each entry instead of the text |
+| 5 | `test/event-study.integration.test.ts:13` | Make `hash()` return a real SHA-256 value |
+| 6 | `test/fundamental-events.test.ts:142` | Expect the schema error for `firstSeenAt` |
+| 7 | `test/fundamental-events.test.ts:1210`–`1216` | Count only this test's source |
+| 8 | `test/no-live-path.test.ts` | Add the new route **after reviewing it**: it needs a session and creates research rows, no order or money |
+| 9 | Lockdown and runtime-role scripts | Add the new tables. Not tried yet |
+| 10 | New test | A right revoked during a write stops that write, now that the row locks are gone. Not tried yet |
+
+Order: merge PR #11 first, then update PR #10. The only text conflict with PR #11 is
+`docs/perf/results/small.json`. Then apply 1–10 and pass all gates
+locally and in CI, on a new and on an upgraded database. If a later migration number is already used, renumber 0027.
+
+Local databases that already ran 0017–0024 can continue. No hosted database exists.
