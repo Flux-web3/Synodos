@@ -44,6 +44,7 @@ the web and the API variables. They are server-only and covered by the bundle sc
 | `MAIL_TRANSPORT` | PUB | `console` | `memory` | `console` → `deliverable=false` | Reset requests return 503; UI says email is unavailable |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | OPT | `10` | test values | `10` | Shared Postgres buckets per client IP |
 | `RECONCILE_INTERVAL_MS`, `ORDER_*_TTL_MS` | OPT | defaults | defaults | **defaults (unchanged)** | Request-triggered sweep cadence = interval |
+| `INTEL_PIPELINE_MODE` | PUB | `inline` | `inline` | **`worker`**, with a worker process on its own host | [hosting-configuration.md](hosting-configuration.md) §3 and §5 list the worker's own variables |
 | `LOG_LEVEL` | OPT | `info` | `silent` / `warn` | `info` | Credential redaction (top level and nested) |
 
 Project settings:

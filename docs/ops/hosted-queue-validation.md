@@ -40,7 +40,8 @@ Raw: `docs/perf/results/paper-queues-rtt{2,5,20}.json`, `stress-2500-runrtt{0,2,
 time limit before the settlement part.
 
 **Two limits of these numbers:**
-- **The planned hosting has no worker.** It runs jobs inside web requests (`INTEL_PIPELINE_MODE=inline`), with 2–3 database
+- **The hosting planned in November has no worker**; [hosting-configuration.md](hosting-configuration.md) now recommends one.
+  Without it the app runs jobs inside web requests (`INTEL_PIPELINE_MODE=inline`), with 2–3 database
   connections per instance and at most 30 s per request ([matrix](staging-environment-matrix.md)). A queue limit above the
   connection count gains nothing within one instance. The proposition figures assume three always-on workers and do not
   apply to that setup, which has not been measured.

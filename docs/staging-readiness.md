@@ -17,7 +17,7 @@
 >   fallback, to be verified first.
 
 **Status: hosted staging is NOT provisioned and is BLOCKED at $0.** *22 Dec 2026:* a Vercel project now exists, but its only
-deployment failed and it has no variables or database ([cause and fix](ops/staging-operations-runbook.md)).
+deployment failed and it has no variables or database ([state, configuration and go-live list](ops/hosting-configuration.md)).
 
 
 - **B1:** Vercel Hobby is limited to non-commercial personal use.
@@ -64,7 +64,7 @@ Paper only and synthetic data only. No venue connection, credential or live path
 | --- | --- |
 | Serverless request handler (no listen, memoised init, fail-closed 503, no timers) | **Implemented and locally tested** (`serverless.test.ts`) |
 | Single-project embedded API: full journey | **Implemented and locally tested** (E2E embedded mode; also in CI) |
-| Vercel packaging (API bundle, migrations, dependencies traced into functions) | **Implemented; trace manifest verified locally. Unverified on Vercel** |
+| Vercel packaging (API bundle, migrations, dependencies traced into functions) | **Implemented; tested locally** since 22 Dec 2026 with Vercel's own builder and a test that starts the API from the packaged files. The earlier "verified" claim was wrong: transitive dependencies were missing. Unverified on Vercel |
 | `vercel.json` (install, build order, daily cron, duration) | **Implemented and validated by tests. Unverified on Vercel** |
 | Reconciliation without timers (request-triggered + bearer trigger through the gate) | **Implemented and locally tested** (mutation-checked) |
 | Shared rate limiting across instances (migration 0011) | **Implemented and locally tested** (cross-instance + concurrency; mutation-checked) |

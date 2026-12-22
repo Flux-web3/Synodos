@@ -533,10 +533,17 @@ SHA-256.
 | Secret scan, full history | gitleaks v8.24.2 | 0: no leaks |
 | E2E, HTTP | `pnpm test:e2e` | 0: 79 |
 | E2E, embedded | `E2E_API_MODE=embedded pnpm test:e2e` | 0: 66, 1 skipped (it tests the separate API, which this mode lacks) |
-| E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 |
+| E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 (9 since `4fee102`) |
 
-Only documentation, the mutation results, benchmark results and the read-only `scripts/db/paper-queue-health.sql` changed
-after that commit.
+Until `af6dc85`, only documentation, the mutation results, benchmark results and the read-only `scripts/db/paper-queue-health.sql` changed
+after it.
+
+**Packaging fix, `4fee102` (22 Dec 2026).** Vercel's own builder, run offline, showed that the function package lacked the API's
+transitive dependencies: every API call would have answered 502 on a serverless host. `apps/web/next.config.ts` now includes them.
+A new test starts the API from the packaged files alone; it fails on the earlier configuration (`Cannot find module 'avvio'`).
+Rerun on `4fee102`, all passed: format, lint, typecheck, unit, scripts, migrations, lockdown, build, audit, secret scan, API
+integration (287, and 287 through the pooler), E2E 79 / 66 + 1 skipped / 9. Not rerun: the two provider emulations and the mutation
+campaign, because the API code did not change.
 
 Checked once, at `624ae0a` (migrations unchanged since):
 - **Upgrade 0014 → 0016** on a database filled by PR #9's own tests: 14 reports, and every order, ledger entry, fill
@@ -581,7 +588,8 @@ Checked once, at `624ae0a` (migrations unchanged since):
   run was repeated, with latency added. Settlement itself was measured old against new
   ([perf/README.md](perf/README.md)).
 - **Vercel:** the owner connected a project on 22 Dec 2026. Its first deployment, of `main`, failed on a project setting
-  ([ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2a). Nothing hosted works yet.
+  ([ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2a). Nothing hosted works yet. Production is blocked:
+  [ops/hosting-configuration.md](ops/hosting-configuration.md) §7.
 - Nothing has been measured on a hosted database: none exists. Plan:
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
 - Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:

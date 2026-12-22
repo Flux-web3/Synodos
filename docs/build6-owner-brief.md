@@ -100,8 +100,9 @@ Falling behind was safe in every run: no lost, duplicated or dead jobs, and no f
 
 - **No hosted SYNODOS database exists**, so nothing has been measured on one. Plan, stop rules and decision rules:
   [hosted-queue-validation.md](ops/hosted-queue-validation.md).
-- **The planned hosting runs jobs inside web requests**, without workers, with 2–3 database connections and at most 30 s per
-  request. The figures of §2 (worker rows) and §3 do not apply to it. Either add a worker process or measure that setup.
+- **The hosting planned in November runs jobs inside web requests**, without workers, with 2–3 database connections and at most 30 s per
+  request. The figures of §2 (worker rows) and §3 do not apply to it. A worker process is
+  recommended: [hosting-owner-brief.md](hosting-owner-brief.md).
 
 ## 5. Safeguards, failure, rollback
 

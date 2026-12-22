@@ -137,3 +137,11 @@ The decision stands unchanged as the target. Evidence:
 - **Revision 3:** the operator reset is staging-only and transactional with its audit event, recorded as
   system/operator-initiated (not individually authenticated). Both limiter layers stop a single client
   draining the global cap. Supabase restore window: plan on 90 days.
+
+## Proposed amendment — 22 Dec 2026 (not accepted)
+
+One Vercel project is no longer enough. Since Build 6, paper execution and settlement are durable jobs. Tested with the packaged
+function: with `INTEL_PIPELINE_MODE=worker` and no worker, an accepted order expires unfilled; `inline` mode works only while
+visitors send requests. **Proposal:** add one always-on worker process beside the Vercel project. No free host for it was found, so
+this also touches the $0 constraint. Evidence and options:
+[hosting-configuration.md](../ops/hosting-configuration.md) §3 and §6.

@@ -45,8 +45,8 @@ conflicts in 4 files, and in route A the other five PRs would no longer be recog
    three check names match `ci.yml`. Otherwise follow the checks below by hand.
 4. **Decide what a merge may deploy.** Since 22 Dec 2026 a Vercel project `synodos` is connected to this repository: every
    push to `main` starts a **production** deployment, and pushes to other branches normally start previews. Until hosting
-   is ready ([staging-operations-runbook.md](staging-operations-runbook.md) §2a), stop that in Vercel: project →
-   **Settings → Git → Ignored Build Step** → custom command `exit 0`. Once it is ready, apply the database migrations
+   is ready ([hosting-configuration.md](hosting-configuration.md) §7), stop that in Vercel: project → **Settings → Build and
+   Deployment → Ignored Build Step** → "Don't build anything" (same effect as `exit 0`). Once it is ready, apply the database migrations
    **before** merging: the new code needs migrations 0015 and 0016.
 
 ## 4. Route A
