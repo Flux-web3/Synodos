@@ -582,8 +582,7 @@ Checked once, at `624ae0a` (migrations unchanged since):
 **Not done:**
 - **Hosted CI has not run.** GitHub refused to start the jobs for PR #11 (0 steps, no runner): "recent account payments
   have failed or your spending limit needs to be increased". The results above are local and do not replace it.
-- Not merged; not accepted by the owner. The ADR-005 amendment and the queue limits for `paper:exec` and
-  `paper:settlement` await decisions.
+- Not merged. Owner review of the build and approval to merge are pending.
 - The pipeline, scheduler and stress benchmarks ran at `5d27e18`, before the later fixes. Only the 2,500-proposition stress
   run was repeated, with latency added. Settlement itself was measured old against new
   ([perf/README.md](perf/README.md)).
@@ -592,5 +591,11 @@ Checked once, at `624ae0a` (migrations unchanged since):
   [ops/hosting-configuration.md](ops/hosting-configuration.md) §7.
 - Nothing has been measured on a hosted database: none exists. Plan:
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
-- Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
-  [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+- Merge and CI steps: [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+
+**Closed for development, 22 Dec 2026, at `4d73491`:**
+- Every local gate was rerun on that commit and passed, including both provider emulations and the 52 mutants.
+- Real workers were killed with SIGKILL during execution: no duplicate or lost fill. With the default lease the affected
+  orders expire unfilled; the documentation had implied that they are always executed ([paper-loop.md](paper-loop.md) §2).
+- The owner accepted ADR-005 and the queue limits.
+- Test matrix, decisions and release gates: [ops/build6-release-handover.md](ops/build6-release-handover.md).
