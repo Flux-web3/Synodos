@@ -324,5 +324,6 @@ test('kill switch: with the PWA not activated, a worker left by an earlier activ
       page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
     )
     .toBe(0);
-  expect(await page.evaluate(() => caches.keys())).not.toContain('synodos-static-v0');
+  // Retirement unregisters the worker first and deletes its caches afterwards (retireServiceWorkers).
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('synodos-static-v0');
 });

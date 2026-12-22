@@ -43,7 +43,9 @@ export interface TriggeredSignal {
 /**
  * A probability/value signal that is ENTRY TRIGGERED now, with an ACTIONABLE, EXACT listing on the Mock venue
  * (and, if asked, a listing of the given grade on Mock Alt). The synthetic price path follows the wall clock,
- * so WHICH proposition is triggered depends on the date; the curated MCK ones are preferred when they are.
+ * so WHICH proposition is triggered depends on the date. The one with the widest margin (maximum entry price −
+ * ask) wins: the mock book moves every minute by up to 4 ticks, and risk controls correctly refuse a thin-margin
+ * entry until the signal is re-evaluated.
  */
 export async function triggeredSignal(altGrade?: string): Promise<TriggeredSignal | null> {
   const [r] = await sql<{ id: string; title: string; listing_id: string }>(
@@ -59,7 +61,8 @@ export async function triggeredSignal(altGrade?: string): Promise<TriggeredSigna
               SELECT 1 FROM signal_venue_actions a
                WHERE a.signal_id = s.signal_id AND a.version = s.current_version
                  AND a.venue_id = 'mock_alt' AND a.match_grade = $1))
-      ORDER BY (s.proposition_id LIKE 'prop-mck-%') DESC, s.proposition_id, s.outcome_id
+      ORDER BY (m.plan #>> '{entry,maxPrice}')::numeric
+               - (m.plan #>> '{entry,bestAskAtGeneration}')::numeric DESC, s.proposition_id, s.outcome_id
       LIMIT 1`,
     [altGrade ?? null],
   );
