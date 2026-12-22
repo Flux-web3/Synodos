@@ -1,0 +1,662 @@
+{
+  "harness": "apps/api/scripts/load/ab.py",
+  "profile": "medium",
+  "rounds": 9,
+  "arms": {
+    "build4": "b6baf8a",
+    "no0016": "5d27e18 without jobs_queue_claim_idx",
+    "build6": "5d27e18"
+  },
+  "environment": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpus": 4,
+    "node": "v22.24.0"
+  },
+  "measuredAt": "2026-12-22T14:38:05Z",
+  "dataClass": "SYNTHETIC",
+  "summary": {
+    "build4": {
+      "medianMs": 11800,
+      "meanMs": 11653,
+      "cvPercent": 5.9,
+      "minMs": 10565,
+      "maxMs": 12550
+    },
+    "no0016": {
+      "medianMs": 11595,
+      "meanMs": 11522,
+      "cvPercent": 5.2,
+      "minMs": 10854,
+      "maxMs": 12613
+    },
+    "build6": {
+      "medianMs": 11920,
+      "meanMs": 11881,
+      "cvPercent": 7.5,
+      "minMs": 10712,
+      "maxMs": 13201
+    }
+  },
+  "pairedRatios": {
+    "no0016/build4": {
+      "medianRatio": 0.964,
+      "ci95": [0.918, 1.103],
+      "ratios": [0.961, 0.879, 1.108, 0.945, 0.918, 0.964, 1.103, 1.054, 0.995]
+    },
+    "build6/build4": {
+      "medianRatio": 0.994,
+      "ci95": [0.961, 1.119],
+      "ratios": [0.994, 0.961, 1.184, 1.119, 0.931, 1.027, 1.02, 0.974, 0.981]
+    },
+    "build6/no0016": {
+      "medianRatio": 1.034,
+      "ci95": [0.926, 1.093],
+      "ratios": [1.034, 1.093, 1.069, 1.183, 1.014, 1.065, 0.926, 0.924, 0.986]
+    }
+  },
+  "runs": [
+    [
+      {
+        "arm": "build4",
+        "wallMs": 12224,
+        "jobs": 733,
+        "load1": 1.8544921875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 31138,
+          "EVALUATE_PROPOSITION": 22142,
+          "COMPUTE_FEATURES": 13418,
+          "SYNC_CATALOG": 2056,
+          "DELIVER_ALERTS": 328,
+          "SETTLE_PROPOSITIONS": 233,
+          "PLAN_EVALUATION": 26,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 3,
+          "MONITOR_PAPER_EXITS": 3,
+          "LIFECYCLE_CHECK": 2,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 11743,
+        "jobs": 734,
+        "load1": 1.67724609375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 32634,
+          "EVALUATE_PROPOSITION": 20153,
+          "COMPUTE_FEATURES": 12276,
+          "SYNC_CATALOG": 1910,
+          "DELIVER_ALERTS": 292,
+          "SETTLE_PROPOSITIONS": 224,
+          "PLAN_EVALUATION": 22,
+          "SCORE_SIGNALS": 5,
+          "MONITOR_PAPER_EXITS": 2,
+          "RESOLVE_MARKETS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 12148,
+        "jobs": 734,
+        "load1": 1.5263671875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29413,
+          "EVALUATE_PROPOSITION": 25049,
+          "COMPUTE_FEATURES": 13570,
+          "SYNC_CATALOG": 1795,
+          "DELIVER_ALERTS": 363,
+          "SETTLE_PROPOSITIONS": 198,
+          "PLAN_EVALUATION": 27,
+          "SCORE_SIGNALS": 6,
+          "MONITOR_PAPER_EXITS": 5,
+          "LIFECYCLE_CHECK": 2,
+          "RESOLVE_MARKETS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "PURGE_JOBS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "no0016",
+        "wallMs": 10905,
+        "jobs": 734,
+        "load1": 1.685546875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 28006,
+          "EVALUATE_PROPOSITION": 22422,
+          "COMPUTE_FEATURES": 12206,
+          "SYNC_CATALOG": 1529,
+          "DELIVER_ALERTS": 341,
+          "SETTLE_PROPOSITIONS": 184,
+          "PLAN_EVALUATION": 25,
+          "SCORE_SIGNALS": 4,
+          "MONITOR_PAPER_EXITS": 2,
+          "RESOLVE_MARKETS": 1,
+          "LIFECYCLE_CHECK": 1,
+          "PURGE_JOBS": 1,
+          "INGEST_OBSERVATIONS": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 11920,
+        "jobs": 734,
+        "load1": 1.57958984375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 30806,
+          "EVALUATE_PROPOSITION": 22091,
+          "COMPUTE_FEATURES": 14118,
+          "SYNC_CATALOG": 1983,
+          "DELIVER_ALERTS": 304,
+          "SETTLE_PROPOSITIONS": 187,
+          "PLAN_EVALUATION": 27,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 2,
+          "RESOLVE_MARKETS": 1,
+          "MONITOR_PAPER_EXITS": 1,
+          "LIFECYCLE_CHECK": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 12405,
+        "jobs": 733,
+        "load1": 1.60498046875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 32059,
+          "EVALUATE_PROPOSITION": 23517,
+          "COMPUTE_FEATURES": 15117,
+          "SYNC_CATALOG": 1846,
+          "DELIVER_ALERTS": 352,
+          "SETTLE_PROPOSITIONS": 210,
+          "PLAN_EVALUATION": 29,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "PURGE_JOBS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "build6",
+        "wallMs": 12514,
+        "jobs": 734,
+        "load1": 1.77880859375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 31197,
+          "EVALUATE_PROPOSITION": 25543,
+          "COMPUTE_FEATURES": 13861,
+          "SYNC_CATALOG": 1920,
+          "DELIVER_ALERTS": 430,
+          "SETTLE_PROPOSITIONS": 172,
+          "PLAN_EVALUATION": 30,
+          "SCORE_SIGNALS": 5,
+          "MONITOR_PAPER_EXITS": 3,
+          "INGEST_OBSERVATIONS": 3,
+          "RESOLVE_MARKETS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 10565,
+        "jobs": 733,
+        "load1": 1.65869140625,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 27108,
+          "EVALUATE_PROPOSITION": 18652,
+          "COMPUTE_FEATURES": 12046,
+          "SYNC_CATALOG": 1606,
+          "DELIVER_ALERTS": 253,
+          "SETTLE_PROPOSITIONS": 189,
+          "PLAN_EVALUATION": 22,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 11708,
+        "jobs": 734,
+        "load1": 2.07275390625,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 32853,
+          "EVALUATE_PROPOSITION": 19748,
+          "COMPUTE_FEATURES": 12297,
+          "SYNC_CATALOG": 1917,
+          "DELIVER_ALERTS": 326,
+          "SETTLE_PROPOSITIONS": 248,
+          "PLAN_EVALUATION": 20,
+          "SCORE_SIGNALS": 7,
+          "MONITOR_PAPER_EXITS": 3,
+          "RESOLVE_MARKETS": 3,
+          "LIFECYCLE_CHECK": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "PURGE_JOBS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "build4",
+        "wallMs": 11800,
+        "jobs": 733,
+        "load1": 1.9814453125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29679,
+          "EVALUATE_PROPOSITION": 21490,
+          "COMPUTE_FEATURES": 13841,
+          "SYNC_CATALOG": 1813,
+          "DELIVER_ALERTS": 299,
+          "SETTLE_PROPOSITIONS": 217,
+          "PLAN_EVALUATION": 28,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 11156,
+        "jobs": 734,
+        "load1": 2.564453125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 28850,
+          "EVALUATE_PROPOSITION": 23860,
+          "COMPUTE_FEATURES": 12354,
+          "SYNC_CATALOG": 1492,
+          "DELIVER_ALERTS": 359,
+          "SETTLE_PROPOSITIONS": 147,
+          "PLAN_EVALUATION": 25,
+          "SCORE_SIGNALS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "LIFECYCLE_CHECK": 1,
+          "RESOLVE_MARKETS": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 13201,
+        "jobs": 734,
+        "load1": 2.8583984375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 33449,
+          "EVALUATE_PROPOSITION": 29250,
+          "COMPUTE_FEATURES": 13204,
+          "SYNC_CATALOG": 1859,
+          "DELIVER_ALERTS": 448,
+          "SETTLE_PROPOSITIONS": 168,
+          "PLAN_EVALUATION": 28,
+          "SCORE_SIGNALS": 4,
+          "RESOLVE_MARKETS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "MONITOR_PAPER_EXITS": 1,
+          "PURGE_JOBS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "no0016",
+        "wallMs": 10854,
+        "jobs": 734,
+        "load1": 2.89306640625,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29594,
+          "EVALUATE_PROPOSITION": 19327,
+          "COMPUTE_FEATURES": 12096,
+          "SYNC_CATALOG": 1696,
+          "DELIVER_ALERTS": 271,
+          "SETTLE_PROPOSITIONS": 153,
+          "PLAN_EVALUATION": 28,
+          "SCORE_SIGNALS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "LIFECYCLE_CHECK": 1,
+          "RESOLVE_MARKETS": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 11002,
+        "jobs": 734,
+        "load1": 2.6015625,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 30148,
+          "EVALUATE_PROPOSITION": 20095,
+          "COMPUTE_FEATURES": 12265,
+          "SYNC_CATALOG": 1730,
+          "DELIVER_ALERTS": 302,
+          "SETTLE_PROPOSITIONS": 179,
+          "PLAN_EVALUATION": 22,
+          "SCORE_SIGNALS": 4,
+          "MONITOR_PAPER_EXITS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "LIFECYCLE_CHECK": 1,
+          "RESOLVE_MARKETS": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 11818,
+        "jobs": 733,
+        "load1": 2.24609375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 31831,
+          "EVALUATE_PROPOSITION": 22950,
+          "COMPUTE_FEATURES": 13545,
+          "SYNC_CATALOG": 1720,
+          "DELIVER_ALERTS": 318,
+          "SETTLE_PROPOSITIONS": 183,
+          "PLAN_EVALUATION": 23,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "build6",
+        "wallMs": 12887,
+        "jobs": 734,
+        "load1": 2.45068359375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 32658,
+          "EVALUATE_PROPOSITION": 29209,
+          "COMPUTE_FEATURES": 12891,
+          "SYNC_CATALOG": 1660,
+          "DELIVER_ALERTS": 410,
+          "SETTLE_PROPOSITIONS": 191,
+          "PLAN_EVALUATION": 21,
+          "SCORE_SIGNALS": 3,
+          "INGEST_OBSERVATIONS": 3,
+          "RESOLVE_MARKETS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 12550,
+        "jobs": 733,
+        "load1": 2.2275390625,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 34850,
+          "EVALUATE_PROPOSITION": 21120,
+          "COMPUTE_FEATURES": 13678,
+          "SYNC_CATALOG": 2181,
+          "DELIVER_ALERTS": 327,
+          "SETTLE_PROPOSITIONS": 179,
+          "PLAN_EVALUATION": 20,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 12098,
+        "jobs": 734,
+        "load1": 2.58935546875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 30599,
+          "EVALUATE_PROPOSITION": 24140,
+          "COMPUTE_FEATURES": 13275,
+          "SYNC_CATALOG": 1872,
+          "DELIVER_ALERTS": 337,
+          "SETTLE_PROPOSITIONS": 225,
+          "PLAN_EVALUATION": 29,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 2,
+          "RESOLVE_MARKETS": 1,
+          "MONITOR_PAPER_EXITS": 1,
+          "LIFECYCLE_CHECK": 1,
+          "PURGE_JOBS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "build4",
+        "wallMs": 11440,
+        "jobs": 733,
+        "load1": 2.31689453125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 32592,
+          "EVALUATE_PROPOSITION": 22021,
+          "COMPUTE_FEATURES": 12326,
+          "SYNC_CATALOG": 1483,
+          "DELIVER_ALERTS": 304,
+          "SETTLE_PROPOSITIONS": 172,
+          "PLAN_EVALUATION": 33,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 12613,
+        "jobs": 734,
+        "load1": 2.1142578125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 31532,
+          "EVALUATE_PROPOSITION": 25886,
+          "COMPUTE_FEATURES": 15267,
+          "SYNC_CATALOG": 1869,
+          "DELIVER_ALERTS": 405,
+          "SETTLE_PROPOSITIONS": 201,
+          "PLAN_EVALUATION": 27,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "RESOLVE_MARKETS": 1,
+          "LIFECYCLE_CHECK": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 11674,
+        "jobs": 734,
+        "load1": 2.107421875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29612,
+          "EVALUATE_PROPOSITION": 24421,
+          "COMPUTE_FEATURES": 14383,
+          "SYNC_CATALOG": 1577,
+          "DELIVER_ALERTS": 342,
+          "SETTLE_PROPOSITIONS": 181,
+          "PLAN_EVALUATION": 30,
+          "SCORE_SIGNALS": 5,
+          "RESOLVE_MARKETS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "PURGE_JOBS": 1,
+          "MONITOR_PAPER_EXITS": 1
+        }
+      }
+    ],
+    [
+      {
+        "arm": "no0016",
+        "wallMs": 11595,
+        "jobs": 734,
+        "load1": 1.9365234375,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 30252,
+          "EVALUATE_PROPOSITION": 21697,
+          "COMPUTE_FEATURES": 13673,
+          "SYNC_CATALOG": 1725,
+          "DELIVER_ALERTS": 313,
+          "SETTLE_PROPOSITIONS": 238,
+          "PLAN_EVALUATION": 20,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 3,
+          "PURGE_JOBS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "RESOLVE_MARKETS": 1
+        }
+      },
+      {
+        "arm": "build6",
+        "wallMs": 10712,
+        "jobs": 734,
+        "load1": 2.12939453125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29251,
+          "EVALUATE_PROPOSITION": 19593,
+          "COMPUTE_FEATURES": 12367,
+          "SYNC_CATALOG": 1539,
+          "DELIVER_ALERTS": 296,
+          "SETTLE_PROPOSITIONS": 178,
+          "PLAN_EVALUATION": 26,
+          "SCORE_SIGNALS": 3,
+          "RESOLVE_MARKETS": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 1,
+          "PURGE_JOBS": 1,
+          "LIFECYCLE_CHECK": 1
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 10996,
+        "jobs": 733,
+        "load1": 1.955078125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 28356,
+          "EVALUATE_PROPOSITION": 19994,
+          "COMPUTE_FEATURES": 13861,
+          "SYNC_CATALOG": 1567,
+          "DELIVER_ALERTS": 302,
+          "SETTLE_PROPOSITIONS": 221,
+          "PLAN_EVALUATION": 21,
+          "SCORE_SIGNALS": 4,
+          "INGEST_OBSERVATIONS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "PURGE_JOBS": 0
+        }
+      }
+    ],
+    [
+      {
+        "arm": "build6",
+        "wallMs": 10868,
+        "jobs": 734,
+        "load1": 1.74267578125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 28559,
+          "EVALUATE_PROPOSITION": 19565,
+          "COMPUTE_FEATURES": 12582,
+          "SYNC_CATALOG": 1661,
+          "DELIVER_ALERTS": 308,
+          "SETTLE_PROPOSITIONS": 210,
+          "PLAN_EVALUATION": 26,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 2,
+          "MONITOR_PAPER_EXITS": 1,
+          "LIFECYCLE_CHECK": 1,
+          "RESOLVE_MARKETS": 1,
+          "PURGE_JOBS": 0
+        }
+      },
+      {
+        "arm": "build4",
+        "wallMs": 11082,
+        "jobs": 733,
+        "load1": 1.94873046875,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 29648,
+          "EVALUATE_PROPOSITION": 20803,
+          "COMPUTE_FEATURES": 12442,
+          "SYNC_CATALOG": 1660,
+          "DELIVER_ALERTS": 300,
+          "SETTLE_PROPOSITIONS": 180,
+          "PLAN_EVALUATION": 27,
+          "SCORE_SIGNALS": 5,
+          "INGEST_OBSERVATIONS": 3,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 1,
+          "PURGE_JOBS": 1
+        }
+      },
+      {
+        "arm": "no0016",
+        "wallMs": 11025,
+        "jobs": 734,
+        "load1": 2.02392578125,
+        "signalVersions": 1041,
+        "kindTotalMs": {
+          "INGEST_INSTRUMENT": 31241,
+          "EVALUATE_PROPOSITION": 19782,
+          "COMPUTE_FEATURES": 12312,
+          "SYNC_CATALOG": 1636,
+          "DELIVER_ALERTS": 275,
+          "SETTLE_PROPOSITIONS": 167,
+          "PLAN_EVALUATION": 22,
+          "SCORE_SIGNALS": 7,
+          "RESOLVE_MARKETS": 2,
+          "MONITOR_PAPER_EXITS": 2,
+          "LIFECYCLE_CHECK": 2,
+          "INGEST_OBSERVATIONS": 2,
+          "PURGE_JOBS": 1
+        }
+      }
+    ]
+  ]
+}
