@@ -487,7 +487,8 @@ The 27 November documentation audit corrected the Build 3 fairness/accessibility
 | Forecasts, durable execution, SYNTHETIC resolution, settlement, scoring (migrations 0015–0016) | Implemented; tested and passed | `paper-loop.test.ts` A–D; domain property tests |
 | Race: a fill could commit after a resolution; a forecast could be recorded after its outcome | Defect found, fixed (`551c6b4`) | C2: five tests, all fail on the earlier code |
 | Race: a correction overtaking a settlement in progress was lost | Defect found, fixed (`b8c7b59`) | C2: the test fails on the earlier code |
-| Mutation campaign | 44 of 44 mutants killed | below |
+| Resolution head sorted by id as text: a correction could be ignored | Defect found, fixed (`a385435`) | C3: the test fails on the earlier code |
+| Mutation campaign | 45 of 45 mutants killed | below |
 | Suspected 25 % pipeline slowdown | Did not reproduce on one machine | [perf/README.md](perf/README.md) |
 
 **Four existing tests were rewritten** to the durable-execution contract (a failed recording leaves the order
@@ -500,7 +501,7 @@ AUTHORIZED and retried with a 202, not UNKNOWN with a 500):
 4. `audit-regressions.test.ts` D5, late recording: still refused; the response is now the persisted EXPIRED order.
 
 **Mutation campaign** (`scripts/mutation/build6.py`, results in `scripts/mutation/build6-results.json`, commit
-`8541289`). A kill needs a test that ran and failed an assertion; sources are restored from a backup and checked by
+`9edc696`). A kill needs a test that ran and failed an assertion; sources are restored from a backup and checked by
 SHA-256.
 - The first run of 44 left **15 survivors**: untested guards, including settlement after a partial exit, the lease
   fence against a stale worker, and frozen-input checks. 7 more failed in ways the runner did not recognise as
@@ -509,9 +510,10 @@ SHA-256.
   `.rejects` message form, and one test helper was changed to assert instead of throw.
 - The second full run killed all 44: 0 survivors, 0 errors, 0 invalid. A test helper changed afterwards (`7dabe2b`);
   five mutants (A2, A3, F4, S2, S7) were rerun with it and killed.
+- A 45th mutant (R6) covers the resolution-head fix. The full set was then run again on `9edc696`: 45 killed.
 - An earlier list of 23 mutants was never committed and is lost; this set was written afresh.
 
-**Verification** (local, commit `1ede428`, 22 Dec 2026; Node v22.24.0, PostgreSQL 16.16). The commands are those of
+**Verification** (local, 22 Dec 2026, code as of `9edc696`; Node v22.24.0, PostgreSQL 16.16). The commands are those of
 `.github/workflows/ci.yml`.
 
 | Gate | Command | Result (exit code) |
@@ -521,14 +523,18 @@ SHA-256.
 | Script tests | `pnpm test:scripts` | 0: 26 |
 | Migrations, empty database, twice | `pnpm db:migrate` × 2 | 0: 16 applied, then 0 |
 | Lockdown; runtime-role negatives | `verify-lockdown.sql`; `verify-runtime-negative.sql` | 0: PASS; PASS, 72 probes |
-| API integration | `pnpm test:integration` | 0: 281 |
-| Supabase- and Neon-shaped emulation | `scripts/db/provider-emulation-test.sh` | 0, 0: 281 each |
-| Transaction-mode pooler | `scripts/db/pooler-transaction-test.sh` | 0: 281 |
+| API integration | `pnpm test:integration` | 0: 282 |
+| Supabase- and Neon-shaped emulation | `scripts/db/provider-emulation-test.sh` | 0, 0: 282 each |
+| Transaction-mode pooler | `scripts/db/pooler-transaction-test.sh` | 0: 282 |
 | Build; audit | `pnpm build`; `pnpm audit --audit-level high` | 0; 0 |
 | Secret scan, full history | gitleaks v8.24.2 | 0: no leaks |
-| E2E, HTTP | `pnpm test:e2e`, two runs | 0, 0: 79 and 79 |
+| E2E, HTTP | `pnpm test:e2e` | 0: 79 |
 | E2E, embedded | `E2E_API_MODE=embedded pnpm test:e2e` | 0: 66, 1 skipped (it tests the separate API, which this mode lacks) |
 | E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 |
+
+The migration, lockdown, API, emulation, pooler, build and audit rows ran at `0be4ba3`; only two E2E test files changed
+between that and `9edc696`. Everything else ran at `9edc696`. The same gates had passed at `1ede428`, before the
+resolution-head fix (281 API tests then).
 
 Checked once, at `624ae0a` (migrations unchanged since):
 - **Upgrade 0014 → 0016** on a database filled by PR #9's own tests: 14 reports, and every order, ledger entry, fill
@@ -543,7 +549,11 @@ Checked once, at `624ae0a` (migrations unchanged since):
   ESLint). Fixed by a lockfile bump to 7.1.2. One low-severity advisory remains, below the gate.
 - Both provider emulations first failed two of the new tests: the helper read a column that a non-superuser owner
   cannot see. The helper was changed; the product code was not.
-- E2E failed in four ways. All were faults in the tests, and no assertion was relaxed:
+- **The resolution-head defect was found by a benchmark, not by a test.** Its third event on one market crossed ids 9 →
+  13 and was ignored. Every earlier gate had passed with the defect present, because no test's event ids gained a digit
+  within one market's chain.
+- E2E failed in six ways. All were faults in the tests, and no guarantee was relaxed. For the last two, forcing the race
+  reproduces the failure with the old test and passes with the new one:
   - *Date-dependent signal:* tests expected one fixed proposition to be triggered, but synthetic prices follow the
     clock. It fails the same way on PR #9. Tests now pick a signal that is triggered.
   - *Thin margin:* the mock book moves every minute, and risk controls correctly refused an entry whose price had
@@ -551,10 +561,17 @@ Checked once, at `624ae0a` (migrations unchanged since):
   - *Interrupted service-worker update:* it hung in Playwright's worker routing (7 of 50 navigations with routing, 0 of
     300 without). Changed to run from the static offline page: 100 of 100 passed.
   - *Kill switch:* the test read the caches before their deletion had finished. It now waits.
+  - *Superseded alert:* the signal was re-evaluated between inserting an alert and checking it, so skipping it was
+    correct. The helper sends another only if the database shows a newer version.
+  - *Who settled:* the API's own pipeline settled the market before the test's worker did. The test now checks that the
+    job succeeded and settled once, not which process ran it.
 
 **Not done:**
 - **Hosted CI has not run.** GitHub refused to start the jobs for PR #11 (0 steps, no runner): "recent account payments
   have failed or your spending limit needs to be increased". The results above are local and do not replace it.
 - Not merged; not accepted by the owner. The ADR-005 amendment and the queue limits for `paper:exec` and
   `paper:settlement` await decisions.
-- The benchmarks ran at `5d27e18`, before the settlement fix `b8c7b59`; they were not repeated after it.
+- The pipeline, scheduler and stress benchmarks ran at `5d27e18`, before the two settlement fixes, and were not repeated:
+  none of them runs a settlement. Settlement itself was measured old against new
+  ([perf/README.md](perf/README.md)).
+- Open decisions, limits, operating envelope and merge plan: [build6-owner-brief.md](build6-owner-brief.md).

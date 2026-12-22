@@ -54,6 +54,6 @@ transaction
   AUTHORIZED is the honest state.
 * **Clients must accept 202** and poll the report. The web app does.
 * **Capacity:** execution capacity is governed by `queue_limits` (`paper:exec`). Its production sizing is an
-  owner decision; the default is the `'*'` row.
+  owner decision ([brief](../build6-owner-brief.md)); the default is the `'*'` row.
 * **No live path:** live execution still needs a new ADR superseding ADR-010. The no-live-path test asserts
   that only the paper job handler calls the execution port.

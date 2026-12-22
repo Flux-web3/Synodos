@@ -120,7 +120,9 @@ queue; an operator can set a per-queue limit.
 (`RESOLVED` with the winning outcome, `VOID` or `DISPUTED`), a source (`SYNTHETIC_FIXTURE`,
 `SYNTHETIC_PROVIDER`), an evidence reference, `resolved_at` and `supersedes_event_id`.
 
-- **Effective resolution:** the newest event (the head).
+- **Effective resolution:** the newest event (the head), by numeric id. *Defect fixed on 22 Dec 2026:* the lookup sorted
+  ids as text, so when ids gained a digit (9 → 10, 99 → 100) an older event stayed the head: the correction was not
+  applied and further ones were refused (test in C3, mutant R6).
 - **Corrections, disputes and determinations** are new events that **must supersede the current head**:
   - the service checks the expected head (409 if stale);
   - the database enforces a linear chain with a BEFORE INSERT guard, `UNIQUE (supersedes_event_id)` and one
@@ -263,4 +265,4 @@ Cross-tenant tests cover forecasts, entries with a foreign `forecastId`, and ana
 - The settlement deferral waits for in-flight executions in the same market (15 s per retry). The execution
   deadline bounds it.
 - Owner decisions still open: acceptance of the ADR-005 amendment, and production sizing of `paper:exec` and
-  `paper:settlement` limits.
+  `paper:settlement` limits. Evidence and recommendations: [build6-owner-brief.md](build6-owner-brief.md).

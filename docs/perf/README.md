@@ -314,6 +314,23 @@ Same script, seeds, windows (10,000: 240 s; 5,000: 180 s), workers and injected 
 - **Unchanged conclusion:** 10,000 is still beyond sustained capacity at 3 workers × 4 with a per-queue limit of 4.
 - Raw: `results/stress-<N>-run{b4,b6}-<seed>.json`.
 
+### Paper queues at different limits (`scripts/load/paper-queue-bench.ts`)
+
+Tables and the reading of them: [build6-owner-brief.md](../build6-owner-brief.md) §2. Raw: `results/paper-queues.json`
+(400 users; 0 rejected entries, 0 dead jobs, 0 reconciliation mismatches).
+
+### Do the later fixes change these results?
+
+The runs above used `5d27e18`. Two product fixes came later. **The pipeline, scheduler and stress runs were not repeated:**
+none of them runs a settlement (no `SETTLE_MARKET` job in any raw file), and that is the only code the fixes touch.
+- **`b8c7b59` (lost correction)** changes which ids the settlement's second pass excludes.
+  - It sends exactly the same number of SQL statements: 1,446 for a first settlement of 120 reports, 1,206 for a
+    correction.
+  - Old and new code, alternated in one process on the same data (8 databases, 120 users): correction time ratio
+    0.99 (95 % interval 0.95–1.06, 128 pairs); first settlement 1.08 (0.94–1.17, 8 pairs).
+  - No difference was found; at first settlement an effect of up to about 17 % is not excluded.
+- **`a385435` (resolution head)** changes only the sort key of two one-market lookups.
+
 ## Build 6 (30 Nov 2026) — scheduler investigation and paper loop
 
 4 vCPU, 16 GB, Node v22.23.5, local PostgreSQL 16, **2.10 GHz CPU** (Build 4 ran at 2.30 GHz). Numbers describe
@@ -370,12 +387,12 @@ this machine only; nothing here is hosted capacity. The profile and stress runs 
 
 ### Paper loop (`scripts/load/loop-bench.ts`, raw: `results/loop.json`, `results/loop-distinct.json`)
 
-**Entries:** 200 users, 1 entry each, 8 concurrent, expedited durable execution. 0 non-201; p50 59 ms,
-p95 127 ms, p99 212 ms.
+**Entries:** 200 users, 1 entry each, 8 concurrent, expedited durable execution. Two runs: p50 52 and 60 ms, p95 119
+and 147 ms, p99 178 and 248 ms; 1 and 0 answers other than 201 (that status code was not recorded).
 
 **Settlement of one market (200 reports, single `SETTLE_MARKET` job):**
-- first settlement 597–650 ms (**307–335 reports/s**);
-- correction 494–652 ms (**307–405 reports/s**);
+- first settlement 627 and 674 ms (**318 and 297 reports/s**);
+- correction 530 and 654 ms (**376 and 306 reports/s**);
 - **0 reconciliation mismatches**: Σ ledger(report) = position realized + corrections.
 
 **Analytics latency** (`GET /analytics/forecasts`, one user with N forecasts):

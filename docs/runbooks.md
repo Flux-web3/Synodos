@@ -223,6 +223,8 @@ Design: [paper-loop.md](paper-loop.md).
 - A 202 from `/paper/entries` or an exit means the order is AUTHORIZED and its `EXECUTE_PAPER_ORDER` job
   is queued.
 - With `INTEL_PIPELINE_MODE=worker`, check that a worker is running (`admin:jobs status`).
+- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided), what
+  to watch and how to undo: [build6-owner-brief.md](build6-owner-brief.md) §2–§3.
 - Past `ORDER_AUTHORIZED_TTL_MS` the job expires the order itself, never filling a stale book, and the
   reconciler does the same as a backstop. Nothing needs manual action.
 - A DEAD execution job leaves the order AUTHORIZED until the reconciler expires it. Inspect it with
