@@ -23,7 +23,10 @@ BIN = f'{DOM}/src/forecasts/binary.ts'
 SCO = f'{DOM}/src/scoring/forecast.ts'
 SVC = f'{API}/src/trading/paperService.ts'
 RES = f'{API}/src/loop/resolution.ts'
-REP = 'apps/api/src/trading/repository.ts'
+REP = f'{API}/src/trading/repository.ts'
+JOB = f'{API}/src/intel/jobs.ts'
+PRC = f'{API}/src/intel/processing.ts'
+OPS = f'{API}/src/intel/ops.ts'
 STL = f'{API}/src/loop/marketSettlement.ts'
 FCS = f'{API}/src/loop/forecasts.ts'
 ANA = f'{API}/src/loop/analytics.ts'
@@ -73,6 +76,11 @@ MUTANTS = [
     # --- market reference rows
     ('U1', REP, 'ON CONFLICT DO NOTHING`,', 'ON CONFLICT (market_id) DO NOTHING`,', 'simultaneous first entries on a market fail on its second unique key'),
     ('U2', REP, "throw new Error('another market is already registered under this venue market id');", '', 'a market clashing on its venue id is silently not stored'),
+    # --- deferral limit
+    ('J1', JOB, "if ('ok' in result && result.defer && job.defer_count >= MAX_DEFERS)", 'if (false)', 'a job may be deferred without any limit'),
+    ('J2', JOB, "error: new PermanentJobError(\n        `still blocked after ${MAX_DEFERS} deferrals: ${result.defer.reason}`,\n      ),\n    };", 'ok: true };', 'a job out of deferrals counts as done although its work was not'),
+    ('J3', PRC, ' && job.defer_count < MAX_DEFERS', '', 'evaluation is never planned while the catalogue is busy'),
+    ('J4', OPS, 'attempts = 0, defer_count = 0, run_after', 'attempts = 0, run_after', 'an operator retry gets no new deferrals'),
     # --- settlement
     ('S1', STL, 'if (!r.skipped && r.inFlight > 0)', 'if (false)', 'settlement does not wait for in-flight executions'),
     ('S2', STL, 'return head && head.event_id === eventId ? head : null;', 'return head;', 'a superseded event applied after the head moved mid-run'),

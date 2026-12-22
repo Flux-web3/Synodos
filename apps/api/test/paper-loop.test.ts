@@ -5,11 +5,13 @@ import type { MarketDataProvider } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
 import {
   claimJobs,
+  MAX_DEFERS,
   runClaimedJob,
   runWorkerOnce,
   type JobContext,
   type JobRow,
 } from '../src/intel/jobs';
+import { retryDeadJobs } from '../src/intel/ops';
 import { createIntelUniverse } from '../src/intel/universe';
 import { settleMarket } from '../src/loop/marketSettlement';
 import {
@@ -24,13 +26,13 @@ import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/executi
 import { reconcileStaleOrders } from '../src/trading/reconciler';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
 import {
+  Client,
   FIXED_NOW,
   count,
   exitRequest,
   makeApp,
   probabilityEntry,
   registeredClient,
-  type Client,
   type TestContext,
 } from './helpers';
 
@@ -1465,6 +1467,28 @@ describe('C3. guards that no other test exercised', () => {
     await resolve(m, 'RESOLVED', 'yes', e2);
     await settle();
     expect((await agree('TradeReportSettlementCorrected')).equals(won)).toBe(true);
+  });
+
+  it('a settlement that waited too long for an exit is DEAD, not falsely done; a retry pays the position', async () => {
+    const m = nextMarket();
+    const h = await openHolding(off, m);
+    const c = new Client(worker.app); // same user, on the API that only queues
+    c.cookie = h.client.cookie;
+    const exit = await c.post(`/paper/reports/${h.reportId}/exit`, exitRequest());
+    expect(exit.statusCode).toBe(202); // in flight: the report is neither open nor closed
+    await resolve(m, 'RESOLVED', 'yes');
+    const job = `kind = 'SETTLE_MARKET' AND payload->>'marketId' = $1`;
+    await admin.query(`UPDATE jobs SET defer_count = $2 WHERE ${job}`, [m, MAX_DEFERS]);
+    await settle();
+    const { rows } = await admin.query(`SELECT status, last_error FROM jobs WHERE ${job}`, [m]);
+    expect(rows[0]).toMatchObject({ status: 'DEAD' });
+    expect(rows[0].last_error).toContain('EXECUTION_IN_FLIGHT');
+    await drain(off.db, ['EXECUTE_PAPER_ORDER'], off.app.intel.handlers); // expires the exit
+    expect(await reportStatus(h.reportId)).toBe('OPEN');
+    await retryDeadJobs(admin, { kind: 'SETTLE_MARKET' });
+    await admin.query(`UPDATE jobs SET run_after = $2 WHERE ${job}`, [m, clock]);
+    await settle();
+    expect(await reportStatus(h.reportId)).toBe('SETTLED');
   });
 
   it('a forecast for the other outcome cannot authorize an entry', async () => {

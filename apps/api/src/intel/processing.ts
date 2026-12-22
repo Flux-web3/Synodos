@@ -13,7 +13,14 @@ import {
   loadActivePropositions,
   loadProposition,
 } from './engine';
-import { enqueueJob, enqueueMany, PermanentJobError, purgeJobs, type JobHandlers } from './jobs';
+import {
+  enqueueJob,
+  enqueueMany,
+  MAX_DEFERS,
+  PermanentJobError,
+  purgeJobs,
+  type JobHandlers,
+} from './jobs';
 import { settleMarketHandler } from '../loop/marketSettlement';
 import { resolveFromSyntheticProvider } from '../loop/resolution';
 import type { KeyedLimiter } from './limit';
@@ -193,7 +200,8 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
       );
       // Defer with zero delay and demoted priority (finishJob): upstream jobs always run first; capped by
       // MAX_DEFERS, and evaluation falls back to stored bars, so correctness never depends on this gate.
-      if (Number(pending[0]!.n) > 0) return { defer: { delayMs: 0, reason: 'UPSTREAM_PENDING' } };
+      if (Number(pending[0]!.n) > 0 && job.defer_count < MAX_DEFERS)
+        return { defer: { delayMs: 0, reason: 'UPSTREAM_PENDING' } };
       const bucket = Number(job.payload.bucket);
       const bucketMs = Number(job.payload.bucketMs ?? 60_000);
       const runId = `eval-${bucketMs}-${bucket}`;

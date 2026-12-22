@@ -434,7 +434,15 @@ export async function finishJob(
 ): Promise<FinishOutcome> {
   let outcome: FinishOutcome;
   let res;
-  if ('ok' in result && result.defer && job.defer_count < MAX_DEFERS) {
+  // Out of deferrals and still blocked: the work was NOT done. Dead-letter it (visible, operator retry); a
+  // success here would silently drop it.
+  if ('ok' in result && result.defer && job.defer_count >= MAX_DEFERS)
+    result = {
+      error: new PermanentJobError(
+        `still blocked after ${MAX_DEFERS} deferrals: ${result.defer.reason}`,
+      ),
+    };
+  if ('ok' in result && result.defer) {
     outcome = 'DEFERRED';
     res = await db.query(
       `UPDATE jobs SET status = 'QUEUED', attempts = GREATEST(0, attempts - 1), defer_count = defer_count + 1,

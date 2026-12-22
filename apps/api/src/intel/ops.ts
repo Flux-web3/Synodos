@@ -106,7 +106,7 @@ export async function retryDeadJobs(
   const correlationId = randomUUID();
   const requeued = await withTransaction(db, async (tx) => {
     const { rows } = await tx.query<{ id: string }>(
-      `UPDATE jobs SET status = 'QUEUED', attempts = 0, run_after = now(), lease_token = NULL, locked_until = NULL,
+      `UPDATE jobs SET status = 'QUEUED', attempts = 0, defer_count = 0, run_after = now(), lease_token = NULL, locked_until = NULL,
               error_class = NULL, requeue_count = requeue_count + 1, completed_at = NULL, updated_at = now()
         WHERE id IN (SELECT id FROM jobs WHERE status = 'DEAD' AND ($1::bigint[] IS NULL OR id = ANY ($1)) AND ($2::text IS NULL OR kind = $2)
                      ORDER BY updated_at LIMIT $3 FOR UPDATE SKIP LOCKED)
