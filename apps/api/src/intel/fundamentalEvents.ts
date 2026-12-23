@@ -310,6 +310,8 @@ async function assertSourceEnabled(tx: Queryable, sourceId: string): Promise<str
   return rows[0].source_class;
 }
 
+// No row lock: the runtime role has no UPDATE on these append-only tables, which FOR SHARE needs. Every caller
+// holds lockSourceRights(), and adding a rights version takes the same advisory lock in the database (0017).
 const RIGHTS_SELECT = [
   'SELECT source_id AS "sourceId", version, status, effective_at AS "effectiveAt", expires_at AS "expiresAt",',
   '       revoked_at AS "revokedAt", can_ingest AS "canIngest", can_store_metadata AS "canStoreMetadata",',
@@ -318,7 +320,7 @@ const RIGHTS_SELECT = [
   '       can_display_title AS "canDisplayTitle", can_display_derived AS "canDisplayDerived", can_display_excerpt AS "canDisplayExcerpt",',
   '       can_alert AS "canAlert", can_export AS "canExport", can_retain_history AS "canRetainHistory",',
   '       can_historical_replay AS "canHistoricalReplay", max_excerpt_chars AS "maxExcerptChars"',
-  '  FROM intel_source_rights WHERE source_id = $1 ORDER BY version DESC LIMIT 1 FOR SHARE',
+  '  FROM intel_source_rights WHERE source_id = $1 ORDER BY version DESC LIMIT 1',
 ].join('\n');
 
 async function currentSourceRights(tx: Queryable, sourceId: string): Promise<SourceRightsPolicy> {
@@ -691,8 +693,9 @@ export async function recordCanonicalEvent(
       "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1') ON CONFLICT (canonical_key_version, canonical_key) DO NOTHING",
       [candidateId, canonicalKey],
     );
+    // Writers of one event are serialised by the advisory lock above; a row lock would need UPDATE.
     const found = await tx.query<{ event_id: string }>(
-      "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1 FOR UPDATE",
+      "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1",
       [canonicalKey],
     );
     const eventId = found.rows[0]?.event_id;

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, type Db } from '../src/db/pool';
 import {
@@ -10,7 +10,7 @@ import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } f
 
 const NOW = new Date('2026-12-12T16:30:00.000Z');
 const uuid = () => randomUUID();
-const hash = (value: string) => value.repeat(64);
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type Fixture = {
   eventId: string;

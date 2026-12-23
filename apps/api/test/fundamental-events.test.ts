@@ -139,7 +139,7 @@ describe('fundamental event contracts', () => {
         policy('feed-a'),
         NOW,
       ),
-    ).toThrowError(/explicit timezone/);
+    ).toThrowError(/firstSeenAt/);
     expect(() =>
       validateSourceObservation(
         { ...observationInput('feed-a'), rawArticleBody: 'must not be accepted' },
@@ -1104,6 +1104,104 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     ).rejects.toMatchObject({ code: 'SOURCE_RIGHTS_NOT_APPROVED' });
   });
 
+  /** Waits until a session of this database is blocked by the given one. */
+  async function untilWaitingFor(pid: number) {
+    for (let i = 0; i < 200; i += 1) {
+      const n = await count(
+        ownerDb(),
+        'SELECT COUNT(*) AS n FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))',
+        [pid],
+      );
+      if (n > 0) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error('nothing waits');
+  }
+  const revoke = (q: { query: Db['query'] }, sourceId: string) =>
+    q.query(
+      `INSERT INTO intel_source_rights SELECT (jsonb_populate_record(r, '{"version":2,"status":"SUSPENDED"}')).*
+         FROM intel_source_rights r WHERE source_id = $1 AND version = 1`,
+      [sourceId],
+    );
+  const plainEvent = (observationId: string, title: string): CanonicalEventInput => ({
+    category: 'PROTOCOL_UPGRADE',
+    status: 'REPORTED_UNCONFIRMED',
+    severity: 'MEDIUM',
+    title,
+    eventOccurredAt: '2026-12-13T00:00:00Z',
+    timePrecision: 'EXACT',
+    facts: [],
+    geographies: [],
+    sourceObservations: [{ observationId, lineageType: 'ORIGINATES' }],
+    assetIdsForFingerprint: [],
+  });
+
+  it.each(['observation', 'event'])(
+    'a right withdrawn while an %s is being written stops that write',
+    async (kind) => {
+      const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+      const input = observationInput(sourceId, { dataClass: 'LICENSED_EXTERNAL' });
+      const { observationId } = await recordSourceObservation(runtimeDb(), input, NOW);
+      const c = await ownerDb().connect();
+      try {
+        await c.query('BEGIN');
+        const { rows } = await c.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        await revoke(c, sourceId); // not committed yet
+        const write =
+          kind === 'event'
+            ? recordCanonicalEvent(
+                runtimeDb(),
+                plainEvent(observationId, 'Withdrawn ' + sourceId),
+                NOW,
+              )
+            : recordSourceObservation(runtimeDb(), { ...input, sourceEventId: 'notice-2' }, NOW);
+        const outcome = write.then(
+          () => 'written',
+          (e: { code?: string }) => e.code,
+        );
+        await Promise.race([untilWaitingFor(rows[0]!.pid), outcome]);
+        await c.query('COMMIT');
+        expect(await outcome).toBe('SOURCE_RIGHTS_NOT_APPROVED');
+      } finally {
+        await c.query('ROLLBACK');
+        c.release();
+      }
+      const n = (table: string) =>
+        count(
+          ownerDb(),
+          `SELECT COUNT(*) AS n FROM ${table} WHERE observation_id IN
+             (SELECT observation_id FROM intel_source_observations WHERE source_id = $1)`,
+          [sourceId],
+        );
+      expect([await n('intel_source_observations'), await n('intel_event_observations')]).toEqual([
+        1, 0,
+      ]);
+    },
+  );
+
+  it('the same event reported by several sources at once is one event, and one new version', async () => {
+    // A source of its own for every writer: writers of one source already wait for its rights.
+    const observations = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const sourceId = await createSource({ sourceClass: 'OFFICIAL_PRIMARY' });
+        const input = observationInput(sourceId, { dataClass: 'LICENSED_EXTERNAL' });
+        return (await recordSourceObservation(runtimeDb(), input, NOW)).observationId;
+      }),
+    );
+    const title = 'Reported at once ' + randomUUID();
+    // First as a new event, then as a new version of an event that exists: only the lock orders the second.
+    for (const [version, summary] of ['Reported.', 'Confirmed.'].entries()) {
+      const all = await Promise.all(
+        observations.map((id) =>
+          recordCanonicalEvent(runtimeDb(), { ...plainEvent(id, title), summary }, NOW),
+        ),
+      );
+      expect(new Set(all.map((x) => x.eventId)).size).toBe(1);
+      expect(all.filter((x) => !x.duplicateVersion)).toHaveLength(1);
+      expect(all.map((x) => x.version)).toEqual(Array(6).fill(version + 1));
+    }
+  });
+
   it('deduplicates within one scan but allows a later scan', async () => {
     const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
     expect(await enqueueFundamentalSource(runtimeDb(), sourceId, NOW, { scanId: 'scan-a' })).toBe(
@@ -1165,6 +1263,17 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
       { sourceId, cursor: null, batchSize: 5, scanId: 'scan-fixture' },
       '1001',
     );
+    // Only what this source produced: the database is shared with the other tests of this file.
+    const stored = () =>
+      Promise.all(
+        [
+          'SELECT COUNT(*) AS n FROM intel_source_observations WHERE source_id = $1',
+          `SELECT COUNT(DISTINCT l.event_id) AS n FROM intel_event_observations l
+             JOIN intel_source_observations o USING (observation_id) WHERE o.source_id = $1`,
+          `SELECT COUNT(DISTINCT (l.event_id, l.event_version)) AS n FROM intel_event_observations l
+             JOIN intel_source_observations o USING (observation_id) WHERE o.source_id = $1`,
+        ].map((q) => count(runtimeDb(), q, [sourceId])),
+      );
     let fencedWrites = 0;
     const firstCtx: JobContext = {
       job: firstJob,
@@ -1207,13 +1316,11 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     expect(new Date(scheduled[0]!.run_after).toISOString()).toBe(
       new Date(NOW.getTime() + 60_000).toISOString(),
     );
-    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
-    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
+    expect(await stored()).toEqual([2, 2, 2]);
 
     // Replaying the first page is idempotent: no duplicate observation or event version is added.
     await handler(firstJob, firstCtx);
-    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_events')).toBe(2);
-    expect(await count(runtimeDb(), 'SELECT COUNT(*) AS n FROM intel_source_observations')).toBe(2);
+    expect(await stored()).toEqual([2, 2, 2]);
   });
 
   it('does not invoke a fixture adapter for a source in the wrong registry class', async () => {

@@ -232,6 +232,17 @@ async function resolveSurge(db: Db, input: VIESurgeInput, now: Date): Promise<Re
   });
 }
 
+/** Field by field: jsonb does not keep the order of keys, so the texts differ for equal values. */
+function samePolicyVersions(
+  a: Array<{ sourceId: string; version: number }>,
+  b: Array<{ sourceId: string; version: number }>,
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((x, i) => x.sourceId === b[i]!.sourceId && x.version === b[i]!.version)
+  );
+}
+
 async function lockAndCheckEventSources(
   tx: Tx,
   attribution: FundamentalAttributionResult,
@@ -367,8 +378,7 @@ export async function processVIESurge(db: Db, rawInput: unknown, now: Date = new
       }
       if (
         previous.attribution_hash !== attributionHash ||
-        JSON.stringify(previous.event_source_policy_versions) !==
-          JSON.stringify(eventPolicyVersions)
+        !samePolicyVersions(previous.event_source_policy_versions, eventPolicyVersions)
       ) {
         throw new VIESurgeAttributionError(
           'ATTRIBUTION_CONTEXT_CHANGED',
