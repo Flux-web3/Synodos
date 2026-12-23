@@ -23,6 +23,7 @@ import {
   redactSignalEvents,
   type SignalRights,
 } from './signalRedaction';
+import { scalpExitFacts } from './scalpExitFacts';
 import { timelineLinks, type TimelineRow } from './timeline';
 import { effectiveResolution } from '../loop/resolution';
 
@@ -187,6 +188,7 @@ export class ReportService {
         `Actual average entry price ${entry.averagePrice} vs pre-trade estimate ${dec(expectedAvg).toFixed(6)} (difference ${dec(entry.averagePrice).minus(dec(expectedAvg)).toFixed(6)}).`,
       );
     }
+    facts.push(...scalpExitFacts(snapshot, orders.rows, events.rows, settlements.rows));
     if (r.status === 'CLOSED')
       facts.push(
         `Position closed; realized net P&L ${toDecimalString(realized)} after ${toDecimalString(dec(position!.fees_paid))} in fees.`,

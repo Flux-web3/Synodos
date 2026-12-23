@@ -99,6 +99,24 @@ export function noTradeThresholds(input: RiskInput, policy: RiskPolicy): Thresho
       );
     }
   }
+  const { stopLoss, protection } = input.exitPlan;
+  if (input.engine === 'SCALP' && stopLoss && protection?.bestBid) {
+    add(
+      'STOP_BELOW_BID',
+      'PRICE',
+      protection.bestBid.minus(stopLoss),
+      'AT_LEAST',
+      protection.minStopDistance,
+    );
+    if (protection.exitDepthRatio)
+      add(
+        'EXIT_DEPTH_SUFFICIENT',
+        'RATIO',
+        protection.exitDepthRatio,
+        'AT_LEAST',
+        dec(policy.minFillRatio),
+      );
+  }
   const hold = input.exitPlan.maxHoldSeconds;
   if (input.engine === 'SCALP' && hold) {
     add(

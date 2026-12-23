@@ -9,6 +9,7 @@ import {
   assertAccountingScale,
   canonicalJson,
   dec,
+  DEFAULT_SCALP_PARAMS,
   EMPTY_POSITION,
   evaluateExitRisk,
   PaperEntryRequest,
@@ -274,7 +275,12 @@ export class PaperTradingService {
         probability: req.probability ? { value: req.probability.value } : null,
         exitConditions: req.rationale.exitConditions,
       },
-      { otherSide: true },
+      {
+        otherSide: true,
+        ...(signal?.strategy === 'PRICE_SCALP' && {
+          monitoredStopTicks: DEFAULT_SCALP_PARAMS.stopTicks,
+        }),
+      },
     );
     const evaluationJson = {
       ...serializeEvaluation(e),

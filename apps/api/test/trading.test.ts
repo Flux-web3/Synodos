@@ -231,21 +231,19 @@ describe('risk rejections are decisions, not trades', () => {
 
   it('scalp entries are OFF by default (DEC-012) and allowed once enabled with a full exit plan', async () => {
     const { client } = await registeredClient(t.app);
+    const plan = {
+      targetExitPrice: '0.55',
+      stopExitPrice: '0.38',
+      maxHoldSeconds: 3600,
+      assumedTargetProbability: '0.4',
+      finalOutcomeProbability: '0.03',
+      signalDescription: 'Order-flow imbalance after fictional listing rumour',
+    };
     const scalp = probabilityEntry({
       engine: 'SCALP',
       tradeType: 'LOW_PRICE_MOMENTUM_SCALP',
-      marketId: 'mock-mockcoin-100k-2027',
-      quantity: '500',
-      limitPrice: '0.10',
       probability: null,
-      scalp: {
-        targetExitPrice: '0.09',
-        stopExitPrice: '0.02',
-        maxHoldSeconds: 3600,
-        assumedTargetProbability: '0.4',
-        finalOutcomeProbability: '0.03',
-        signalDescription: 'Order-flow imbalance after fictional listing rumour',
-      },
+      scalp: plan,
     });
     const off = await client.post('/paper/entries', scalp);
     expect(off.statusCode).toBe(422);
@@ -257,6 +255,17 @@ describe('risk rejections are decisions, not trades', () => {
       policyId: undefined,
       version: undefined,
     });
+    // The best bid there is 0.01, the lowest price there is: no stop can lie below it.
+    const reached = await client.post('/paper/entries', {
+      ...scalp,
+      marketId: 'mock-mockcoin-100k-2027',
+      quantity: '500',
+      limitPrice: '0.10',
+      scalp: { ...plan, targetExitPrice: '0.09', stopExitPrice: '0.01' },
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(reached.statusCode).toBe(422);
+    expect(reached.json().error.details.reasonCodes).toEqual(['STOP_BELOW_BID']);
     const on = await client.post('/paper/entries', {
       ...scalp,
       idempotencyKey: crypto.randomUUID(),

@@ -4,7 +4,7 @@ import { withSnapshot, type Db, type Tx } from '../db/pool';
 import { AppError } from '../errors';
 import { decodeCursor, encodeCursor, filterHash } from '../intel/cursor';
 import { loadDataRightsPolicy } from '../trading/referenceData';
-import { currentSignalRights, WITHHELD, type SignalRights } from './signalRedaction';
+import { currentSignalRights, SIGNAL_CHECKS, WITHHELD, type SignalRights } from './signalRedaction';
 
 interface DecisionRow {
   id: string;
@@ -123,6 +123,8 @@ const PRICE_CHECKS = new Set([
   'POSITION_NOTIONAL_LIMIT',
   'MAX_LOSS_LIMIT',
   'NET_EDGE_ABOVE_FLOOR',
+  'STOP_BELOW_BID',
+  'EXIT_DEPTH_SUFFICIENT',
   'CAPITAL_AVAILABLE',
   'MARKET_EXPOSURE_LIMIT',
 ]);
@@ -185,7 +187,7 @@ export async function readDecision(db: Db, userId: string, decisionId: string, a
     if (signalRights && !signalRights.allowed) {
       inputs = withhold(inputs, ['probability', 'scalp', 'rationale', 'note']);
       evaluation = withhold(evaluation, ['probability', 'scalp']);
-      hide(new Set(['NET_EDGE_ABOVE_FLOOR']));
+      hide(SIGNAL_CHECKS);
     }
 
     return {

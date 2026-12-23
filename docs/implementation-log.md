@@ -672,3 +672,22 @@ A paper entry takes 30 ms before and after (median of 40). A stored snapshot gro
 | A12 | `report-details.test.ts`, "reports stored before version 2" and "is private"; `history.test.ts:642` |
 
 These are local results. Outcomes are synthetic: they show that the accounting is right, not that any forecast is good.
+
+## Scalp corrections after the product review (23 December 2026)
+
+The owner accepted the portfolio breakdown and the Probability report. The Scalp report was sent back for two defects.
+
+- **Stop already reached at entry.** All 15 tradable scalps in the review had `stop = bid`: v1 measured the stop from the
+  ask, but the exit monitor watches the bid. Rule, reasons and entry checks:
+  [signal-to-paper-mvp.md](signal-to-paper-mvp.md) §3.2. Strategy version `price-scalp-momentum-v2`; actions made by v1 fail the
+  entry check and cannot be opened.
+- **Exit text of another venue.** The words came from the signal's anchor venue. A position now gets the words of its own
+  plan, and the exit note names its venue. A scalp report also lists every exit and settlement from the records: venue,
+  reason, quantity, average price and planned level. Levels follow current data rights.
+- **Reports stored earlier are not rewritten.** They keep the text they were frozen with.
+- **Evidence.** The 15 original books are a fixture, captured from the code before the fix:
+  `packages/domain/test/protective-stop.test.ts`. End to end with the same clock: `apps/api/test/scalp-exits.test.ts`. There
+  12 of the 15 can be entered; the other three signals had already turned and are refused as before.
+- **Not changed:** the Probability signal stop (average fill − 0.10). In the test universe 1 of 97 tradable plans has a stop
+  equal to the bid (bid 0.01, ask 0.05; the stop is clamped to 0.01). Open for the owner.
+

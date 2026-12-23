@@ -51,6 +51,14 @@ export interface RiskInput {
     takeProfit: Decimal | null;
     stopLoss: Decimal | null;
     maxHoldSeconds: number | null;
+    /** Scalps only: the book the stop is measured against, which is also the one the entry fills on. */
+    protection?: {
+      bestBid: Decimal | null;
+      /** At least one tick; a signal keeps the distance of its strategy. */
+      minStopDistance: Decimal;
+      /** Share the bids at or above the stop can absorb. Null: a manual stop, which nothing monitors. */
+      exitDepthRatio: Decimal | null;
+    };
   };
   account: { availableCash: Decimal; marketExposure: Decimal; realizedPnlToday: Decimal } | null;
 }
@@ -213,6 +221,24 @@ export function evaluateRisk(input: RiskInput, policy: RiskPolicy): RiskDecision
       !!takeProfit && !!stopLoss && !!maxHoldSeconds,
       'scalp requires take-profit, stop-loss and max hold',
     );
+    // The position is sold once the bid is at or below the stop: a stop already reached is not a plan.
+    if (stopLoss) {
+      const p = input.exitPlan.protection;
+      if (!p?.bestBid) missing('STOP_BELOW_BID');
+      else
+        add(
+          'STOP_BELOW_BID',
+          p.minStopDistance.greaterThan(0) &&
+            p.bestBid.minus(stopLoss).greaterThanOrEqualTo(p.minStopDistance),
+          `bid=${p.bestBid.toFixed()}; stop=${stopLoss.toFixed()}; minDistance=${p.minStopDistance.toFixed()}`,
+        );
+      if (p?.exitDepthRatio)
+        add(
+          'EXIT_DEPTH_SUFFICIENT',
+          p.exitDepthRatio.greaterThanOrEqualTo(dec(policy.minFillRatio)),
+          `exitFillRatio=${p.exitDepthRatio.toFixed(4)}; min=${policy.minFillRatio}`,
+        );
+    }
     if (maxHoldSeconds) {
       add(
         'MAX_HOLD_WITHIN_LIMIT',

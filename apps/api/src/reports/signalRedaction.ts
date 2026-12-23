@@ -21,6 +21,13 @@ import {
 export const WITHHELD =
   '[withheld: current data rights for this signal’s sources do not permit this use]';
 
+/** Checks and limits that quote, or give away, a signal's own figures. */
+export const SIGNAL_CHECKS: ReadonlySet<string> = new Set([
+  'NET_EDGE_ABOVE_FLOOR',
+  'STOP_BELOW_BID',
+  'EXIT_DEPTH_SUFFICIENT',
+]);
+
 export interface SignalRights {
   allowed: boolean;
   uses: RightsUse[];
@@ -72,7 +79,7 @@ export function redactSignalDerived(s: DecisionSnapshot): DecisionSnapshot {
         ? { ...s.alternativeSide, probability: null, netEv: null, netEvPerUnit: null }
         : s.alternativeSide,
     noTrade: {
-      thresholds: s.noTrade.thresholds.filter((x) => x.code !== 'NET_EDGE_ABOVE_FLOOR'),
+      thresholds: s.noTrade.thresholds.filter((x) => !SIGNAL_CHECKS.has(x.code)),
     },
     unavailable: [
       ...s.unavailable.filter((u) => !u.field.startsWith('marketSignals.')),
@@ -86,6 +93,9 @@ export function redactSignalDerived(s: DecisionSnapshot): DecisionSnapshot {
             reason: WITHHELD,
           }))
         : []),
+      ...s.noTrade.thresholds
+        .filter((x) => x.code !== 'NET_EDGE_ABOVE_FLOOR' && SIGNAL_CHECKS.has(x.code))
+        .map((x) => ({ field: `noTrade.${x.code}`, reason: WITHHELD })),
     ],
   };
 }
@@ -145,7 +155,7 @@ function redactCommon<T extends DecisionSnapshot>(s: T): T {
     risk: {
       ...s.risk,
       checks: s.risk.checks.map((c) =>
-        c.code === 'NET_EDGE_ABOVE_FLOOR' ? { ...c, detail: WITHHELD } : c,
+        SIGNAL_CHECKS.has(c.code) ? { ...c, detail: WITHHELD } : c,
       ),
     },
   };

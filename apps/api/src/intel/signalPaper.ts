@@ -5,6 +5,8 @@ import {
   PaperEntryRequest,
   signalVersionHash,
   dec,
+  DEFAULT_SCALP_PARAMS,
+  scalpConditions,
   type SignalSnapshotRef,
   type SignalState,
   type SignalStrategy,
@@ -102,6 +104,21 @@ export class SignalPaperService {
       });
     const quantity = body.quantity ?? plan.liquidity.plannedQuantity;
     const c = a.content;
+    // A scalp's levels belong to one venue, and the signal's own text describes its anchor venue: the
+    // position gets the words for the plan it is opened on. Value texts name no venue and no price.
+    const { entry, exit, invalidation } =
+      a.strategy === 'PRICE_SCALP'
+        ? scalpConditions({
+            venueId: plan.listing.venueId,
+            outcomeId: plan.listing.outcomeId,
+            entryLimit: limitPrice,
+            targetPrice: plan.exit.targetPrice,
+            stopPrice: plan.stop.price,
+            momentumTicks: plan.economics.momentumTicks ?? null,
+            maxHoldSeconds: plan.maxHoldSeconds,
+            reversalTicks: DEFAULT_SCALP_PARAMS.triggerTicks,
+          })
+        : c;
     const conditions = (xs: SignalVersionContent['entry']) =>
       xs.map((x) => x.text).join('; ') || 'n/a';
     const rationale = {
@@ -124,9 +141,9 @@ export class SignalPaperService {
         ? [`Model band ${c.modelProbability.low}–${c.modelProbability.high}`]
         : ['Short-horizon price path noise'],
       confidence: 'LOW' as const,
-      entryConditions: conditions(c.entry),
-      exitConditions: conditions(c.exit),
-      stopConditions: conditions(c.invalidation),
+      entryConditions: conditions(entry),
+      exitConditions: conditions(exit),
+      stopConditions: conditions(invalidation),
       evidence: [],
     };
     let req: PaperEntryRequest;
@@ -179,7 +196,7 @@ export class SignalPaperService {
           maxHoldSeconds: plan.maxHoldSeconds,
           assumedTargetProbability: null,
           finalOutcomeProbability: null,
-          signalDescription: conditions(c.entry),
+          signalDescription: conditions(entry),
         },
         rationale,
       });
@@ -311,7 +328,7 @@ export async function monitorPaperExits(d: {
           idempotencyKey: deterministicUuid(
             `exit|${r.report_id}|${decision.reason}|${bucket}|${bid}`,
           ),
-          note: `Automated paper exit by the signal exit monitor: ${decision.detail}`,
+          note: `Automated paper exit on ${r.plan.listing.venueId} by the signal exit monitor: ${decision.detail}`,
         },
         `exit-monitor-${bucket}`,
         { system: 'exit-monitor' },

@@ -6,6 +6,7 @@ import {
   evaluateProbabilityEntry,
   evaluateRisk,
   evaluateScalpRoundTrip,
+  exitDepthRatio,
   maxQuantityWithinLimits,
   serializeFeeLines,
   SUPPORTED_INSTRUMENT_FAMILIES,
@@ -168,7 +169,11 @@ export async function evaluateEntry(
   },
   userId: string,
   input: EntryInput,
-  opts: { otherSide?: boolean } = {},
+  opts: {
+    otherSide?: boolean;
+    /** Set for a stop the exit monitor will act on: its distance, and buyers at or above it. */
+    monitoredStopTicks?: number;
+  } = {},
 ): Promise<EntryEvaluation> {
   const quantity = dec(input.quantity);
   const limitPrice = dec(input.limitPrice);
@@ -293,6 +298,15 @@ export async function evaluateEntry(
       takeProfit: input.scalp ? dec(input.scalp.targetExitPrice) : null,
       stopLoss: input.scalp ? dec(input.scalp.stopExitPrice) : null,
       maxHoldSeconds: input.scalp?.maxHoldSeconds ?? null,
+      ...(input.scalp && {
+        protection: {
+          bestBid: metrics.bestBid,
+          minStopDistance: dec(ctx.market.tickSize).times(opts.monitoredStopTicks ?? 1),
+          exitDepthRatio: opts.monitoredStopTicks
+            ? exitDepthRatio(ctx.book.bids, quantity, dec(input.scalp.stopExitPrice))
+            : null,
+        },
+      }),
     },
     account: {
       availableCash: dec(account.cash),

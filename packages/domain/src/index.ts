@@ -10,6 +10,7 @@ export * from './orders/stateMachine';
 export * from './capability/profile';
 export * from './rights/dataRights';
 export * from './risk/riskService';
+export * from './strategy/protectiveStop';
 export * from './reports/integrity';
 export * from './reports/alternatives';
 export * from './scoring/forecast';

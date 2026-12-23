@@ -77,6 +77,9 @@ export const REASON_TEXT: Record<string, string> = {
   MARKET_EXPOSURE_LIMIT: 'Exposure to this market would exceed your limit.',
   DAILY_LOSS_LIMIT: 'Your daily loss limit has been reached.',
   EXIT_PLAN_DEFINED: 'An exit plan is required before entry.',
+  STOP_BELOW_BID:
+    'The stop is already reached, or too close to the current bid. The position would be sold at once.',
+  EXIT_DEPTH_SUFFICIENT: 'Too few buyers at or above the stop price to sell this quantity.',
   SCALP_ENTRIES_ENABLED: 'Scalp entries are off by default. Enable them in Settings → Risk policy.',
   MAX_HOLD_WITHIN_LIMIT: 'Maximum hold time exceeds your scalp limit.',
   PRE_RESOLUTION_BUFFER: 'The planned hold runs too close to market close.',

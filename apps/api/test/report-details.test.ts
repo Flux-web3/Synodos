@@ -492,10 +492,34 @@ describe('what an export contains', () => {
     const before = (await report(client, id)).preTrade;
     expect(before.marketSignals.momentum).not.toBeNull();
     const venue = before.market.venue;
+    const stop = before.conditions.stopLossPrice;
+    const ownChecks = ['STOP_BELOW_BID', 'EXIT_DEPTH_SUFFICIENT'];
+    expect(before.risk.checks.find((c: Json) => c.code === 'STOP_BELOW_BID').detail).toContain(
+      stop,
+    );
+    expect(before.noTrade.thresholds.map((x: Json) => x.code)).toEqual(
+      expect.arrayContaining(ownChecks),
+    );
+    faults.set(`${before.market.marketId}:${before.market.outcomeId}`, 'NO_BIDS');
+    await client.post(`/paper/reports/${id}/exit`, exitRequest({ reason: 'STOP_LOSS' }));
+    faults.clear();
+    const planned = async () =>
+      (await report(client, id)).postTrade.analysis.find((f: string) => f.startsWith('Exit on'));
+    expect(await planned()).toContain(`planned stop ${stop}`);
     await withVenue(
       { status: 'BLOCKED_BY_TERMS' },
       async () => {
+        expect(await planned()).toMatch(/^Exit on \w+ \(STOP_LOSS\)/);
+        expect(await planned()).not.toContain('planned');
         const s = (await report(client, id)).preTrade;
+        for (const code of ownChecks) {
+          expect(s.risk.checks.find((c: Json) => c.code === code).detail).toMatch(/withheld/);
+          expect(s.noTrade.thresholds.map((x: Json) => x.code)).not.toContain(code);
+          expect(s.unavailable.map((u: Json) => u.field)).toContain(`noTrade.${code}`);
+        }
+        const d = await get(client, `/decisions/${r.json().decisionId}`);
+        for (const code of ownChecks)
+          expect(d.checks.find((c: Json) => c.code === code).detail).toMatch(/withheld/);
         expect(s.marketSignals).toEqual({ momentum: null, volatility: null });
         expect(s.expectedValue.scalp).toBeNull();
         expect(s.conditions).toMatchObject({ takeProfitPrice: null, stopLossPrice: null });

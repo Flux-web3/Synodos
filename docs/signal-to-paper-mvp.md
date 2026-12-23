@@ -121,7 +121,7 @@ Versioning:
 
 The UI and reports label it EXPERIMENTAL everywhere.
 
-### 3.2 Price scalp (`price-scalp-momentum-v1`)
+### 3.2 Price scalp (`price-scalp-momentum-v2`)
 
 Momentum on the contract's **own** price path. The anchor is the EXACT listing; every other venue is
 evaluated on its own path. If a venue's path disagrees, it gets `VENUE_PATH_DISAGREES`.
@@ -129,10 +129,28 @@ evaluated on its own path. If a venue's path disagrees, it gets `VENUE_PATH_DISA
 Parameters:
 - lookback 10 points;
 - trigger ≥ 2 ticks;
-- target +3 ticks, stop −2 ticks;
+- target: best ask + 3 ticks;
+- stop: `floorToTick(min(best bid, best ask)) − 2 ticks` (see below);
 - max hold 30 min, expiry 15 min;
 - spread ≤ 2 ticks;
+- bids at or above the stop can absorb at least half of the planned quantity;
 - a fee-checked round trip.
+
+**Why the stop is measured from the bid.** Only long positions exist: YES or NO is bought at its ask and can be left only
+by selling into the same token's bids. The exit monitor therefore sells once `bid ≤ stop`. v1 used `ask − 2 ticks`. That
+distance contains the spread, so at the usual 2-tick spread the stop was the current bid, and every position was sold at
+once. The distance now starts at the price the monitor watches. The entry fill is at or above the ask, so the stop is
+below the fill too.
+
+- No bid (`NO_BID_DEPTH`), or a result under one tick (`NO_ROOM_FOR_STOP`): no trade. A stop is never clamped.
+- **Checked again at entry**, on the same frozen book the order fills on: `STOP_BELOW_BID` needs `bid − stop ≥ 2 ticks`
+  (manual scalps: 1 tick), and `EXIT_DEPTH_SUFFICIENT` needs enough bids at or above the stop. A plan whose price has moved
+  is refused, not adjusted.
+- A contract whose best bid is 0.01 or 0.02 can therefore not be signal-scalped, and at 0.01 not manually either.
+- A stop is a trigger, not a guaranteed price. After a gap, or with thin bids, the exit gets the bids that exist.
+- The planned loss is now the real one: spread + 2 ticks + fees. In the 15 reviewed scalps that is 0.42 to 0.50 per 10
+  units, against a planned gain of 0.20 to 0.28. A trade like that must reach its target in about 60 to 71% of cases to
+  break even. Whether the momentum rule does so is not known; synthetic prices cannot show it.
 
 There is no model probability, and none is invented.
 
