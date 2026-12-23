@@ -894,9 +894,15 @@ ones, moved to the code that is live today:
 
 Where an old list had the same fault twice, or a later list has it, it counts once. No fault is accepted as equivalent.
 
-**One unreliable browser test.** The alert tests waited 300 ms for the page's first look at the alerts. On a busy machine that is too short: the new
-alert then counts as an old one and is, correctly, not announced. It failed once here. The tests now wait for the look itself and also pass when it is
-delayed by a second. PR #11 still has the old wait; CI repeats a failed browser test once.
+**Three unreliable browser tests.** Each failed once here, and the product was right each time:
+
+- The alert tests waited 300 ms for the page's first look at the alerts. On a busy machine the new alert then counts as an old one and is, correctly,
+  not announced. They now wait for the look itself, and also pass when it is delayed by a second.
+- Two trade journeys used the best offer as limit. The synthetic price changes every minute; if it rose before the preview, the entry was, correctly,
+  refused. They now set a limit above it.
+- The access page test found two alerts when Next.js had already added its own empty one. It now looks for the text.
+
+PR #11 still has the old versions; CI repeats a failed browser test once.
 
 **Old data.** The five databases behind the "579 fills and 429 reports" of the section above were deleted during clean-up, so those rows cannot be
 examined again. They were made again by running the complete test suites of the old commits (`4d73491`, `e766969`) and, with 23 databases that already

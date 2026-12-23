@@ -103,6 +103,8 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   await expect(page.getByLabel('Market')).not.toHaveValue('');
 
   await expect(page.getByLabel('Limit price')).not.toHaveValue('');
+  // The synthetic price changes every minute. A limit above it keeps the trade possible if that happens here.
+  await page.getByLabel('Limit price').fill('0.50');
   await page.getByLabel(/Your probability/).fill('0.62');
   await page.getByLabel('Quantity (contracts)').fill('100');
   await page
