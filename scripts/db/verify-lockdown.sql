@@ -197,9 +197,12 @@ FROM unnest(ARRAY['audit_events', 'trade_decisions', 'trade_report_versions', 't
                   -- 0014
                   'queue_limit_events',
                   -- 0015
-                  'user_forecasts', 'market_resolution_events', 'market_settlements',
-                  -- 0027, 0028
-                  'exit_bid_allocations', 'entry_ask_allocations']) t
+                  'user_forecasts', 'market_resolution_events', 'market_settlements']
+            -- Every table whose own trigger forbids UPDATE, so a new append-only table needs no entry here.
+            || ARRAY(SELECT c.relname::text
+                       FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+                      WHERE c.relnamespace = 'public'::regnamespace AND NOT g.tgisinternal
+                        AND g.tgfoid = 'forbid_mutation'::regproc AND g.tgtype & 16 > 0)) t
 WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));
