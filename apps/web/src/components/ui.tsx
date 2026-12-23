@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, REASON_TEXT } from '@/lib/api';
 
 export function PaperBadge() {
@@ -27,6 +27,7 @@ const STATUS_TONE: Record<string, string> = {
   CLOSED: 'badge-neutral',
   SETTLED: 'badge-neutral',
   PENDING_EXECUTION: 'badge-info',
+  RESOLUTION_REVIEW: 'badge-warn',
   UNFILLED: 'badge-neutral',
   CANCELLED: 'badge-neutral',
   FAILED: 'badge-bad',
@@ -112,7 +113,7 @@ export function ErrorNotice({ error }: { error: unknown }) {
 
 export function RiskChecks({ checks }: { checks: Check[] }) {
   return (
-    <div className="table-wrap">
+    <TableScroll label="Risk checks">
       <table>
         <thead>
           <tr>
@@ -140,7 +141,7 @@ export function RiskChecks({ checks }: { checks: Check[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -173,6 +174,37 @@ export function Kpi({
       <div className="kpi-label">{label}</div>
       <div className={`kpi-value ${tone ?? ''}`}>{value}</div>
       {hint && <div className="small muted">{hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * Horizontally scrollable table container. When its content overflows it becomes a labelled, focusable
+ * region so keyboard users can scroll it (WCAG 2.1.1; axe `scrollable-region-focusable`). When it does not
+ * overflow it adds no tab stop.
+ */
+export function TableScroll({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setOverflows(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => ro?.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="table-wrap"
+      role="region"
+      aria-label={`${label} (table)`}
+      tabIndex={overflows ? 0 : undefined}
+    >
+      {children}
     </div>
   );
 }

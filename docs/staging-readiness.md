@@ -8,7 +8,17 @@
 > operations [ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) · variables
 > [ops/staging-environment-matrix.md](ops/staging-environment-matrix.md)
 
-**Status: hosted staging is NOT provisioned and is BLOCKED at $0.**
+> **Phase 2 assessment, 23 Nov 2026:** [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-compliance-assessment.md).
+>
+> - No compliant, sustainable $0 host for external testers is verified.
+> - Cloudflare Workers Free is technically unsuitable (tested).
+> - Recommendation for approval: local-only now, send the written enquiries
+>   ([ops/provider-enquiries.md](ops/provider-enquiries.md)), then Path A if confirmed. Netlify is the
+>   fallback, to be verified first.
+
+**Status: hosted staging is NOT provisioned and is BLOCKED at $0.** *22 Dec 2026:* a Vercel project now exists, but its only
+deployment failed and it has no variables or database ([state, configuration and go-live list](ops/hosting-configuration.md)).
+
 
 - **B1:** Vercel Hobby is limited to non-commercial personal use.
 - **B2:** both Supabase free-project slots are used by FortaFlow Org.
@@ -54,7 +64,7 @@ Paper only and synthetic data only. No venue connection, credential or live path
 | --- | --- |
 | Serverless request handler (no listen, memoised init, fail-closed 503, no timers) | **Implemented and locally tested** (`serverless.test.ts`) |
 | Single-project embedded API: full journey | **Implemented and locally tested** (E2E embedded mode; also in CI) |
-| Vercel packaging (API bundle, migrations, dependencies traced into functions) | **Implemented; trace manifest verified locally. Unverified on Vercel** |
+| Vercel packaging (API bundle, migrations, dependencies traced into functions) | **Implemented; tested locally** since 22 Dec 2026 with Vercel's own builder and a test that starts the API from the packaged files. The earlier "verified" claim was wrong: transitive dependencies were missing. Unverified on Vercel |
 | `vercel.json` (install, build order, daily cron, duration) | **Implemented and validated by tests. Unverified on Vercel** |
 | Reconciliation without timers (request-triggered + bearer trigger through the gate) | **Implemented and locally tested** (mutation-checked) |
 | Shared rate limiting across instances (migration 0011) | **Implemented and locally tested** (cross-instance + concurrency; mutation-checked) |
@@ -62,7 +72,10 @@ Paper only and synthetic data only. No venue connection, credential or live path
 | Argon2 limiter (atomic handoff, bounded queue) | **Implemented and locally tested** (adversarial schedule; mutation-checked) |
 | Transaction-pooler compatibility | **Locally simulated** (PgBouncer, full suite 122/122). **Unverified on Supavisor** |
 | Supabase role model (non-superuser owner, Data API roles, legacy defaults) | **Locally emulated** (PASS, full suite). **Unverified on a real project** ([checklist](ops/supabase-security-verification.md) §4) |
-| Staging access gate for testers | **Implemented and locally tested** (unit + E2E; mutation-checked) |
+| Staging access gate for testers | **Implemented and locally tested** (unit + E2E; mutation-checked). Attempt counter **shared across instances** since 23 Nov (API + E2E tests; mutation-checked) |
+| Gate in **embedded** mode with the full staging configuration (TLS `verify-full`, two instances) | **Implemented and tested** locally; runs in CI (`test:e2e:embedded-staging`, 8 tests). Unverified on Vercel and Supabase |
+| Gate lockout operations (alert log, operator reset) | **Implemented, tested locally and in CI** (API with real PostgreSQL, CLI spawn tests, embedded-staging E2E). The reset is **staging-only** and transactional with its audit event. The event is system-recorded and operator-initiated, **not individually authenticated** (revision 3) |
+| Local first-layer limiter: no single-client global drain (S16) | **Implemented, unit-tested** (mutation-checked) |
 | Account recovery without email | **Implemented and locally tested** (`admin:reset-link`) |
 | Encrypted backup / fail-closed restore | **Implemented and drilled locally** |
 | Branch protection | Not active; procedural control |
@@ -75,4 +88,6 @@ Paper only and synthetic data only. No venue connection, credential or live path
 | B1 | Vercel Hobby terms ("non-commercial personal use only"): stay local, ask Vercel in writing, or approve Pro (outside $0) | **Founder** |
 | B2 | Supabase free-project slots: pause or delete a FortaFlow-org project, and create a separate SYNODOS org | **Founder** |
 | B3 | No hosted email at $0: operator-assisted recovery accepted, or a later spending decision | Founder (informational) |
+| B1/B2 evidence | Written answers to the drafted enquiries ([ops/provider-enquiries.md](ops/provider-enquiries.md)), not yet submitted | **Founder** |
+| B5 | Supabase restore window: 90 days (docs, 23 Nov) vs 1 year (earlier note). Ask Supabase (enquiry Q6) | Founder |
 | B4 | Real-project verification (Supabase checklist §4) and first-deploy verification (packaging, TLS, pooler) | Engineering, after B1/B2 |

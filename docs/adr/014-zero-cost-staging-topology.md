@@ -111,3 +111,37 @@ Serverless hosting breaks three assumptions of a long-running process:
 - **23 Nov 2026 (earlier):** one Render Free service (web + loopback API) + Neon Free. Superseded by the
   founder's Vercel + Supabase + GitHub direction. The launcher (`scripts/staging/start-single-service.mjs`)
   remains for local-only and single-container use.
+
+## Addendum — 23 Nov 2026 (Phase 2 assessment)
+
+The decision stands unchanged as the target. Evidence:
+[phase2-hosting-compliance-assessment.md](../ops/phase2-hosting-compliance-assessment.md).
+
+- **Cloudflare Workers was evaluated and rejected at $0.**
+  - The current implementation is incompatible (direct workerd tests): Fastify cannot start because
+    `new Function` in its router is forbidden; the real API bundle fails at startup; the native argon2
+    addon cannot load.
+  - A migrated build's fit within the Free plan's 10 ms CPU limit is unproven. Node benchmarks (WASM
+    Argon2id ~77 ms, paper entry ~20 ms) indicate risk, but they are not Workers CPU measurements.
+  - OpenNext builds the web tier, but its experimental Node-middleware path returned 500 with our
+    `proxy.ts`.
+  - vinext is pre-production by its own README.
+- **Hobby eligibility (Vercel) and Free-plan eligibility (Supabase) remain unresolved.** Written enquiries
+  are drafted in [provider-enquiries.md](../ops/provider-enquiries.md).
+- **Per-instance state, revisited:** the staging-gate attempt counter is now shared through PostgreSQL,
+  like the API rate limits.
+- **Embedded mode verified with the gate (revision 2):** two instances, API in-process, full staging
+  configuration (TLS `verify-full` to PostgreSQL), 8 Playwright tests in CI. Root cause of the earlier
+  gap: one environment means `APP_ENV=staging` also enforces the API's deployed validation, which the
+  old HTTP-only fixture could not satisfy. No validation was relaxed.
+- **Revision 3:** the operator reset is staging-only and transactional with its audit event, recorded as
+  system/operator-initiated (not individually authenticated). Both limiter layers stop a single client
+  draining the global cap. Supabase restore window: plan on 90 days.
+
+## Proposed amendment — 22 Dec 2026 (not accepted)
+
+One Vercel project is no longer enough. Since Build 6, paper execution and settlement are durable jobs. Tested with the packaged
+function: with `INTEL_PIPELINE_MODE=worker` and no worker, an accepted order expires unfilled; `inline` mode works only while
+visitors send requests. **Proposal:** add one always-on worker process beside the Vercel project. No free host for it was found, so
+this also touches the $0 constraint. Evidence and options:
+[hosting-configuration.md](../ops/hosting-configuration.md) §3 and §6.

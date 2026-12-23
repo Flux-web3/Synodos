@@ -15,8 +15,29 @@ const Nullable = <T extends z.ZodTypeAny>(t: T) => t.nullable();
  * Covers required fields 1–26 of the brief. Fields 27–31 (execution outcome, fills, exit, realized P&L,
  * post-trade analysis) are appended later as events and derived from fills/ledger — never stored here.
  */
+/** Link to the signal version and venue action a paper trade was opened against (frozen at entry). */
+export const SignalSnapshotRef = z.object({
+  signalId: z.uuid(),
+  signalVersion: z.number().int().positive(),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  strategy: z.enum(['PROBABILITY_VALUE', 'PRICE_SCALP']),
+  strategyVersion: z.string(),
+  modelVersion: z.string(),
+  featureSetVersion: z.string(),
+  propositionId: z.string(),
+  actionId: z.uuid(),
+  planHash: z.string().regex(/^[a-f0-9]{64}$/),
+  listingId: z.string(),
+  matchGrade: z.enum(['EXACT', 'EQUIVALENT', 'RELATED', 'UNVERIFIED']),
+  plan: z.record(z.string(), z.unknown()),
+  signalContent: z.record(z.string(), z.unknown()),
+});
+export type SignalSnapshotRef = z.infer<typeof SignalSnapshotRef>;
+
 export const DecisionSnapshot = z.object({
   schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
+  /** Present when the entry was made against a published signal version (absent for workspace trades). */
+  signal: SignalSnapshotRef.optional(),
   // 1. identification
   identification: z.object({
     reportId: z.uuid(),
@@ -55,7 +76,7 @@ export const DecisionSnapshot = z.object({
   // 8. estimated probability
   estimatedProbability: z.object({
     value: Nullable(DecimalString),
-    source: z.enum(['USER_ESTIMATE', 'NOT_PROVIDED']),
+    source: z.enum(['USER_ESTIMATE', 'SIGNAL_MODEL_EXPERIMENTAL', 'NOT_PROVIDED']),
     uncertaintyLow: Nullable(DecimalString),
     uncertaintyHigh: Nullable(DecimalString),
     note: z.string(),

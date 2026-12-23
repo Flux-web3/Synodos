@@ -2,10 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { EmptyState, ErrorNotice, Loading, StatusBadge } from '@/components/ui';
+import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { RiskPolicy } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
+import { InstallApp, usePwaEnabled } from '@/components/Pwa';
 
 interface Settings {
   profile: { email: string; displayName: string | null; emailVerified: boolean };
@@ -53,6 +54,7 @@ function Saved({ show }: { show: boolean }) {
 }
 
 export default function SettingsPage() {
+  const pwa = usePwaEnabled();
   const router = useRouter();
   const settings = useApi<Settings>('/settings');
   const venues = useApi<{ items: Venue[] }>('/venues');
@@ -105,9 +107,20 @@ export default function SettingsPage() {
     });
   }
 
-  if (settings.loading && !settings.data) return <Loading />;
+  if (settings.loading && !settings.data)
+    return (
+      <>
+        <h1>Settings</h1>
+        <Loading />
+      </>
+    );
   if (settings.error || !settings.data || !prefs || !policy)
-    return <ErrorNotice error={settings.error} />;
+    return (
+      <>
+        <h1>Settings</h1>
+        <ErrorNotice error={settings.error} />
+      </>
+    );
   const s = settings.data;
 
   return (
@@ -326,7 +339,7 @@ export default function SettingsPage() {
         </p>
         <ErrorNotice error={venues.error} />
         {venues.data?.items.length ? (
-          <div className="table-wrap">
+          <TableScroll label="Venue permissions">
             <table>
               <thead>
                 <tr>
@@ -362,11 +375,17 @@ export default function SettingsPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <EmptyState>Loading venues…</EmptyState>
         )}
       </section>
+      {pwa && (
+        <section className="card" aria-labelledby="install-h">
+          <h2 id="install-h">Install on this device</h2>
+          <InstallApp />
+        </section>
+      )}
     </>
   );
 }

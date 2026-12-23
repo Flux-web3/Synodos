@@ -5,14 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { E2E_CRON_SECRET, E2E_STAGING_ACCESS_SECRET as SECRET } from '../playwright.config';
+import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 // Runs against the staging-mode web tier (APP_ENV=staging on the web only; see playwright.config.ts).
 const GATED = 'http://localhost:3101';
 const OPEN = 'http://localhost:3100';
 const COOKIE = '__Host-synodos_staging_access';
-const ADMIN_DB =
-  process.env.E2E_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e';
+const ADMIN_DB = explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e');
 
 test.use({ baseURL: GATED });
 
@@ -110,7 +109,8 @@ test('a valid access session lets normal SYNODOS registration, sign-in and the a
   await expect(page).toHaveURL(/\/staging-access$/);
   await page.getByLabel('Staging access key').fill('definitely not the key');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('alert')).toContainText('Access was not granted');
+  // Next.js adds an empty alert of its own to every page.
+  await expect(page.getByRole('alert').filter({ hasText: 'Access was not granted' })).toBeVisible();
   await page.getByLabel('Staging access key').fill(SECRET);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/login$/);
@@ -146,7 +146,9 @@ test('invalid, expired, tampered and foreign access cookies are rejected', async
   const [v, exp, nonce, mac] = value.split('.');
   const bad = [
     'garbage',
-    `${v}.${exp}.${nonce}.${mac!.slice(0, -2)}AA`, // tampered MAC
+    // Tampered MAC: always changes the first character (replacing the tail with a constant was a
+    // no-op whenever the MAC already ended in that constant, which made this case flaky).
+    `${v}.${exp}.${nonce}.${mac![0] === 'A' ? 'B' : 'A'}${mac!.slice(1)}`,
     `${v}.${Number(exp) + 3600}.${nonce}.${mac}`, // extended expiry without re-signing
     token(SECRET, now() - 1), // expired, correctly signed
     token(SECRET, now() + 30 * 24 * 3600), // longer-lived than the server ever issues
@@ -268,4 +270,60 @@ test('the scheduled reconciliation trigger passes the gate only with the API bea
   expect(Object.keys(await ok.json()).sort()).toEqual(['expired', 'failed', 'leftForManualReview']);
   // Without CRON_SECRET configured (the open stack) the route does not exist at all.
   expect((await request.get(`${OPEN}/api/internal/reconcile`)).status()).toBe(404);
+});
+
+test('internal API routes are not reachable from a browser, even with access', async ({
+  request,
+}) => {
+  const cookie = await grantedCookie(request, '203.0.113.153');
+  for (const path of ['/api/internal/staging-gate/attempt', '/api/Internal/staging-gate/attempt']) {
+    const res = await request.post(path, {
+      headers: { cookie, 'x-synodos-csrf': '1', origin: GATED },
+      data: {},
+    });
+    expect(res.status(), path).toBe(404);
+  }
+});
+
+test('the installable app is not activated by default: no manifest link, PWA files are absent', async ({
+  request,
+}) => {
+  const cookie = await grantedCookie(request, '203.0.113.77');
+  for (const path of ['/sw.js', '/manifest.webmanifest', '/offline.html'])
+    expect((await request.get(path, { headers: { cookie } })).status(), path).toBe(404);
+  const html = await (await request.get('/login', { headers: { cookie } })).text();
+  expect(html).not.toContain('rel="manifest"');
+  expect(html).toContain('data-pwa="off"');
+});
+
+test('kill switch: with the PWA not activated, a worker left by an earlier activated build is retired', async ({
+  page,
+  context,
+}) => {
+  await context.setExtraHTTPHeaders({ 'x-forwarded-for': '203.0.113.151' });
+  await page.goto('/dashboard');
+  await page.getByLabel('Staging access key').fill(SECRET);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  // Simulate a previously activated deployment: serve an old worker script and register it by hand.
+  await context.route('**/sw.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: "self.addEventListener('install', () => caches.open('synodos-static-v0'));",
+    }),
+  );
+  const registered = await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await (await caches.open('synodos-static-v0')).put('/x', new Response('old'));
+    return (await navigator.serviceWorker.getRegistrations()).length;
+  });
+  expect(registered).toBe(1);
+  await page.reload(); // the layout (PWA off) retires it
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+    )
+    .toBe(0);
+  // Retirement unregisters the worker first and deletes its caches afterwards (retireServiceWorkers).
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toContain('synodos-static-v0');
 });

@@ -6,6 +6,24 @@ returns `[]`. The connected GitHub integration exposes read access to these admi
 but no branch-protection or ruleset write action, so it cannot enable the protection from this session.
 Do not treat `main` as protected until the verification in §4 passes.
 
+**Update 23 Nov 2026 (Phase 2, corrected in revision 2):**
+
+- `GET …/branches/main/protection` returns **404 "Branch not protected"**, and `GET …/rulesets` returns
+  `[]`. This establishes only that protection is **not enabled**.
+- An earlier note read the 404 as a sign that GitHub Pro might be active. **That inference is
+  withdrawn**: the response is not evidence of plan eligibility.
+- Status:
+  - repository private;
+  - `main` unprotected;
+  - account plan **not independently verified**;
+  - Student Developer Pack (which includes Pro) **may** be available, but must be confirmed in account
+    settings;
+  - **no ruleset applied**.
+- Founder verification:
+  1. Settings → **Billing and licensing** (or "Billing and plans"): note Free or Pro.
+  2. education.github.com → *Benefits*: Student Developer Pack status.
+  3. Only if Pro (or higher) is shown, import the ruleset (§2A) and verify it (§4).
+
 ## 1. Required status checks (exact names)
 
 These are the job names from `.github/workflows/ci.yml`. GitHub matches them literally.

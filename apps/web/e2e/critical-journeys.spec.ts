@@ -97,7 +97,7 @@ test('probability trade: preview → frozen report → paper fill → exit → c
 
   await page.getByRole('link', { name: 'Market discovery' }).click();
   await expect(page.getByRole('table', { name: 'Markets' })).toContainText('fictional');
-  await page.getByRole('link', { name: /Republic of Arvenia/ }).click();
+  await page.getByRole('link', { name: /\(fictional\) Republic of Arvenia/ }).click();
   await expect(page.getByRole('heading', { name: /Republic of Arvenia/ })).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Probability workspace' }).click();
   await expect(page.getByLabel('Market')).not.toHaveValue('');

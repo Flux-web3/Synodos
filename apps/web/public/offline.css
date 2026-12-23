@@ -1,0 +1,37 @@
+body {
+  margin: 0;
+  font:
+    16px/1.5 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 1.5rem;
+  box-sizing: border-box;
+}
+main {
+  max-width: 32rem;
+}
+h1 {
+  font-size: 1.4rem;
+  margin: 0.5rem 0;
+}
+p {
+  color: #cbd5e1;
+}
+a {
+  color: #93c5fd;
+}
+.badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+  color: #cbd5e1;
+}

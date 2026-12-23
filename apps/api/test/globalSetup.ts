@@ -2,7 +2,7 @@ import pg from 'pg';
 import { ensureAppRole, ensureTestRoles } from '../scripts/ensure-app-role';
 import { migrate, resolveMigrationsDir } from '../src/db/migrate';
 import { syncReferenceData } from '../src/trading/referenceData';
-import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL } from './env';
+import { ISOLATED_DATABASES, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl } from './env';
 
 /**
  * Reset the dedicated TEST database once per run. Refuses anything not named *_test. Migrations run
@@ -32,5 +32,38 @@ export default async function setup(): Promise<void> {
     await syncReferenceData(runtime);
   } finally {
     await runtime.end();
+  }
+  // Per-file isolated databases (see env.ts): created empty, then migrated and seeded exactly like the
+  // shared one (owner migrates, runtime role syncs reference data), so grants and triggers are identical.
+  // Not a TEMPLATE copy: a transaction pooler keeps server connections open to the source database.
+  const src = new URL(TEST_ADMIN_DATABASE_URL).pathname.slice(1);
+  const maint = new URL(TEST_ADMIN_DATABASE_URL);
+  maint.pathname = '/postgres';
+  for (const name of ISOLATED_DATABASES) {
+    const adminUrl = isolatedUrl(TEST_ADMIN_DATABASE_URL, name);
+    const db = new URL(adminUrl).pathname.slice(1);
+    if (!db.endsWith('_test') || db === src) throw new Error(`Refusing isolated database "${db}"`);
+    const m = new pg.Client({ connectionString: maint.toString() });
+    await m.connect();
+    try {
+      const id = pg.escapeIdentifier;
+      await m.query(`DROP DATABASE IF EXISTS ${id(db)} WITH (FORCE)`);
+      await m.query(`CREATE DATABASE ${id(db)}`);
+      await m.query(`GRANT CONNECT ON DATABASE ${id(db)} TO synodos_app`);
+    } finally {
+      await m.end();
+    }
+    const a = new pg.Pool({ connectionString: adminUrl });
+    try {
+      await migrate(a, resolveMigrationsDir());
+    } finally {
+      await a.end();
+    }
+    const r = new pg.Pool({ connectionString: isolatedUrl(TEST_DATABASE_URL, name) });
+    try {
+      await syncReferenceData(r);
+    } finally {
+      await r.end();
+    }
   }
 }

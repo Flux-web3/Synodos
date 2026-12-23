@@ -60,8 +60,12 @@ describe('SYNODOS login is not a venue login', () => {
     const routes = t.app.printRoutes({ commonPrefix: false });
     expect(routes).toMatch(/auth\/login/);
     expect(routes).not.toMatch(
-      /connect|oauth|wallet|credential|api-?key|signer|sign|withdraw|deposit|transfer|venue-?account/i,
+      // `sign` is forbidden in every form except the product noun `signals` (research signals, not signing).
+      /connect|oauth|wallet|credential|api-?key|signer|sign(?!als\b)|withdraw|deposit|transfer|venue-?account/i,
     );
+    // The exemption is exact: signer/signature/signing paths still fail the check above.
+    for (const bad of ['/signer', '/signature', '/signing', '/sign', '/signals-signer'])
+      expect(bad).toMatch(/signer|sign(?!als\b)/i);
   });
 
   it('the schema has no venue credential, wallet, key or grant storage', async () => {

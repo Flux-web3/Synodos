@@ -8,27 +8,38 @@ import { assertPath } from '@synodos/domain';
 import type { Queryable, Tx } from '../db/pool';
 import { AppError } from '../errors';
 
+/**
+ * Update first, insert only when missing. `markets` has two unique keys (its id, and the venue's id for it), but
+ * ON CONFLICT ... DO UPDATE can guard only one: concurrent first inserts then deadlock or fail on the other key.
+ * DO NOTHING without a target guards both; the loser waits for the winner and then updates its row.
+ */
 export async function upsertMarket(q: Queryable, m: CanonicalMarket): Promise<void> {
-  await q.query(
-    `INSERT INTO markets (market_id, venue_id, venue_market_id, event_id, question, category, instrument_family, status, close_time, data_class, rules_hash, canonical)
+  const mutable = [
+    m.marketId,
+    m.question,
+    m.category,
+    m.status,
+    m.closeTime,
+    m.resolution.rulesHash,
+    JSON.stringify(m),
+  ];
+  const update = () =>
+    q.query(
+      `UPDATE markets SET question = $2, category = $3, status = $4, close_time = $5, rules_hash = $6, canonical = $7,
+              last_updated_at = now()
+        WHERE market_id = $1`,
+      mutable,
+    );
+  if ((await update()).rowCount) return;
+  const inserted = await q.query(
+    `INSERT INTO markets (market_id, question, category, status, close_time, rules_hash, canonical,
+                          venue_id, venue_market_id, event_id, instrument_family, data_class)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-     ON CONFLICT (market_id) DO UPDATE SET status = EXCLUDED.status, question = EXCLUDED.question, category = EXCLUDED.category,
-       close_time = EXCLUDED.close_time, rules_hash = EXCLUDED.rules_hash, canonical = EXCLUDED.canonical, last_updated_at = now()`,
-    [
-      m.marketId,
-      m.venue,
-      m.venueMarketId,
-      m.eventId,
-      m.question,
-      m.category,
-      m.instrumentFamily,
-      m.status,
-      m.closeTime,
-      m.provenance.dataClass,
-      m.resolution.rulesHash,
-      JSON.stringify(m),
-    ],
+     ON CONFLICT DO NOTHING`,
+    [...mutable, m.venue, m.venueMarketId, m.eventId, m.instrumentFamily, m.provenance.dataClass],
   );
+  if (inserted.rowCount || (await update()).rowCount) return;
+  throw new Error('another market is already registered under this venue market id'); // fail closed
 }
 
 export async function insertSnapshot(q: Queryable, b: OrderBookSnapshot): Promise<void> {
@@ -190,6 +201,8 @@ export async function transitionOrder(
 }
 
 export interface EntryReportRecord {
+  /** The immutable forecast that authorized this entry (SYN-22), if any. */
+  forecastId?: string | null;
   reportId: string;
   userId: string;
   portfolioId: string;
@@ -220,8 +233,8 @@ export interface EntryReportRecord {
 export class TradeReportRepository {
   async createEntryReport(tx: Tx, r: EntryReportRecord): Promise<void> {
     await tx.query(
-      `INSERT INTO trade_reports (id, user_id, portfolio_id, decision_id, mode, engine, trade_type, market_id, outcome_id, status, snapshot_hash)
-       VALUES ($1,$2,$3,$4,'PAPER',$5,$6,$7,$8,'PENDING_EXECUTION',$9)`,
+      `INSERT INTO trade_reports (id, user_id, portfolio_id, decision_id, mode, engine, trade_type, market_id, outcome_id, status, snapshot_hash, forecast_id)
+       VALUES ($1,$2,$3,$4,'PAPER',$5,$6,$7,$8,'PENDING_EXECUTION',$9,$10)`,
       [
         r.reportId,
         r.userId,
@@ -232,6 +245,7 @@ export class TradeReportRepository {
         r.marketId,
         r.outcomeId,
         r.snapshotHash,
+        r.forecastId ?? null,
       ],
     );
     await tx.query(

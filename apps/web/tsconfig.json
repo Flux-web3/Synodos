@@ -6,8 +6,14 @@
     "allowJs": false,
     "incremental": true,
     "types": ["node"],
-    "plugins": [{ "name": "next" }],
-    "paths": { "@/*": ["./src/*"] }
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": [
     "next-env.d.ts",
@@ -16,7 +22,9 @@
     ".next/types/**/*.ts",
     "e2e/**/*.ts",
     "playwright.config.ts",
-    "next.config.ts"
+    "next.config.ts",
+    "e2e-embedded-staging/**/*.ts",
+    "playwright.embedded-staging.config.ts"
   ],
   "exclude": ["node_modules"]
 }

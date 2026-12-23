@@ -44,11 +44,14 @@ export const PaperEntryRequest = z
     limitPrice: DecimalString,
     timeInForce: z.enum(['IOC', 'FOK']),
     idempotencyKey: z.uuid(),
+    /** Optional immutable forecast (SYN-22) this entry is based on; must be the caller's and unexpired. */
+    forecastId: z.uuid().nullish(),
     probability: z
       .object({
         /** Probability the SELECTED outcome resolves true. */
         value: ProbabilityString,
-        source: z.literal('USER_ESTIMATE'),
+        /** USER_ESTIMATE (workspace) or SIGNAL_MODEL_EXPERIMENTAL (entry against a published signal). */
+        source: z.enum(['USER_ESTIMATE', 'SIGNAL_MODEL_EXPERIMENTAL']),
         uncertaintyLow: ProbabilityString.nullable(),
         uncertaintyHigh: ProbabilityString.nullable(),
       })

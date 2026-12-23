@@ -10,3 +10,7 @@ playwright-report/
 test-results/
 next-env.d.ts
 emulation-output/
+
+# Embedded-staging E2E fixture output (throwaway TLS keys, server logs)
+.e2e-embedded-staging/
+playwright-report-embedded-staging/

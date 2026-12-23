@@ -24,7 +24,7 @@ import {
  * mistaken for a real venue's data. Books are a deterministic function of (market, outcome, time bucket):
  * the same instant always yields the same book, which makes paper results reproducible.
  */
-interface MockMarketSeed {
+export interface MockMarketSeed {
   id: string;
   question: string;
   category: string;
@@ -37,9 +37,146 @@ interface MockMarketSeed {
   closeTime: string;
   rules: string;
   resolvedOutcome?: 'yes' | 'no';
+  /**
+   * NOISE (default): base ± up to 2 ticks of deterministic drift per bucket.
+   * SAWTOOTH: a deterministic 20-bucket ramp (rises 1 tick per 2 buckets, then resets), so short-horizon
+   * momentum exists for scalp demonstrations. Both are synthetic, not market behaviour.
+   */
+  pattern?: 'NOISE' | 'SAWTOOTH';
+  /** Liquidity fixture: multiplies every level's quantity (0.05 = thin book). Default 1. */
+  depthScale?: number;
+  /** Stale-quote fixture: the venue's quotes are this many ms old when served. Default 0. */
+  quoteLagMs?: number;
 }
 
-const SEEDS: MockMarketSeed[] = [
+/** Synthetic threshold contracts on fictional crypto-like assets (see synthetic.ts for their terms). */
+export const THRESHOLD_SEEDS: MockMarketSeed[] = [
+  {
+    id: 'syn-mck-1550-mar27',
+    question:
+      'Will the fictional MCK index (FIX) be at or above 1,550.00 MCU at 16:00 UTC on 31 March 2027?',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 27,
+    halfSpreadTicks: 1,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules:
+      'Resolves YES if the Fictional Index Provider (FIX) MCK index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 1550.00. If unavailable, the FIX secondary feed is used.',
+  },
+  {
+    id: 'syn-mck-below-1300-mar27',
+    question:
+      'Will the fictional MCK index (FIX) be below 1,300.00 MCU at 16:00 UTC on 31 March 2027?',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 62,
+    halfSpreadTicks: 1,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules:
+      'Resolves YES if the FIX MCK index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is below 1300.00. If unavailable, the FIX secondary feed is used.',
+  },
+  {
+    id: 'syn-mck-1600-jun27',
+    question:
+      'Will the fictional MCK index (FIX) be at or above 1,600.00 MCU at 16:00 UTC on 30 June 2027?',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 30,
+    halfSpreadTicks: 1,
+    closeTime: '2027-06-30T16:00:00Z',
+    pattern: 'SAWTOOTH',
+    rules:
+      'Resolves YES if the FIX MCK index 5-minute close for the bar ending 2027-06-30T16:00:00Z, rounded half-up to 2 decimals, is at or above 1600.00. If unavailable, the FIX secondary feed is used.',
+  },
+  {
+    id: 'syn-syn-40-mar27',
+    question:
+      'Will the fictional SYN index (FIX) be at or above 40.00 MCU at 16:00 UTC on 31 March 2027?',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 50,
+    halfSpreadTicks: 1,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules:
+      'Resolves YES if the FIX SYN index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 40.00. If unavailable, the FIX secondary feed is used.',
+  },
+  {
+    id: 'syn-synz-25-mar27',
+    question:
+      'Will fictional SYN on the fictional Exchange Z trade at or above 25.00 at 16:00 UTC on 31 March 2027?',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 50,
+    halfSpreadTicks: 1,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules:
+      'Resolves YES if the fictional Exchange Z SYN 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is at or above 25.00. Missing data resolves NO.',
+  },
+];
+
+/** Listings on the second synthetic venue: own prices and wording (see synthetic.ts for match grades). */
+export const ALT_SEEDS: MockMarketSeed[] = [
+  {
+    id: 'alt-mck-1550-mar27',
+    question: 'MCK index ≥ 1,550.00 at 12:00 New York time, 31 Mar 2027? (fictional)',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 31,
+    halfSpreadTicks: 2,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules:
+      'YES if the FIX MCK index 5-minute close at 12:00 America/New_York (UTC−04:00) on 31 March 2027, rounded half-up to 2 decimals, is at or above 1550.00; FIX secondary feed if unavailable.',
+  },
+  {
+    id: 'alt-mck-below-1300-mar27',
+    question: 'MCK below 1,300 on Exchange X at 16:00 UTC, 31 Mar 2027? (fictional)',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 60,
+    halfSpreadTicks: 2,
+    closeTime: '2027-03-31T16:00:00Z',
+    rules: 'YES if the last trade on the fictional Exchange X before 16:00 UTC is below 1300.',
+  },
+  {
+    id: 'alt-mck-1700-jun27',
+    question: 'MCK above 1,700 by end of June 2027? (fictional)',
+    category: 'Crypto',
+    family: 'BINARY_OUTCOME',
+    status: 'OPEN',
+    baseYesTicks: 22,
+    halfSpreadTicks: 2,
+    closeTime: '2027-06-30T16:00:00Z',
+    rules: 'YES if MCK is above 1700 at the end of June 2027.',
+  },
+];
+
+export const MOCK_ALT_FEE_SCHEDULE: FeeSchedule = {
+  scheduleId: 'mock-alt-synthetic-fees',
+  version: '2026-11-24.1',
+  venue: 'mock_alt',
+  status: 'KNOWN',
+  currency: 'USD',
+  components: [
+    {
+      type: 'VENUE_TAKER',
+      appliesTo: 'TAKER',
+      model: { kind: 'NOTIONAL_BPS', bps: '150' },
+      rounding: { dp: 2, mode: 'UP' },
+    },
+  ],
+  source:
+    'SYNTHETIC — illustrative only; deliberately different from mock to prove venue isolation',
+  effectiveFrom: '2026-11-01T00:00:00Z',
+};
+
+const BASE_SEEDS: MockMarketSeed[] = [
   {
     id: 'mock-arvenia-election-2027',
     question:
@@ -131,6 +268,9 @@ const SEEDS: MockMarketSeed[] = [
   },
 ];
 
+/** Seeds served by the default `mock` venue. */
+const SEEDS: MockMarketSeed[] = [...BASE_SEEDS, ...THRESHOLD_SEEDS];
+
 export const MOCK_FEE_SCHEDULE: FeeSchedule = {
   scheduleId: 'mock-synthetic-fees',
   version: '2026-11-22.1',
@@ -180,6 +320,17 @@ export const MOCK_BINARY_PROFILE: OrderCapabilityProfile = {
   notes: ['Resting orders (GTC/GTD) are not simulated in v1 and are rejected.'],
 };
 
+export const MOCK_ALT_BINARY_PROFILE: OrderCapabilityProfile = {
+  ...MOCK_BINARY_PROFILE,
+  profileId: 'mock-alt-binary-paper',
+  venue: 'mock_alt',
+  version: '2026-11-24.1',
+  minQuantity: '5',
+  quantityIncrement: '5',
+  sourceReference: 'Synthetic profile for the second synthetic venue (paper-book-walk-v1)',
+  lastVerifiedAt: '2026-11-24T00:00:00Z',
+};
+
 export const MOCK_COMBO_PROFILE: OrderCapabilityProfile = {
   ...MOCK_BINARY_PROFILE,
   profileId: 'mock-combo-unsupported',
@@ -209,21 +360,37 @@ export interface MockProviderOptions {
   now?: () => Date;
   /** Width of the deterministic price bucket. */
   bucketMs?: number;
+  /** Synthetic venue identity; default `mock`. `mock_alt` serves ALT_SEEDS with its own fees/profile. */
+  venue?: 'mock' | 'mock_alt';
+  /** Additional generated markets served by this venue (the synthetic research universe). */
+  extraSeeds?: readonly MockMarketSeed[];
 }
 
 export class MockMarketDataProvider implements MarketDataProvider {
-  readonly venue = 'mock' as const;
+  readonly venue: 'mock' | 'mock_alt';
   readonly dataClass = 'SYNTHETIC' as const;
   private readonly now: () => Date;
   private readonly bucketMs: number;
+  private readonly seeds: MockMarketSeed[];
+  private readonly byId: Map<string, MockMarketSeed>;
+  private readonly source: string;
 
   constructor(opts: MockProviderOptions = {}) {
     this.now = opts.now ?? (() => new Date());
     this.bucketMs = opts.bucketMs ?? 60_000;
+    this.venue = opts.venue ?? 'mock';
+    this.seeds = [...(this.venue === 'mock' ? SEEDS : ALT_SEEDS), ...(opts.extraSeeds ?? [])];
+    this.byId = new Map(this.seeds.map((m) => [m.id, m]));
+    this.source = this.venue === 'mock' ? 'mock-fixtures-v1' : 'mock-alt-fixtures-v1';
+  }
+
+  /** Whether this synthetic venue serves `marketId` (used by the composite router). */
+  owns(marketId: string): boolean {
+    return this.byId.has(marketId);
   }
 
   private seed(marketId: string): MockMarketSeed {
-    const s = SEEDS.find((m) => m.id === marketId);
+    const s = this.byId.get(marketId);
     if (!s) throw new MarketNotFoundError(marketId);
     return s;
   }
@@ -233,7 +400,7 @@ export class MockMarketDataProvider implements MarketDataProvider {
     return {
       marketId: s.id,
       eventId: `evt-${s.id}`,
-      venue: 'mock',
+      venue: this.venue,
       venueMarketId: s.id,
       question: s.question,
       category: s.category,
@@ -257,7 +424,7 @@ export class MockMarketDataProvider implements MarketDataProvider {
       resolvedOutcomeId: s.resolvedOutcome ?? null,
       provenance: {
         dataClass: 'SYNTHETIC',
-        source: 'mock-fixtures-v1',
+        source: this.source,
         sourceTimestamp: now,
         receivedAt: now,
       },
@@ -266,21 +433,23 @@ export class MockMarketDataProvider implements MarketDataProvider {
 
   async discoverMarkets(filter: MarketFilter = {}): Promise<CanonicalMarket[]> {
     const q = filter.search?.toLowerCase();
-    return SEEDS.filter((s) => !filter.category || s.category === filter.category)
+    return this.seeds
+      .filter((s) => !filter.category || s.category === filter.category)
       .filter((s) => !filter.status || s.status === filter.status)
       .filter((s) => !q || s.question.toLowerCase().includes(q))
       .map((s) => this.toCanonical(s));
   }
 
   async getMarket(marketId: string): Promise<CanonicalMarket | null> {
-    const s = SEEDS.find((m) => m.id === marketId);
+    const s = this.byId.get(marketId);
     return s ? this.toCanonical(s) : null;
   }
 
   /** YES mid in ticks for a time bucket: base ± up to 2 ticks of deterministic drift, clamped. */
   private yesMidTicks(s: MockMarketSeed, bucket: number): number {
     if (s.status === 'RESOLVED') return s.baseYesTicks;
-    const drift = (h(s.id, bucket) % 5) - 2;
+    const drift =
+      s.pattern === 'SAWTOOTH' ? Math.floor((bucket % 20) / 2) - 5 : (h(s.id, bucket) % 5) - 2;
     return Math.min(
       98 - s.halfSpreadTicks,
       Math.max(1 + s.halfSpreadTicks, s.baseYesTicks + drift),
@@ -309,12 +478,22 @@ export class MockMarketDataProvider implements MarketDataProvider {
       if (bidTicks >= 1)
         bids.push({
           price: toDecimalString(ticks(bidTicks)),
-          quantity: String(100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)),
+          quantity: String(
+            Math.max(
+              1,
+              Math.round((100 + (h(s.id, outcomeId, 'b', i, bucket) % 900)) * (s.depthScale ?? 1)),
+            ),
+          ),
         });
       if (askTicks <= 99)
         asks.push({
           price: toDecimalString(ticks(askTicks)),
-          quantity: String(100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)),
+          quantity: String(
+            Math.max(
+              1,
+              Math.round((100 + (h(s.id, outcomeId, 'a', i, bucket) % 900)) * (s.depthScale ?? 1)),
+            ),
+          ),
         });
     }
     return { bids, asks, bucket };
@@ -322,18 +501,18 @@ export class MockMarketDataProvider implements MarketDataProvider {
 
   async getOrderBook(marketId: string, outcomeId: string): Promise<OrderBookSnapshot> {
     const s = this.seed(marketId);
-    const at = this.now();
+    const at = new Date(this.now().getTime() - (s.quoteLagMs ?? 0));
     const { bids, asks, bucket } = this.bookAt(s, outcomeId, at);
     const ts = at.toISOString();
     return {
-      snapshotId: `mock:${marketId}:${outcomeId}:${bucket}`,
+      snapshotId: `${this.venue}:${marketId}:${outcomeId}:${bucket}`,
       marketId,
       outcomeId,
       bids: s.status === 'RESOLVED' ? [] : bids,
       asks: s.status === 'RESOLVED' ? [] : asks,
       provenance: {
         dataClass: 'SYNTHETIC',
-        source: 'mock-fixtures-v1',
+        source: this.source,
         sourceTimestamp: ts,
         receivedAt: ts,
         sequence: String(bucket),
@@ -382,12 +561,65 @@ export class MockMarketDataProvider implements MarketDataProvider {
 
   async getFeeSchedule(marketId: string): Promise<FeeSchedule> {
     this.seed(marketId);
-    return MOCK_FEE_SCHEDULE;
+    return this.venue === 'mock' ? MOCK_FEE_SCHEDULE : MOCK_ALT_FEE_SCHEDULE;
   }
 
   async getCapabilityProfile(marketId: string): Promise<OrderCapabilityProfile> {
-    return this.seed(marketId).family === 'BINARY_OUTCOME'
-      ? MOCK_BINARY_PROFILE
-      : MOCK_COMBO_PROFILE;
+    if (this.seed(marketId).family !== 'BINARY_OUTCOME') return MOCK_COMBO_PROFILE;
+    return this.venue === 'mock' ? MOCK_BINARY_PROFILE : MOCK_ALT_BINARY_PROFILE;
   }
+}
+
+/**
+ * Routes read-only calls across several SYNTHETIC venues by market id. Each market's data, fees and
+ * profile come only from the venue that owns it (venue isolation). No execution methods.
+ */
+export class CompositeMarketDataProvider implements MarketDataProvider {
+  readonly venue = 'mock' as const;
+  readonly dataClass = 'SYNTHETIC' as const;
+  constructor(private readonly providers: MockMarketDataProvider[]) {}
+  private route(marketId: string): MockMarketDataProvider {
+    const p = this.providers.find((x) => x.owns(marketId));
+    if (!p) throw new MarketNotFoundError(marketId);
+    return p;
+  }
+  async discoverMarkets(filter: MarketFilter = {}): Promise<CanonicalMarket[]> {
+    return (await Promise.all(this.providers.map((p) => p.discoverMarkets(filter)))).flat();
+  }
+  async getMarket(marketId: string): Promise<CanonicalMarket | null> {
+    const p = this.providers.find((x) => x.owns(marketId));
+    return p ? p.getMarket(marketId) : null;
+  }
+  getOrderBook(marketId: string, outcomeId: string) {
+    return this.route(marketId).getOrderBook(marketId, outcomeId);
+  }
+  getMarketStatus(marketId: string) {
+    return this.route(marketId).getMarketStatus(marketId);
+  }
+  getResolution(marketId: string) {
+    return this.route(marketId).getResolution(marketId);
+  }
+  getPriceHistory(marketId: string, outcomeId: string, from: Date, to: Date) {
+    return this.route(marketId).getPriceHistory(marketId, outcomeId, from, to);
+  }
+  getFeeSchedule(marketId: string) {
+    return this.route(marketId).getFeeSchedule(marketId);
+  }
+  getCapabilityProfile(marketId: string) {
+    return this.route(marketId).getCapabilityProfile(marketId);
+  }
+}
+
+/** Default synthetic market data: both synthetic venues behind one router. */
+export function createSyntheticMarketData(
+  opts: Omit<MockProviderOptions, 'venue' | 'extraSeeds'> & {
+    /** Generated research-universe markets per synthetic venue. */
+    universeSeeds?: { mock: readonly MockMarketSeed[]; mock_alt: readonly MockMarketSeed[] };
+  } = {},
+): CompositeMarketDataProvider {
+  const { universeSeeds, ...rest } = opts;
+  return new CompositeMarketDataProvider([
+    new MockMarketDataProvider({ ...rest, venue: 'mock', extraSeeds: universeSeeds?.mock }),
+    new MockMarketDataProvider({ ...rest, venue: 'mock_alt', extraSeeds: universeSeeds?.mock_alt }),
+  ]);
 }

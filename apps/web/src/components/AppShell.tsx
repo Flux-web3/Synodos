@@ -5,16 +5,30 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { setDisplayTimeZone } from '@/lib/format';
+import { clearClientCaches } from '@/lib/pwa';
+import { AlertNotifier } from './AlertNotifier';
+import { OfflineBanner } from './Pwa';
 import { PaperBadge } from './ui';
 
 const NAV: { section: string; items: { href: string; label: string }[] }[] = [
   { section: 'Overview', items: [{ href: '/dashboard', label: 'Dashboard' }] },
+  {
+    section: 'Signals',
+    items: [
+      { href: '/discover', label: 'Discover' },
+      { href: '/signals', label: 'Signals' },
+      { href: '/watchlist', label: 'Watchlist' },
+      { href: '/alerts', label: 'Alerts' },
+      { href: '/performance', label: 'Performance' },
+    ],
+  },
   {
     section: 'Research',
     items: [
       { href: '/markets', label: 'Market discovery' },
       { href: '/probability', label: 'Probability workspace' },
       { href: '/scalp', label: 'Scalp workspace' },
+      { href: '/analytics', label: 'Forecast analytics' },
     ],
   },
   {
@@ -43,11 +57,15 @@ export function AppShell({
     try {
       await api('/auth/logout', { method: 'POST', body: {} });
     } finally {
+      await clearClientCaches();
       window.location.assign('/login');
     }
   }
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">
+        Skip to main content
+      </a>
       <nav className="sidebar" aria-label="Main">
         <div className="brand">
           SYNODOS
@@ -86,7 +104,9 @@ export function AppShell({
             </button>
           </div>
         </header>
-        <main className="content" id="main">
+        <main className="content" id="main" tabIndex={-1}>
+          <OfflineBanner />
+          <AlertNotifier />
           {children}
         </main>
       </div>

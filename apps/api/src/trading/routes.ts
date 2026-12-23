@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { PaperExitRequest, PaperPreviewRequest } from '@synodos/domain';
 import { authOf, requireAuth } from '../http/security';
-import type { PaperTradingService } from './paperService';
+import type { PaperTradingService, TradeResult } from './paperService';
+
+/** 200 replay · 201 executed · 202 durably queued (the worker executes it; poll the report). */
+const statusFor = (r: TradeResult) => (r.replayed ? 200 : r.execution === 'QUEUED' ? 202 : 201);
 
 export function registerTradingRoutes(app: FastifyInstance, svc: PaperTradingService): void {
   const guard = { preHandler: requireAuth };
@@ -11,7 +14,7 @@ export function registerTradingRoutes(app: FastifyInstance, svc: PaperTradingSer
   );
   app.post('/paper/entries', guard, async (req, reply) => {
     const result = await svc.enter(authOf(req).user.id, req.body, req.id);
-    return reply.status(result.replayed ? 200 : 201).send(result);
+    return reply.status(statusFor(result)).send(result);
   });
   app.post('/paper/reports/:reportId/exit', guard, async (req, reply) => {
     const { reportId } = z.object({ reportId: z.uuid() }).parse(req.params);
@@ -21,6 +24,6 @@ export function registerTradingRoutes(app: FastifyInstance, svc: PaperTradingSer
       PaperExitRequest.parse(req.body),
       req.id,
     );
-    return reply.status(result.replayed ? 200 : 201).send(result);
+    return reply.status(statusFor(result)).send(result);
   });
 }

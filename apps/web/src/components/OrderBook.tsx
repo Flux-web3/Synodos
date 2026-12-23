@@ -1,22 +1,27 @@
 import { fmt } from '@/lib/format';
 import type { Level } from '@/lib/types';
+import { TableScroll } from './ui';
 
 export function OrderBook({
   title,
   bids,
   asks,
   caption,
+  level = 3,
 }: {
   title: string;
+  /** Heading level for the title, so the book fits the page outline it is placed in. */
+  level?: 2 | 3 | 4;
   bids: Level[];
   asks: Level[];
   caption?: string;
 }) {
   const rows = Math.max(bids.length, asks.length);
+  const Heading = `h${level}` as const;
   return (
     <div>
-      <h3>{title}</h3>
-      <div className="table-wrap">
+      <Heading>{title}</Heading>
+      <TableScroll label={`${title} order book`}>
         <table aria-label={`${title} order book`}>
           <thead>
             <tr>
@@ -52,7 +57,7 @@ export function OrderBook({
             )}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {caption && <p className="small muted">{caption}</p>}
     </div>
   );

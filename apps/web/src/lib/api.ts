@@ -1,5 +1,8 @@
 'use client';
 
+import { offlineRefusal } from './offlineGuard';
+import { isOnline } from './online';
+
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown; requestId?: string };
 }
@@ -25,6 +28,10 @@ export async function api<T>(
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const method = init.method ?? 'GET';
+  // Offline: a paper action is refused here, before any request exists. It is never queued, stored or
+  // replayed on reconnect (the service worker does not intercept /api at all).
+  const refusal = offlineRefusal(method, path, isOnline());
+  if (refusal) throw new ApiError(0, { error: { ...refusal } });
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
@@ -75,6 +82,7 @@ export const REASON_TEXT: Record<string, string> = {
   PRE_RESOLUTION_BUFFER: 'The planned hold runs too close to market close.',
   POSITION_SUFFICIENT: 'Exit size exceeds the open position.',
   EVALUATION: 'The trade could not be evaluated.',
+  KILL_SWITCH_ENGAGED: 'The operator kill switch is engaged: no new paper entries are accepted.',
   CAPITAL_AVAILABLE_AFTER_RESERVATIONS: 'Other pending orders have reserved your available cash.',
   MARKET_EXPOSURE_AFTER_RESERVATIONS:
     'Other pending orders have reserved your exposure budget for this market.',
