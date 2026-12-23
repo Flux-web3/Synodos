@@ -358,13 +358,14 @@ rights at all. A policy that expired or was restricted after generation therefor
 
    It commits **before** the execution port is called (report-before-submission).
 4. `UNIQUE (user_id, action_id)` makes a second entry on the same action a 409. The same idempotency
-   key replays the original result.
+   key replays the original result, also when both requests arrive at once. A refused request made no order, so repeating
+   it is a new attempt ([ADR-007](adr/007-paper-fill-model.md)).
 5. The exit monitor (`MONITOR_PAPER_EXITS`, every minute) applies `decidePaperExit`:
    - RISK_CONTROL (cancelled / kill switch) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
      or TAKE_PROFIT) > TIME_EXIT > SIGNAL_REVERSAL (scalp).
    - It exits at the current bid, IOC, with deterministic idempotency keys.
    - Positions are taken by opening time. Exits on one order book, automatic and manual, share its bids: each bid is sold
-     to once ([ADR-007](adr/007-paper-fill-model.md), fill model v2). What is not sold stays open and is tried again
+     to once ([ADR-007](adr/007-paper-fill-model.md), fill model v3). What is not sold stays open and is tried again
      the next minute, on the next book. An exit is never recorded as filled for contracts that had no buyer.
    - The limit is the best bid. If earlier exits took it, this exit sells nothing now, even if lower bids are left.
    - Exits are **system-attributed**: report event actor `system:exit-monitor`, audit actor SYSTEM

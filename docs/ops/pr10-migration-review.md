@@ -2,7 +2,10 @@
 
 **22 Dec 2026.** Head `1edfd341d3ae6f6829c02281378900b2c8100a4b`, migrations 0017–0026. PR #10 was only read, never changed.
 
-**Verdict: not mergeable.** Three defects block it. As committed, the migrations stop at 0025. Repaired, the application still cannot use
+**Update, 23 Dec 2026.** Every fix below now exists on the local branch `fix/pr10-migrations`, on top of the same head. PR #10 itself is
+unchanged and still broken. See section 7.
+
+**Verdict on the pushed head: not mergeable.** Three defects block it. As committed, the migrations stop at 0025. Repaired, the application still cannot use
 most of the new features, because its database role is refused.
 
 **Method:** all files read; migrations applied with the repository's own runner to temporary local PostgreSQL 16 databases; access checked
@@ -106,3 +109,20 @@ locally and in CI, on a new and on an upgraded database. The number of the grant
 also contain the tables of `feat/portfolio-breakdown` if that is merged first: [next-build-plan](../next-build-plan.md) section 7.
 
 Local databases that already ran 0017–0024 can continue. No hosted database exists.
+
+## 7. The fixes, 23 Dec 2026
+
+Branch `fix/pr10-migrations`, three commits, local only.
+
+| Commit | Fixes |
+| --- | --- |
+| 0025 ended twice | M1 (change 1) |
+| `0029_runtime_grants_crypto_fundamentals.sql` | M2, M5 and changes 2, 9: the complete list of both branches, with a test that compares every table with its intended access |
+| Queries and retries | M3, M6 and changes 3–8, 10 |
+
+**Result:** format, lint, type check, 195 unit and 329 API tests pass on that branch alone. Merged with `feat/portfolio-breakdown`, in both orders:
+[next-build-plan](../next-build-plan.md) section 7. Browser tests and hosted CI were not run on this branch alone.
+
+**New tests:** a right withdrawn while an observation or an event is being written stops that write; six sources that report one event at once make one
+event and one new version. Six deliberate faults were caught: the old 0025, a missing grant, either lock removed, a row lock put back, and the text
+comparison put back.

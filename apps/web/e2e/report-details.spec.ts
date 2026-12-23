@@ -79,7 +79,8 @@ test('a rejected candidate opens from the decision log with its checks and input
   page,
 }) => {
   await register(page);
-  expect((await enter(page, '5000')).status).toBe(422);
+  // More than any book holds: how much is left of it depends on the other tests, which share it.
+  expect((await enter(page, '50000')).status).toBe(422);
   await page.goto('/trades?tab=decisions');
   const row = page.getByRole('table', { name: 'Decision log' }).locator('tbody tr').first();
   await expect(row).toContainText('REJECTED CANDIDATE');
@@ -88,7 +89,7 @@ test('a rejected candidate opens from the decision log with its checks and input
   await expect(page).toHaveTitle('Risk decision · SYNODOS');
   await expect(page.getByText('Rejected; no order was created.')).toBeVisible();
   const checks = page.getByRole('region', { name: 'Risk checks (table)' });
-  await expect(checks.locator('tr', { hasText: 'POSITION_NOTIONAL_LIMIT' })).toContainText('FAIL');
+  await expect(checks.locator('tr', { hasText: 'DEPTH_SUFFICIENT' })).toContainText('FAIL');
   await expect(checks.locator('tr', { hasText: 'MODE_PAPER_ONLY' })).toContainText('PASS');
   await expect(page.getByRole('heading', { name: 'What was asked for' })).toBeVisible();
   await expect(page.getByText('Coalition instability raises')).toBeVisible();

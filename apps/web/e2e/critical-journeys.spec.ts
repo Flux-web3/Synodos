@@ -142,7 +142,7 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   await page.getByLabel('Minimum price').fill('0.01');
   await page.getByRole('button', { name: /Submit paper exit/ }).click();
   await expect(page.getByText('CLOSED', { exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'TradeReportClosed' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'TradeReportClosed', exact: true })).toBeVisible();
   await expect(page.getByText('Snapshot integrity: VERIFIED')).toBeVisible();
 
   // History, decision log and portfolio reflect the lifecycle.

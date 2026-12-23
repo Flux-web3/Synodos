@@ -81,6 +81,7 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
    and fee schedule. If the transaction fails, there is no job (report-before-submission still holds).
 2. **The job handler:**
    - An order no longer AUTHORIZED is acknowledged as a no-op (idempotent).
+   - An order authorized under another simulator version is **EXPIRED** (`EXECUTION_MODEL_CHANGED`), never filled by this one.
    - If the execution deadline has passed (`ORDER_AUTHORIZED_TTL_MS`, default 60 s), or the market has a
      resolution event, the order is **EXPIRED**: it is never filled on a stale book.
    - An entry is filled with the offers, an exit with the bids, allocated to it in Transaction A

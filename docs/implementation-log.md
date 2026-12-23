@@ -798,7 +798,7 @@ Owner decision: all paper portfolios of all users share finite market liquidity,
 - **Migrations.** State of all branches, plan and tests of both merge orders: [next-build-plan](next-build-plan.md) section 7. The number 0017 is
   used here and in PR #10. Renamed to 0027 the same day; see the next section.
 - **Local checks:** format, lint, type check and build pass; 330 unit, 463 API, 26 script and 88 browser tests pass, none skipped;
-  `verify-lockdown.sql` and `verify-runtime-negative.sql` (79 probes) pass. Hosted CI has not run (GitHub billing).
+  `verify-lockdown.sql` and `verify-runtime-negative.sql` (78 probes) pass. Hosted CI has not run (GitHub billing).
 
 ## 23 December 2026 — migration 0017 renamed to 0027
 
@@ -807,3 +807,52 @@ changed: comments in `sharedBook.ts` and the two security scripts, and the docum
 
 Checked: new installation, upgrade of a database written by PR #11's application at 0016, and both merge orders with PR #10, on empty and on
 filled databases. Results, and what remains for PR #10 (0029, 0030): [next-build-plan](next-build-plan.md) section 7.
+
+## 23 December 2026: paper execution integrity and release integration (local)
+
+Rules: [ADR-007](adr/007-paper-fill-model.md), last amendment. Migrations: [next-build-plan](next-build-plan.md) section 7 and
+[database](database.md), "Migration numbers". PR #10: [review](ops/pr10-migration-review.md), section 7.
+
+**Changed**
+- **Repeated requests.** Entries and exits return their first result in every case, also when both arrive at once. Before, simultaneous exits
+  got a 409, and a repetition could fail because the book was stale or the venue down by then.
+- **Database limits.** Exits are held to their limit price like entries. New on both sides: never more than the order's quantity, one snapshot
+  per order, and a simulator version on every order that its fills must match (0031).
+- **Results by simulator version** in the portfolio, history, exports, reports and performance page, with a notice wherever versions mix.
+- **Permissions.** 0030 here and 0029 on `fix/pr10-migrations` are the same complete list. A test compares every relation with its intended access.
+- **PR #10** is repaired on the local branch `fix/pr10-migrations`. PR #10 itself was not touched.
+- **Screens.** Net P&L comes first and a market names its venue; text that came from a signal says so; no page scrolls sideways at 390 or 320 px.
+  The last one was the dashboard at 320 px, found by opening every kind of page (180 views).
+
+**Old results.** 21 reports and 22 fills written by PR #11's application, and four databases written at migration 0028, are unchanged in every
+merge order, with the same hashes. Totals still contain old trades; the notice says why they are not comparable.
+
+**Defects in tests, corrected**
+- The test with dying workers never killed one: it looked for a job status that does not exist.
+- The generated entry books needed more than three expiring rounds, and how many there were depended on who won a race. One run got exactly three
+  and failed. Expiry is now drawn before the race. The requirement is unchanged.
+- A browser test expected a refusal for size, but the browser tests share one order book: when others had bought from it, the refusal came from
+  depth. It now asks for more than any book holds. Another one matched the new explanation in the timeline as well as the event.
+- No test showed what happens without any lock, because the market row orders the requests as well. A race on a stored book was added.
+
+**Deliberate faults**
+- This branch: 31, of which 30 caught. The other removes the first of three checks for a repeated request; the remaining two give the same
+  answer, so nothing changes for the user.
+- `fix/pr10-migrations`: 6, all caught. One survived at first (no lock when an event is written); its test was made stricter.
+
+**Measured** in process, synthetic, median of 9, two fills per report. Not a supported capacity. The time still grows in proportion to the reports:
+
+| Reports | Portfolio, before → after | History page | Export |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 101 → 108 ms | 26 → 38 ms | 173 → 190 ms |
+| 2,500 | 205 → 232 ms | 49 → 68 ms | 539 → 627 ms |
+
+**Local checks:** format, lint, type check and build; 340 unit, 493 API, 26 script and 90 browser tests, none skipped; lockdown and runtime-role
+scripts. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
+
+**Open**
+- PR #11 is not on `main`. PR #10 stays broken until `fix/pr10-migrations` is applied to it.
+- Merging leaves two trivial text conflicts (test database list, benchmark file).
+- A refused request is not bound to its key (ADR-007).
+- Cosmetic: long actor names in a report's timeline break inside a word. The mock venue's capability profile still names
+  `paper-book-walk-v1` as its source reference; it is a frozen version.

@@ -112,6 +112,32 @@ test('portfolio: P&L by venue, market, strategy and version agrees with the tota
   }
 });
 
+test('the pages around a trade fit the narrowest phone without scrolling sideways', async ({
+  page,
+}) => {
+  await register(page);
+  await buy(page);
+  await page.goto('/dashboard');
+  // The market id among the risk decisions is one long word.
+  await expect(page.getByText(/mock-arvenia-election-2027/)).toBeVisible();
+  const report = (await page
+    .getByRole('region', { name: 'Recent trade reports' })
+    .getByRole('link', { name: /Arvenia/ })
+    .getAttribute('href'))!;
+  for (const url of ['/dashboard', '/portfolio', '/reports', '/trades?tab=decisions', report]) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(url);
+    await expect(page.getByRole('main')).toContainText(/Arvenia/i);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        `${url} at ${width}px`,
+      ).toBe(0);
+    }
+  }
+});
+
 test('results of an older simulator version are shown apart and said not to be comparable', async ({
   page,
 }) => {

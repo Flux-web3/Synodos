@@ -161,6 +161,7 @@ Each report has exactly one value per dimension, fixed at entry.
 | Strategy (D1) | `strategy.strategyId` in entry snapshot version 1 |
 | Strategy version (D1) | `strategy.strategyVersion` in the same snapshot, shown inside its strategy |
 | Category (D2, filter only) | `market.category` in the same snapshot, never `markets.category` |
+| Simulator version | the versions named by the trade's fills. Several versions form a group of their own; no fills, no version |
 
 A missing key goes to a visible "Unattributed" group and raises an operator warning. So does any ledger row without a report, except
 `SIMULATED_DEPOSIT`.
@@ -210,6 +211,7 @@ Compared exactly, as decimals, with no tolerance.
 | --- | --- |
 | `GET /portfolio` | Keeps its fields. Unrealized `value` becomes `null` when a price is missing; adds net P&L, corrections, unpriced count and snapshot time |
 | `GET /portfolio?breakdown=true` | Adds `venue`, `market` and `strategy` lists; each strategy holds its `versions`. Rows: key, label, reports, open positions, realized, unrealized, net, fees, corrections, open cost basis, unpriced count |
+| Simulator version | `GET /portfolio?breakdown=true` also groups by `executionModel`. `/reports` and its export show and filter it. `/portfolio`, `/reports`, a report and `/performance` return `executionModels` with the versions involved, whether they are comparable, and why not |
 | `GET /reports` | New filters `venue`, `category`, `strategy`, `strategyVersion`, `result`; returns `totals` and `nextCursor`. Malformed values return 400; a valid value without matches returns an empty list |
 | `GET /reports/export.csv` | Same filters, every row, one database snapshot. New columns at the end: venue, source, data class, category, strategy, strategy version, result, corrections, open cost basis |
 | `GET /decisions/:id` | New. Stored checks, inputs and reason codes, under the data rights in force now |
@@ -278,54 +280,39 @@ the current-rights redaction on screen and in exports.
 
 The one possible reason is an index, if step 7 shows that a large portfolio is too slow. That would be a separate owner decision.
 
-**State on 23 December 2026** (read from the branches):
+**Shared liquidity and execution integrity do need migrations.** They were added on owner decisions of 23 December 2026.
 
-| Branch | Files | Own files |
+**Final sequence**, 31 files, no number twice:
+
+| Files | Branch | State |
 | --- | --- | --- |
-| `main` | 0001–0011 | |
-| PR #11 | 0001–0016 | 0012–0016 |
-| PR #10 (draft) | 0001–0026 | 0017–0026; its 0001–0016 are identical to PR #11's |
-| `feat/portfolio-breakdown`, local, never pushed | 0001–0016, 0027, 0028 | `0027_shared_exit_bids.sql` (until 23 December: 0017), `0028_shared_entry_asks.sql` |
+| 0001–0011 | `main` | merged |
+| 0012–0016 | PR #11 | open |
+| 0017–0026 | PR #10 (draft) | open; its 0025 is not valid SQL as pushed |
+| 0027, 0028, 0030, 0031 | `feat/portfolio-breakdown` | local, never pushed |
+| corrected 0025, and 0029 | `fix/pr10-migrations`, on top of PR #10's head | local, never pushed; PR #10 itself is unchanged |
 
-**The conflict, solved.** 0017 existed twice: here and in PR #10, with different content. The runner tells files apart by their full name, so
-both would have been applied, but a number would no longer have identified a migration. With the owner's approval the file here became 0027
-on 23 December, before this branch was ever pushed. No number now has two names, and no name has two contents, on any of the four branches.
+0027 was called 0017 until 23 December. 0029 and 0030 hold the same list of access rights. Why, and what to do for a new table:
+[database](database.md), "Migration numbers".
 
-**Plan**
+**Verified with the files of the commits themselves**, nothing repaired by hand. `verify-merge-orders.ts` compared 25 ways to get to the final
+schema; all ended with the same schema and access, every report hash unchanged and every earlier row unchanged:
 
-| Step | Change | State |
-| --- | --- | --- |
-| 1 | `0017_shared_exit_bids.sql` becomes `0027_shared_exit_bids.sql`, content byte for byte the same (SHA-256 `1bb5588a…6172d`) | Done |
-| 2 | PR #10 keeps 0017–0026. Its planned grants fix takes **0029**, not 0027 | Open, in PR #10 |
-| 3 | Whichever is merged second ends with one more file that replaces `apply_app_grants()` with the tables of **both**: 0029 in PR #10 if this branch is first, 0030 here if PR #10 is first | Open, at the second merge |
-| 4 | A test refuses two files with one number (`db.test.ts`) | Done |
+| Start | Ways |
+| --- | --- |
+| New database | all files at once |
+| Migration 0016 (PR #11) | this branch first; PR #10 first; both at once |
+| Every earlier state of either branch, including this branch at 0028 | then everything else |
+| Databases with trades: one written by PR #11's application, four by this branch at 0028 | then everything else |
 
-**Tested after the rename**, in scratch databases, with the migration files of the branches themselves. PR #10's 0025 was repaired as in the review
-(as it is, it still stops with a syntax error), and trial files were used for 0029 and 0030:
+- **Counter-tests:** with PR #10 as pushed, the run stops at 0025 (`syntax error at or near ")"`). Without 0029 and 0030 the two orders end with
+  different access.
+- **Merged code:** both orders were merged in scratch worktrees. The full API suite passes in both. An API process and two workers ran on an
+  upgraded database in each order: old trades unchanged and verified, eight users trading at once, repeated requests answered once.
+- **Two text conflicts** remain when merging, in either order: `apps/api/test/env.ts` (the list of test databases: keep both sides) and
+  `docs/perf/results/small.json` (a benchmark result: keep either). No migration conflicts.
 
-| Order | Empty database | Database written by PR #11's application at 0016 |
-| --- | --- | --- |
-| This branch alone | 18 files | 0027 and 0028 are added |
-| This branch, then PR #10 | same result as below | same result as below |
-| PR #10, then this branch | same result as above | same result as above |
-| All at once | same result | — |
-
-- **Schema and privileges:** the dumps (`pg_dump --schema-only`, with grants) of the orders are byte for byte equal.
-- **Access:** `synodos_app` can read all 68 relations of this branch and all 86 with PR #10. Only reference data, `schema_migrations` and the two
-  views are read-only. `anon`, `authenticated` and `service_role` have no access. Both security scripts pass on all seven databases.
-- **Data:** 13 reports, 16 fills and their ledger are unchanged by the upgrade in every order, and all report hashes verify. The application opens them,
-  expires the one unfinished order without a fill, and records new entries with fill model v3.
-- **Runner:** each file is applied once, a second run applies nothing, and no checksum differs.
-- **Without step 3** the application loses access to tables: 12 when this branch is first (also some of PR #10's own), all 18 of PR #10 when it is
-  first. Tested again after the rename.
-
-- **Step 3 is not optional.** Every file that replaces `apply_app_grants()` or `jobs_kind_check` sets the whole list, and the last one applied wins.
-- **A local database that ran the old name** is refused: "Applied migration 0017_shared_exit_bids.sql is missing". Create it again. Only local test
-  databases were affected; no hosted database exists.
-- The comments inside 0027 and 0028 still say 0017, because the content was not to change.
-
-**PR #10 cannot be merged as it is.** Its migrations stop at 0025, and even when repaired the application cannot use the new tables. Defects,
-evidence and fixes: [PR #10 migration review](ops/pr10-migration-review.md). This build does not depend on them.
+**PR #10 cannot be merged as it is.** Apply `fix/pr10-migrations` first: [PR #10 migration review](ops/pr10-migration-review.md).
 
 ## 8. Tests
 
@@ -404,9 +391,9 @@ Snapshot v2 comes last because it changes a permanent record format. If it is de
 1. A1–A12 are shown with evidence, and every criterion in section 1 has a passing test or a recorded owner decision (53.4, 57.5).
 2. T1–T19 pass with zero mismatches, and every deliberate fault is caught.
 3. `pnpm format:check`, `lint`, `typecheck`, `test`, `build` and `test:e2e` pass with no skipped or weakened test.
-4. No migration is added. If that changes, section 7 applies, with tests on a new and on an upgraded database, and owner approval.
+4. No migration is added for the breakdowns. For the migrations of 23 December, section 7 applies, with tests on a new and on an upgraded database, and owner approval.
 5. A portfolio with 1,000 and one with 2,500 reports are measured and the times recorded. The owner sets any limit; no capacity is claimed.
-6. No change to settlement, execution, risk checks or existing ledger rows. The Build 6 tests pass unchanged, except where D4 changes the
+6. No change to settlement, risk checks or existing ledger rows. Execution changed only by the owner's decisions on shared liquidity (ADR-007). The Build 6 tests pass unchanged, except where D4 changes the
    unrealized total or a test names the snapshot version.
 7. API documentation and the implementation log are updated. Notion shows evidence, not Done.
 

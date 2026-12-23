@@ -1040,17 +1040,18 @@ describe('generated books', () => {
       const depth = asks.reduce((a, b) => a + Number(b.quantity), 0);
       const wants = Array.from({ length: 3 + r(3) }, () => 2 + r(9));
       if (wants.reduce((a, b) => a + b, 0) > depth) seen.contested += 1;
+      // Drawn before the race: afterwards the draws depend on who won it.
+      const expires = r(2) === 0;
       const results = await Promise.all(
         wants.map((q, k) => {
           const u = users[k % 3]!;
-          return buy(r(2) ? u.c : u.queued, m, String(q), { outcomeId });
+          return buy(r(2) && !(expires && k === 0) ? u.c : u.queued, m, String(q), { outcomeId });
         }),
       );
       const queued = results.filter((x) => x.execution === 'QUEUED').map((x) => x.orderId);
       for (const id of queued) if (r(3) === 0 && ++seen.died) await claim(id);
-      const expires = r(3) === 0 && queued.length > 0;
       wait(expires ? 61_000 : 6_000);
-      if (expires) seen.expired += 1;
+      if (expires && queued.length > 0) seen.expired += 1;
       await work();
       const total = async () =>
         (await bought(snapshot)).reduce((a, [, q]) => a.plus(q!), dec('0')).toFixed();

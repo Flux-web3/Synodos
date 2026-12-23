@@ -104,7 +104,7 @@ had taken. The report stores it (`liquidity.sharedAsks`). No user, portfolio or 
 - **Old records are unchanged.** Fills, reports, hashes and P&L of v1 and v2 stay as recorded. They count as taken on their snapshot, even
   where they took too much.
 - Results of v1 and v2 are not comparable with v3 where several entries met thin offers: they bought more, or cheaper, than the market
-  offered. Each fill records its model version, so the two can be told apart. Breakdowns do not separate them.
+  offered. Each fill records its model version. Reports and breakdowns separate them; see the next amendment.
 - The results of two users, or of two strategies, are not independent samples any more: one can have used the liquidity the other missed.
 - An entry authorized before the change and not yet executed expires unfilled (`NO_ASKS_ALLOCATED`), and its reservation is released.
 
@@ -116,6 +116,35 @@ had taken. The report stores it (`liquidity.sharedAsks`). No user, portfolio or 
 - The checks of an entry's stop read the displayed bids: the stop would be sold on a later book.
 - The valuation of a portfolio asks what *this* portfolio would get for its positions now, after what was already sold. It does not reserve
   bids, so the values of several portfolios cannot be added up to what all could sell together.
+
+## Amendment, 23 December 2026: integrity and history (migration 0031)
+Implemented on `feat/portfolio-breakdown`, not yet accepted. The fill model is still v3: prices, fees, risk rules, limits and priority are unchanged.
+
+**The database limits both sides in the same way.** Whatever the application does, an allocation, and so a fill, is
+- within the limit price of its order (until now checked for entries only);
+- together with the order's other allocations at most the quantity ordered (new on both sides);
+- on one snapshot per order (new on both sides);
+- at most what is left of the displayed level, on an AUTHORIZED order of the same side, market and outcome (as before).
+
+**Every order names its model.** `orders.fill_model_version` is set at authorization and cannot change. The database refuses an order without
+it, and a fill of another version than its order. An order that another version authorized is not executed: it ends EXPIRED with
+`EXECUTION_MODEL_CHANGED` and frees its cash and allocation. Orders from before 0031 keep NULL; their fills name their model.
+
+**A repeated request returns its first result**, for entries and exits, one after the other or at once, also when the venue is down, the
+book is stale by now, the position is closed or the limits are used up. The answer carries `replayed: true`. Details:
+- The same key with a different request is a conflict (409). So is another exit while one is running.
+- **A refused request is not bound to its key.** It created no order, so a repetition is a new attempt on the current book and may
+  succeed. Every refusal is recorded. Whoever must not trade later has to stop repeating.
+
+**Results of different versions are kept apart.**
+- The portfolio has a breakdown by simulator version. A trade filled by two versions has a group of its own and counts to neither.
+- History, exports, reports and the performance page show the version. History can be filtered by it.
+- Wherever a total mixes versions, or contains an older one, the page says that the results are not directly comparable, and why. Totals still
+  include every trade: they are the account's actual cash and P&L.
+- Nothing is recalculated. A trade without fills has no version.
+
+**What prevents double allocation.** Three things, each sufficient alone: the lock per snapshot, the database guard that locks and adds up
+itself, and the row of the market, which every authorization updates first. The last one is a side effect and not relied on.
 
 ## Known limitations
 No queue position, no adverse selection model, no book evolution, no latency effects. Reports label every paper execution `PAPER / SIMULATED` with the fill model version, so results are never presented as achievable live fills.
