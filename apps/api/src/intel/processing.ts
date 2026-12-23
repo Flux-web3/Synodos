@@ -27,6 +27,7 @@ import { scoreSignals } from './scoring';
 import { settlePropositions } from './settlement';
 import { killSwitchEngaged } from './controls';
 import { monitorPaperExits } from './signalPaper';
+import { createFundamentalEventHandlers, type FundamentalEventAdapter } from './eventIngestion';
 import type { IntelUniverse } from './universe';
 
 export interface ProcessingConfig {
@@ -47,6 +48,7 @@ export interface ProcessingDeps {
   universe: IntelUniverse;
   limiter: KeyedLimiter;
   cfg: ProcessingConfig;
+  fundamentalEventAdapters?: readonly FundamentalEventAdapter[];
   log: Pick<FastifyBaseLogger, 'warn' | 'error' | 'info'>;
 }
 
@@ -104,6 +106,7 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
     venueLimiter: d.limiter,
   };
   return {
+    ...createFundamentalEventHandlers(d.db, d.fundamentalEventAdapters ?? [], d.log),
     /** Durable paper execution (SYN-56): frozen inputs, fenced effects, ack in the same transaction. */
     EXECUTE_PAPER_ORDER: d.trading.executionHandler,
     /** Apply a market's effective SYNTHETIC resolution: settle, review or correct (SYN-52). */

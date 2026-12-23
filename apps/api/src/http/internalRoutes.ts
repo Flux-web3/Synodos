@@ -4,6 +4,7 @@ import type { AppConfig } from '../config';
 import { AppError } from '../errors';
 import type { Db } from '../db/pool';
 import { opsStatus } from '../intel/ops';
+import { processVIESurge, VIESurgeAttributionError } from '../intel/vieSurgeAttribution';
 import type { PipelineTrigger } from '../intel/pipeline';
 import type { ReconcileTrigger } from '../runtime';
 
@@ -45,6 +46,39 @@ export function registerInternalRoutes(
   app.post('/internal/reconcile', opts, handler);
 
   if (!intel || !db) return;
+
+  // Internal VIE-compatible handoff. It is registered only when CRON_SECRET is configured.
+  app.post('/internal/vie/surges', opts, async (req: FastifyRequest) => {
+    if (!authorized(req)) throw new AppError('UNAUTHENTICATED', 401, 'Not authorized');
+    try {
+      return await processVIESurge(db, req.body);
+    } catch (error) {
+      if (!(error instanceof VIESurgeAttributionError)) throw error;
+      const notFound = ['VERIFIED_CROSSWALK_NOT_FOUND', 'SURGE_MARKET_EVIDENCE_MISSING'].includes(
+        error.code,
+      );
+      const forbidden = [
+        'MARKET_RIGHTS_MISSING',
+        'MARKET_RIGHTS_BLOCKED',
+        'MARKET_RIGHTS_CHANGED',
+        'EVENT_RIGHTS_CHANGED',
+      ].includes(error.code);
+      const invalid = ['INVALID_CLOCK', 'FUTURE_SURGE_TIME'].includes(error.code);
+      const code = forbidden
+        ? 'DATA_RIGHTS_DENIED'
+        : notFound
+          ? 'NOT_FOUND'
+          : invalid
+            ? 'VALIDATION_FAILED'
+            : 'CONFLICT';
+      throw new AppError(
+        code,
+        forbidden ? 403 : notFound ? 404 : invalid ? 400 : 409,
+        error.message,
+      );
+    }
+  });
+
   // Signal pipeline backstop for idle periods (same authentication); returns job counts only.
   const pipeline = async (req: FastifyRequest) => {
     if (!authorized(req)) throw new AppError('UNAUTHENTICATED', 401, 'Not authorized');

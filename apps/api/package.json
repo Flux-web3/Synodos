@@ -21,7 +21,11 @@
     "worker": "node dist/worker.js",
     "worker:dev": "tsx --env-file-if-exists=../../.env src/worker.ts",
     "intel:replay": "tsx --env-file-if-exists=../../.env src/admin/replayCli.ts",
-    "load": "tsx scripts/load/harness.ts"
+    "load": "tsx scripts/load/harness.ts",
+    "fundamental:scan": "node dist/admin/fundamentalScanCli.js",
+    "fundamental:scan:dev": "tsx --env-file-if-exists=../../.env src/admin/fundamentalScanCli.ts",
+    "fundamental:asset:register": "node dist/admin/fundamentalAssetCli.js",
+    "fundamental:asset:alias:retire": "node dist/admin/fundamentalAliasRetireCli.js"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

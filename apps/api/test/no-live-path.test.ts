@@ -65,6 +65,8 @@ const MUTATING_ALLOWLIST = [
   'POST /auth/register',
   // Build 6: records an immutable user forecast (no order, no position, no money).
   'POST /forecasts',
+  // Reads recorded prices around an event and stores a research result (session, rate limit; no order, no money).
+  'POST /fundamental/event-studies',
   'POST /paper/entries',
   'POST /paper/preview',
   'POST /paper/reports/:reportId/exit',

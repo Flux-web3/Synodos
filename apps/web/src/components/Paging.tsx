@@ -1,7 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ErrorNotice } from '@/components/ui';
+import { dateTime } from '@/lib/format';
 import { useOnline } from '@/lib/online';
+import type { Paged } from '@/lib/usePaged';
 
 /** Placeholder rows while a page loads (keeps layout stable on slow networks). */
 export function SkeletonList({ rows = 4, label = 'Loading' }: { rows?: number; label?: string }) {
@@ -56,6 +59,104 @@ export function LoadMore({
         </button>
       )}
     </div>
+  );
+}
+
+/** A list that could not be loaded, at all or further: what is missing, why, and a way to ask again. */
+export function LoadFailure({
+  children,
+  error,
+  loading,
+  onRetry,
+}: {
+  children: ReactNode;
+  error: unknown;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="card" data-testid="load-failure">
+      <p>{children}</p>
+      <ErrorNotice error={error} />
+      {/* aria-disabled, not disabled: the focus must not get lost while it tries again. */}
+      <button
+        type="button"
+        className="btn btn-secondary"
+        aria-disabled={loading}
+        onClick={() => !loading && onRetry()}
+      >
+        {loading ? 'Trying again…' : 'Try again'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A paged list in exactly one of its states: loading, not available, empty, filled, filled up to a point, or
+ * filled but not refreshed. "Empty" is only said after an answer to the present request that was empty.
+ */
+export function PagedList<T>({
+  list,
+  what,
+  label = 'Results',
+  rows,
+  empty,
+  children,
+}: {
+  list: Paged<T>;
+  /** The entries in the plural, as in "The <what> could not be loaded". */
+  what: string;
+  label?: string;
+  rows: number;
+  empty: ReactNode;
+  children: (items: T[], outdated: boolean) => ReactNode;
+}) {
+  const region = useRef<HTMLElement>(null);
+  const retried = useRef(false);
+  const retry = (load: () => void) => () => {
+    retried.current = true;
+    load();
+  };
+  // After a successful retry its button is gone: whoever used the keyboard continues at the results.
+  useEffect(() => {
+    if (list.error || !retried.current) return;
+    retried.current = false;
+    if (document.activeElement === document.body) region.current?.focus();
+  }, [list.error]);
+
+  const { items, current, loading, refreshError, moreError } = list;
+  const outdated = current && refreshError !== null;
+  return (
+    <section ref={region} tabIndex={-1} aria-label={label} aria-busy={loading}>
+      {refreshError !== null && (
+        <LoadFailure error={refreshError} loading={loading} onRetry={retry(list.reload)}>
+          {!current
+            ? `The ${what} could not be loaded. This does not mean that there are none.`
+            : `The ${what} could not be refreshed. ${
+                items.length > 0 ? 'Those shown were loaded' : 'There were none'
+              } at ${dateTime(new Date(list.loadedAt!).toISOString())}; this may have changed.`}
+        </LoadFailure>
+      )}
+      {!current
+        ? refreshError === null && <SkeletonList rows={rows} label={`Loading ${what}`} />
+        : items.length > 0
+          ? children(items, outdated)
+          : !outdated && <div role="status">{empty}</div>}
+      {current &&
+        items.length > 0 &&
+        (moreError ? (
+          <LoadFailure error={moreError} loading={loading} onRetry={retry(list.loadMore)}>
+            Only the first {items.length} {what} are shown. The next ones could not be loaded.
+          </LoadFailure>
+        ) : (
+          <LoadMore
+            hasMore={list.hasMore}
+            loading={loading}
+            onMore={list.loadMore}
+            count={items.length}
+          />
+        ))}
+    </section>
   );
 }
 

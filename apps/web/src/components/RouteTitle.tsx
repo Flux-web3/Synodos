@@ -13,6 +13,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/reset-password$/, 'Choose a new password'],
   [/^\/staging-access$/, 'Staging access'],
   [/^\/dashboard$/, 'Dashboard'],
+  [/^\/fundamentals$/, 'Fundamentals'],
   [/^\/discover$/, 'Discover'],
   [/^\/discover\/[^/]+$/, 'Proposition'],
   [/^\/signals$/, 'Signals'],
