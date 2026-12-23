@@ -16,6 +16,7 @@ import { resolveMigrationsDir } from './db/migrate';
 import { createPool } from './db/pool';
 import { pipelineConfig, pipelineHandlers } from './intel/pipeline';
 import { createIntelUniverse } from './intel/universe';
+import { createPublicOfficialFundamentalAdapters } from './intel/publicOfficialAdapters';
 import { runWorkerOnce, type JobKind } from './intel/jobs';
 import { JobWorker } from './intel/worker';
 import { startupProblems } from './runtime';
@@ -89,6 +90,7 @@ const handlers = pipelineHandlers({
   log,
   universe,
   mode: 'worker',
+  fundamentalEventAdapters: createPublicOfficialFundamentalAdapters(),
   cfg,
 });
 // One-shot drain (operations and E2E): `worker --once [KIND,KIND]` claims and runs due jobs through the

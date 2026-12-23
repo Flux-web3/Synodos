@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { EmptyState, ErrorNotice } from '@/components/ui';
-import { LoadMore, SkeletonList, useDebounced } from '@/components/Paging';
+import { EmptyState } from '@/components/ui';
+import { PagedList, useDebounced } from '@/components/Paging';
 import { ExperimentalNotice, SignalCard } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
 import { CATEGORIES, GRADES, HORIZONS, qs, VENUE_LABEL, type SignalListItem } from '@/lib/intel';
@@ -118,35 +118,31 @@ export default function SignalsPage() {
           ['UNUSABLE', 'Unusable'],
         ])}
       </form>
-      {!online && list.loadedAt && (
+      {!online && list.current && list.loadedAt && (
         <p className="notice notice-error small" data-testid="signals-not-current">
           Offline: these signals were loaded at {dateTime(new Date(list.loadedAt).toISOString())}{' '}
           and are not current. States, prices and expiries may have changed.
         </p>
       )}
-      <ErrorNotice error={list.error} />
-      {list.loading && list.items.length === 0 ? (
-        <SkeletonList rows={5} label="Loading signals" />
-      ) : list.items.length === 0 ? (
-        <EmptyState>
-          No signals match this filter right now. Signals are regenerated every minute from the
-          synthetic data feed.
-        </EmptyState>
-      ) : (
-        <div className={`signal-list${online ? '' : ' not-current'}`}>
-          {list.items.map((s) => (
-            <SignalCard key={s.signalId} s={s} />
-          ))}
-        </div>
-      )}
-      {list.items.length > 0 && (
-        <LoadMore
-          hasMore={list.hasMore}
-          loading={list.loading}
-          onMore={list.loadMore}
-          count={list.items.length}
-        />
-      )}
+      <PagedList
+        list={list}
+        what="signals"
+        rows={5}
+        empty={
+          <EmptyState>
+            No signals match this filter right now. Signals are regenerated every minute from the
+            synthetic data feed.
+          </EmptyState>
+        }
+      >
+        {(items, outdated) => (
+          <div className={`signal-list${online && !outdated ? '' : ' not-current'}`}>
+            {items.map((s) => (
+              <SignalCard key={s.signalId} s={s} />
+            ))}
+          </div>
+        )}
+      </PagedList>
     </>
   );
 }

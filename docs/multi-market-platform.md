@@ -128,7 +128,9 @@ full-text search (`search_tsv`, `simple` config, sanitised `to_tsquery`).
 
 **Web:**
 - `/discover`: catalogue with filters, debounced search, skeletons, infinite scroll plus a "Load more"
-  button.
+  button. Loading, empty, failed, partly loaded and filled are separate states: a failed request is never shown as
+  an empty result, propositions of an earlier filter are not left below a failed one, and both failures can be
+  tried again.
 - `/discover/[id]`: expiry/resolution, venue comparison with listing versions, live signals, underlying
   context, stale and rights warnings.
 - Paged signals (with History), watchlist and alerts.

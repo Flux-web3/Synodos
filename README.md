@@ -21,7 +21,7 @@ Prediction-market research, intelligence and **paper** trading platform.
 >
 > Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). Hosted CI has not run on PR #11: GitHub refuses to start jobs because of an account billing problem. PR #10 is a separate draft (a historical snapshot of later work) and is not Build 6.
 
-## Sprint 0 foundation on the default branch (verified locally)
+> **Crypto fundamental intelligence foundation (12 December 2026):** the next stacked build is being developed on `feat/crypto-fundamental-event-foundation` above the Build 6 paper-loop branch. Build 1 adds rights-aware source observations, canonical event versions, source lineage and verified asset links. It uses synthetic fixtures only; source registry/rights are owner-controlled and no external news feed, forecast or live trading capability is enabled. See [docs/fundamental-intelligence-build1.md](docs/fundamental-intelligence-build1.md).\n\n## Sprint 0 foundation on the default branch (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.
@@ -121,3 +121,25 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Venue account authorization model](docs/venue-account-authorization.md) — SYNODOS login versus venue API/wallet authorization; future trading permissions and no-withdrawal boundary
 
 Product source of truth: the *SYNODOS | Product & Engineering Workspace* in Notion.
+
+
+### Fundamental Intelligence build status
+
+- **Build 1:** rights-aware source registry, append-only rights and observation evidence, canonical event versions, event lineage and verified asset links. See [Build 1 implementation notes](docs/fundamental-intelligence-build1.md).
+- **Build 2:** bounded adapter contract and durable, lease-fenced fixture ingestion/normalization path. The production adapter registry is empty; no external source is connected or enabled. See [Build 2 implementation notes](docs/fundamental-intelligence-build2.md).
+- Both builds are draft work on `feat/crypto-fundamental-event-foundation`; neither is production-deployed. Observe + Paper boundaries remain unchanged.
+
+
+- **Build 3:** adds dormant public-official adapters for the BLS release calendar, Federal Reserve Board monetary-policy RSS and USGS significant-earthquake GeoJSON. Seeded source descriptors are disabled and have no rights grants. See [Build 3 implementation notes](docs/fundamental-intelligence-build3.md).
+
+
+**Manual activation path:** once an owner has approved the applicable source-rights row and enabled a source, run `pnpm --filter @synodos/api fundamental:scan <source-id> [batch-size]`. The CLI validates source eligibility before queuing; the worker rechecks it before each fetch. The first scan schedules later scans using that adapter's polling interval.
+
+
+- **Build 4:** adds a rights-checked `/fundamental/events` API and a Fundamentals page. Derived event/asset context requires a separate `can_display_derived` permission; existing grants default to denied. See [Build 4 implementation notes](docs/fundamental-intelligence-build4.md).
+
+
+- **Build 5:** adds owner-managed verified coin identities, collision-safe alias resolution and append-only alias retirement, plus authenticated verified-asset search and Fundamentals coin filtering. See [Build 5 implementation notes](docs/fundamental-intelligence-build5.md).
+
+
+- **Build 6 — point-in-time move attribution:** adds a rights-checked manual investigation endpoint and Fundamentals UI panel. It checks whether the full event pipeline was ready before a user-entered move start and labels only strict evidence as a *potential catalyst*. It does not infer causality/direction, generate probabilities or detect live surges. See [Build 6 implementation notes](docs/fundamental-intelligence-build6.md).

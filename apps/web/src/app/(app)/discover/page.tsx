@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { EmptyState, ErrorNotice } from '@/components/ui';
-import { LoadMore, SkeletonList, useDebounced } from '@/components/Paging';
+import { EmptyState } from '@/components/ui';
+import { PagedList, useDebounced } from '@/components/Paging';
 import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
 import {
@@ -98,59 +98,56 @@ export default function DiscoverPage() {
           With live signals
         </label>
       </form>
-      <ErrorNotice error={list.error} />
-      {list.loading && list.items.length === 0 ? (
-        <SkeletonList rows={6} label="Loading propositions" />
-      ) : list.items.length === 0 ? (
-        <EmptyState>No propositions match these filters.</EmptyState>
-      ) : (
-        <ul className="catalog" aria-label="Propositions">
-          {list.items.map((p) => (
-            <li
-              key={p.propositionId}
-              className="card catalog-item"
-              data-testid={`proposition-${p.propositionId}`}
-            >
-              <div className="signal-head">
-                <div>
-                  <h2>
-                    <Link href={`/discover/${encodeURIComponent(p.propositionId)}`}>{p.title}</Link>
-                  </h2>
-                  <p className="small muted">
-                    {p.category} · {p.kind === 'BINARY_EVENT' ? 'binary event' : 'price threshold'}{' '}
-                    · {p.kind === 'BINARY_EVENT' ? 'resolves' : 'observed'} {dateTime(p.observeAt)}
-                  </p>
+      <PagedList
+        list={list}
+        what="propositions"
+        rows={6}
+        empty={<EmptyState>No propositions match these filters.</EmptyState>}
+      >
+        {(items) => (
+          <ul className="catalog" aria-label="Propositions">
+            {items.map((p) => (
+              <li
+                key={p.propositionId}
+                className="card catalog-item"
+                data-testid={`proposition-${p.propositionId}`}
+              >
+                <div className="signal-head">
+                  <div>
+                    <h2>
+                      <Link href={`/discover/${encodeURIComponent(p.propositionId)}`}>
+                        {p.title}
+                      </Link>
+                    </h2>
+                    <p className="small muted">
+                      {p.category} ·{' '}
+                      {p.kind === 'BINARY_EVENT' ? 'binary event' : 'price threshold'} ·{' '}
+                      {p.kind === 'BINARY_EVENT' ? 'resolves' : 'observed'} {dateTime(p.observeAt)}
+                    </p>
+                  </div>
+                  <WatchToggle propositionId={p.propositionId} watched={p.watched} />
                 </div>
-                <WatchToggle propositionId={p.propositionId} watched={p.watched} />
-              </div>
-              <div className="row wrap small">
-                <Tag value={p.status} />
-                {p.resolution && (
-                  <Tag value={`RESOLVED_${p.resolution}`} label={`Resolved ${p.resolution}`} />
-                )}
-                {p.entryTriggered > 0 && (
-                  <Tag value="ENTRY_TRIGGERED" label={`${p.entryTriggered} entry triggered`} />
-                )}
-                <span className="muted">{p.liveSignals} live signal(s)</span>
-                {p.listings.map((l) => (
-                  <span key={l.listingId} className="listing-chip">
-                    {VENUE_LABEL[l.venueId] ?? l.venueId}:{' '}
-                    {l.status === 'DELISTED' ? 'delisted' : (l.grade ?? 'unmatched')}
-                  </span>
-                ))}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {list.items.length > 0 && (
-        <LoadMore
-          hasMore={list.hasMore}
-          loading={list.loading}
-          onMore={list.loadMore}
-          count={list.items.length}
-        />
-      )}
+                <div className="row wrap small">
+                  <Tag value={p.status} />
+                  {p.resolution && (
+                    <Tag value={`RESOLVED_${p.resolution}`} label={`Resolved ${p.resolution}`} />
+                  )}
+                  {p.entryTriggered > 0 && (
+                    <Tag value="ENTRY_TRIGGERED" label={`${p.entryTriggered} entry triggered`} />
+                  )}
+                  <span className="muted">{p.liveSignals} live signal(s)</span>
+                  {p.listings.map((l) => (
+                    <span key={l.listingId} className="listing-chip">
+                      {VENUE_LABEL[l.venueId] ?? l.venueId}:{' '}
+                      {l.status === 'DELISTED' ? 'delisted' : (l.grade ?? 'unmatched')}
+                    </span>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PagedList>
     </>
   );
 }
