@@ -112,7 +112,7 @@ Local databases that already ran 0017–0024 can continue. No hosted database ex
 
 ## 7. The fixes, 23 Dec 2026
 
-Branch `fix/pr10-migrations`, **four** commits on top of `1edfd34`, local only. (This page said three until later the same day; the fourth
+Branch `fix/pr10-migrations`, **five** commits on top of `1edfd34`, local only. (This page first said three; the fourth
 was missing from the table.)
 
 | Commit | Fixes |
@@ -121,6 +121,7 @@ was missing from the table.)
 | `32396ef` `0029_runtime_grants_crypto_fundamentals.sql` | M2, M5 and change 2: the complete list of both branches, with a test that compares every table with its intended access |
 | `e44588b` queries and retries | M3, M6 and changes 3–8, 10 |
 | `4f788e0` release checks | change 9, second part: the lockdown and runtime-role scripts also check the new tables |
+| `07ee3ab` test only | the test of the lockdown script failed on a server without TLS, as in CI; only a FAIL counts now |
 
 **Result:** format, lint, type check, 195 unit and 331 API tests pass on that branch alone. Merged with `feat/portfolio-breakdown`, in both orders:
 [next-build-plan](../next-build-plan.md) section 7. The build passes too.

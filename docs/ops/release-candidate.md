@@ -13,7 +13,7 @@ measured on: if a commit changes, run the checks again.
 | PR #11, contains #4, #5, #7, #8, #9 | `4d73491` | GitHub, open | frozen; its base is still PR #9's branch |
 | `feat/portfolio-breakdown` | head of the branch | **local only** | built directly on `4d73491` |
 | PR #10 | `1edfd34` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
-| `fix/pr10-migrations` | `4f788e0` | **local only** | four commits on top of `1edfd34` |
+| `fix/pr10-migrations` | `07ee3ab` | **local only** | five commits on top of `1edfd34` |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
@@ -61,6 +61,7 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | Format, lint, types, build, unit, API, script and browser tests on each branch and on the merged code | local check | passed, see the manifest. `fix/pr10-migrations` needs PR #11's browser tests (step C2) |
 | Migrations: new databases, upgrades, both orders, access rights, historical data | local check | passed, see the manifest |
 | API and two workers on every upgraded schema | local check | passed, see the manifest |
+| API suite as an owner without superuser rights (Neon- and Supabase-like, as in CI) and through a transaction pooler | local check | passed, see the manifest |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
 | Pushing the two local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
@@ -86,7 +87,7 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 3. `git diff --stat origin/main <head>` prints nothing.
 
 **C. PR #10**
-1. Push the four commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
+1. Push the five commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
 2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job and a
    red dependency audit are expected: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.

@@ -894,13 +894,24 @@ ones, moved to the code that is live today:
 
 Where an old list had the same fault twice, or a later list has it, it counts once. No fault is accepted as equivalent.
 
-**Three unreliable browser tests.** Each failed once here, and the product was right each time:
+**Hosted CI would have failed.** It also runs the API suite as a database owner without superuser rights, as Neon and Supabase give it, and on a
+server without TLS. The local runs since the portfolio work always used a superuser and TLS, which hid two mistakes in the tests, not in the product:
+
+- Fixtures that write a record of an older version switched the guards off with a setting only a superuser has (10 tests in 4 files). They now switch
+  off the triggers of one table, in one transaction, as its owner may; foreign keys stay on.
+- The test of the access script counted its warning "no TLS" as a failure, here and on `fix/pr10-migrations`.
+
+Both provider emulations and the pooler run now belong to the checks below.
+
+**Four unreliable browser tests.** Each failed once here, and the product was right each time:
 
 - The alert tests waited 300 ms for the page's first look at the alerts. On a busy machine the new alert then counts as an old one and is, correctly,
   not announced. They now wait for the look itself, and also pass when it is delayed by a second.
 - Two trade journeys used the best offer as limit. The synthetic price changes every minute; if it rose before the preview, the entry was, correctly,
   refused. They now set a limit above it.
 - The access page test found two alerts when Next.js had already added its own empty one. It now looks for the text.
+- Tests that need an open probability signal waited 45 seconds. All these signals end together at 00:00, 06:00, 12:00 and 18:00 UTC, so around those
+  times they now wait for the next ones.
 
 PR #11 still has the old versions; CI repeats a failed browser test once.
 
@@ -929,6 +940,8 @@ simulator version in the fills. Kept: [performance notes](perf/README.md).
 | Unit | 340 | 195 | 340 |
 | API | 502 | 331 | 565 |
 | Scripts | 26 | 26 | 26 |
+| API, Neon- and Supabase-like owner | 502 each | 331 each | 565 each |
+| API, through a transaction pooler | | | 565 |
 | Browser | 91 | 79 (with PR #11's tests) | 91 |
 
 None is skipped. The browser tests of the merged code also ran with the API inside the web server (78, and 1 that does not apply there) and in the

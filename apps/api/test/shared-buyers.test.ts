@@ -22,6 +22,7 @@ import {
   makeApp,
   registeredClient,
   type TestContext,
+  withoutGuards,
 } from './helpers';
 import { buy, nextMarket, now, pausingDb, setClock, universe } from './tradeKit';
 
@@ -699,23 +700,23 @@ describe('below the application', () => {
   it('what fill model v1 sold counts as taken, even where it sold too much', async () => {
     const { b, snapshot, x } = await contested();
     await work();
-    const db = await admin.connect();
-    try {
-      // Fixture only: a sale as v1 recorded it, without an allocation, on a bid that was already used.
-      await db.query('SET session_replication_role = replica');
-      await db.query(
+    // Fixture only: a sale as v1 recorded it, without an allocation, on a bid that was already used.
+    await withoutGuards(admin, ['fills'], (db) =>
+      db.query(
         `INSERT INTO fills (order_id, report_id, user_id, sequence, side, price, quantity, liquidity, fees,
                             fee_total, simulated, fill_model_version, book_snapshot_id)
          SELECT order_id, report_id, user_id, 99, side, price, 10, liquidity, '[]', 0, true,
                 'paper-book-walk-v1', book_snapshot_id FROM fills WHERE order_id = $1`,
         [x.orderId],
-      );
+      ),
+    );
+    try {
       expect(await taken(snapshot)).toBe('16');
       expect(outcomeOf(await sell(b.c, b.id))).toEqual(SOLD_OUT);
     } finally {
-      await db.query(`DELETE FROM fills WHERE order_id = $1 AND sequence = 99`, [x.orderId]);
-      await db.query('RESET session_replication_role');
-      db.release();
+      await withoutGuards(admin, ['fills'], (db) =>
+        db.query(`DELETE FROM fills WHERE order_id = $1 AND sequence = 99`, [x.orderId]),
+      );
     }
   });
 });

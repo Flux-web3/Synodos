@@ -18,6 +18,7 @@ import {
   registeredClient,
   type Client,
   type TestContext,
+  withoutGuards,
 } from './helpers';
 import {
   buy,
@@ -420,9 +421,7 @@ describe('history figures', () => {
       const id = await buy(client, nextMarket());
       ids.push(id);
       // Rewrites one synthetic trade as closed with this result (owner connection, test only).
-      const c = await admin.connect();
-      try {
-        await c.query(`BEGIN; SET LOCAL session_replication_role = replica`);
+      await withoutGuards(admin, ['ledger_entries', 'positions'], async (c) => {
         await c.query(`DELETE FROM ledger_entries WHERE report_id = $1`, [id]);
         await c.query(
           `UPDATE positions SET quantity = 0, cost_basis = 0, fees_paid = 0, realized_pnl = $2, status = 'CLOSED', closed_at = now() WHERE report_id = $1`,
@@ -433,10 +432,7 @@ describe('history figures', () => {
            SELECT portfolio_id, user_id, 'TRADE_SELL', $2, $2, 'USD', id FROM trade_reports WHERE id = $1`,
           [id, v],
         );
-        await c.query('COMMIT');
-      } finally {
-        c.release();
-      }
+      });
     }
     const all = await list(client);
     const by = Object.fromEntries(all.items.map((i) => [i.reportId, [i.realizedPnl, i.result]]));
@@ -711,20 +707,14 @@ describe('access', () => {
 describe('results of several versions of the simulator', () => {
   const [V1, V2, V3] = ['paper-book-walk-v1', 'paper-book-walk-v2', PAPER_FILL_MODEL_VERSION];
   /** Fixture only: a fill keeps its version for good, so an old one can be written only with the guards off. */
-  const filledBy = async (reportId: string, side: 'BUY' | 'SELL', model: string) => {
-    const c = await admin.connect();
-    try {
-      await c.query('SET session_replication_role = replica');
+  const filledBy = (reportId: string, side: 'BUY' | 'SELL', model: string) =>
+    withoutGuards(admin, ['fills'], async (c) => {
       const r = await c.query(
         'UPDATE fills SET fill_model_version = $3 WHERE report_id = $1 AND side = $2',
         [reportId, side, model],
       );
       expect(r.rowCount).toBeGreaterThan(0);
-    } finally {
-      await c.query('RESET session_replication_role');
-      c.release();
-    }
-  };
+    });
 
   it('new trades alone are comparable, and every figure says by which version it was made', async () => {
     const { client, id } = await everyResult();

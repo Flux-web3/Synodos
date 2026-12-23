@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions } from 'fastify';
+import type { PoolClient } from 'pg';
 import { buildApp, type AppDeps } from '../src/app';
 import { createPool, type Db } from '../src/db/pool';
 import { MemoryMailer } from '../src/mail/mailer';
@@ -140,6 +141,31 @@ export function exitRequest(overrides: Record<string, unknown> = {}) {
     note: 'test exit',
     ...overrides,
   };
+}
+
+/**
+ * Fixture only: write rows as an older version left them, with the append-only and allocation guards of these
+ * tables off, in one transaction. Uses what the owner of a table may do. `session_replication_role` would need
+ * a superuser, which managed providers do not give (and CI tests with owners like theirs).
+ */
+export async function withoutGuards(
+  db: Db,
+  tables: string[],
+  write: (c: PoolClient) => Promise<unknown>,
+): Promise<void> {
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    for (const t of tables) await c.query(`ALTER TABLE ${t} DISABLE TRIGGER USER`);
+    await write(c);
+    for (const t of tables) await c.query(`ALTER TABLE ${t} ENABLE TRIGGER USER`);
+    await c.query('COMMIT');
+  } catch (e) {
+    await c.query('ROLLBACK');
+    throw e;
+  } finally {
+    c.release();
+  }
 }
 
 export async function count(db: Db, sql: string, params: unknown[] = []): Promise<number> {

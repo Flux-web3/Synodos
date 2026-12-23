@@ -1,6 +1,6 @@
 // E2E fixtures that need the test database directly (owner connection, disposable *_e2e database only).
 import { createRequire } from 'node:module';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const require = createRequire(new URL('../../api/package.json', import.meta.url));
 // pg is an API dependency; the web package does not need it at runtime (minimal local typing).
@@ -113,6 +113,10 @@ export async function showTriggeredSignal(
   altGrade?: string,
   accept?: Parameters<typeof triggeredSignal>[1],
 ): Promise<TriggeredSignal> {
+  // All probability signals end together, every six hours at the full hour, and one with less than two minutes
+  // left is not used. The next ones follow within a minute, so waiting that long is normal.
+  const wait = 210_000;
+  test.setTimeout(test.info().timeout + wait);
   let found: TriggeredSignal | null = null;
   await expect(async () => {
     await page.goto('/signals');
@@ -121,7 +125,7 @@ export async function showTriggeredSignal(
     await page.getByRole('tab', { name: 'Entry triggered' }).click();
     await page.getByRole('searchbox', { name: 'Search' }).fill(found!.search);
     await expect(signalCard(page, found!)).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: accept ? 150_000 : 45_000 });
+  }).toPass({ timeout: wait });
   return found!;
 }
 

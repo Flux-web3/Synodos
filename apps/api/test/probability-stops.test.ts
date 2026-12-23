@@ -14,7 +14,14 @@ import { DEFAULT_PAPER_ASSUMPTIONS, PaperExecutionEngine } from '../src/trading/
 import { PaperTradingService } from '../src/trading/paperService';
 import { TradeReportRepository } from '../src/trading/repository';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
-import { count, makeApp, registeredClient, type Client, type TestContext } from './helpers';
+import {
+  count,
+  makeApp,
+  registeredClient,
+  withoutGuards,
+  type Client,
+  type TestContext,
+} from './helpers';
 import { buy, now, setClock, universe } from './tradeKit';
 
 /**
@@ -218,14 +225,11 @@ describe('performance of signal trades', () => {
     expect(now3.models.comparable).toBe(true);
     expect(now3.by).toEqual([[['paper-book-walk-v3', 2]], [['paper-book-walk-v3', 2]]]);
     // Fixture only: a fill keeps its version for good, so an old one needs the guards off.
-    const c = await admin.connect();
-    await c.query('SET session_replication_role = replica');
-    await c.query(
-      `UPDATE fills SET fill_model_version = 'paper-book-walk-v1' WHERE report_id = $1`,
-      [ids[0]],
+    await withoutGuards(admin, ['fills'], (c) =>
+      c.query(`UPDATE fills SET fill_model_version = 'paper-book-walk-v1' WHERE report_id = $1`, [
+        ids[0],
+      ]),
     );
-    await c.query('RESET session_replication_role');
-    c.release();
     const mixed = await rows();
     expect(mixed.models).toMatchObject({
       comparable: false,
@@ -325,20 +329,14 @@ describe('what is not a plan of this version', () => {
       [o.signal_id],
     );
     const was = rows[0]!;
-    const store = async (content: Body, hash: string) => {
-      const db = await admin.connect();
-      try {
-        // Fixture only: versions are append-only for the application and its owner alike.
-        await db.query('SET session_replication_role = replica');
-        await db.query(
+    // Fixture only: versions are append-only for the application and its owner alike.
+    const store = (content: Body, hash: string) =>
+      withoutGuards(admin, ['signal_versions'], (db) =>
+        db.query(
           'UPDATE signal_versions SET content = $1, content_hash = $2 WHERE signal_id = $3 AND version = $4',
           [JSON.stringify(content), hash, o.signal_id, was.version],
-        );
-      } finally {
-        await db.query('RESET session_replication_role');
-        db.release();
-      }
-    };
+        ),
+      );
     const v1 = { ...was.content, strategyVersion: 'probability-value-v1' };
     await store(v1, signalVersionHash(v1));
     const r = await enter(c, o);
@@ -387,8 +385,9 @@ describe('buyers shared with other positions', () => {
       for (let i = 0; i < 200; i += 1) {
         const w = await count(
           admin,
-          `SELECT count(*) AS n FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          // Any owner may read pg_locks; what another role waits for in pg_stat_activity, only a superuser.
+          `SELECT count(DISTINCT l.pid) AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+            WHERE a.datname = current_database() AND NOT l.granted`,
         );
         if (w === n) return;
         await new Promise((r) => setTimeout(r, 20));
