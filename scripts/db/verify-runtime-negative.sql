@@ -85,6 +85,23 @@ DECLARE
     'SET ROLE ' || (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.trade_reports'::regclass)
   ];
 BEGIN
+  -- Every change that a table's own forbid_mutation() trigger rules out must already be refused by privilege,
+  -- so a new append-only table is probed without an entry above.
+  attempts := attempts || ARRAY(
+    SELECT CASE op.name
+             WHEN 'UPDATE' THEN format('UPDATE %I SET %2$I = %2$I WHERE false', c.relname,
+               (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = 1))
+             WHEN 'DELETE' THEN format('DELETE FROM %I WHERE false', c.relname)
+             ELSE format('TRUNCATE %I', c.relname) END
+      FROM pg_class c
+      CROSS JOIN (VALUES ('UPDATE', 16), ('DELETE', 8), ('TRUNCATE', 32)) op(name, bit)
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND EXISTS (SELECT 1 FROM pg_trigger g
+                    WHERE g.tgrelid = c.oid AND NOT g.tgisinternal
+                      AND g.tgfoid = 'forbid_mutation'::regproc AND g.tgtype & op.bit > 0));
+  IF NOT 'TRUNCATE fills' = ANY (attempts) THEN
+    RAISE EXCEPTION 'append-only tables were not found: the probes would be incomplete';
+  END IF;
   FOREACH stmt IN ARRAY attempts LOOP
     BEGIN
       EXECUTE stmt;
