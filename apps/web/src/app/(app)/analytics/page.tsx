@@ -21,7 +21,7 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
   const [hover, setHover] = useState<number | null>(null);
   const W = 320;
   const H = 320;
-  const P = 40; // plot inset for axes
+  const P = 44; // plot inset for axes
   const x = (v: number) => P + v * (W - 2 * P);
   const y = (v: number) => H - P - v * (H - 2 * P);
   // Display geometry only (SVG coordinates); every value shown as text is the API's decimal string.
@@ -37,7 +37,7 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const active = points.find((p) => p.i === hover) ?? null;
   return (
-    <figure className="reliability" style={{ margin: 0, position: 'relative', maxWidth: W }}>
+    <figure className="chart reliability">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
@@ -53,11 +53,11 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
         </desc>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={x(0)} x2={x(1)} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />
-            <text x={x(0) - 6} y={y(t) + 4} fontSize={10} textAnchor="end" fill="var(--muted)">
+            <line x1={x(0)} x2={x(1)} y1={y(t)} y2={y(t)} className="chart-grid" />
+            <text x={x(0) - 6} y={y(t) + 4} textAnchor="end">
               {t}
             </text>
-            <text x={x(t)} y={y(0) + 14} fontSize={10} textAnchor="middle" fill="var(--muted)">
+            <text x={x(t)} y={y(0) + 14} textAnchor="middle">
               {t}
             </text>
           </g>
@@ -67,22 +67,21 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
           y1={y(0)}
           x2={x(1)}
           y2={y(1)}
-          stroke="var(--muted)"
-          strokeWidth={1}
+          className="chart-cross"
           strokeDasharray="4 4"
         />
-        <text x={x(0.98)} y={y(0.98) + 14} fontSize={10} textAnchor="end" fill="var(--muted)">
+        <text x={x(0.98)} y={y(0.98) + 14} textAnchor="end">
           perfect calibration
         </text>
-        <text x={(x(0) + x(1)) / 2} y={H - 6} fontSize={11} textAnchor="middle" fill="var(--muted)">
+        <text x={(x(0) + x(1)) / 2} y={H - 6} textAnchor="middle">
           Mean forecast
         </text>
         <text
           x={12}
           y={(y(0) + y(1)) / 2}
-          fontSize={11}
+
           textAnchor="middle"
-          fill="var(--muted)"
+
           transform={`rotate(-90 12 ${(y(0) + y(1)) / 2})`}
         >
           Observed frequency
@@ -90,21 +89,12 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
         {points.length > 1 && (
           <polyline
             points={points.map((p) => `${p.cx},${p.cy}`).join(' ')}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth={2}
+            className="chart-line"
           />
         )}
         {points.map((p) => (
           <g key={p.i}>
-            <circle
-              cx={p.cx}
-              cy={p.cy}
-              r={5}
-              fill="var(--accent)"
-              stroke="var(--surface)"
-              strokeWidth={2}
-            />
+            <circle cx={p.cx} cy={p.cy} r={5} className="chart-dot" />
             {/* Larger transparent hit target than the visible mark. */}
             <circle
               cx={p.cx}
@@ -121,25 +111,11 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
           </g>
         ))}
       </svg>
-      {active && (
-        <div
-          role="status"
-          className="card small"
-          style={{
-            position: 'absolute',
-            left: `${(active.cx / W) * 100}%`,
-            top: `${(active.cy / H) * 100}%`,
-            transform: 'translate(8px, -110%)',
-            padding: '6px 8px',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {active.b.lowerBound}–{active.b.upperBound}: forecast {active.b.meanForecast} · observed{' '}
-          {active.b.observedFrequency} · n={active.b.count}
-          {active.b.smallSample ? ' (small sample)' : ''}
-        </div>
-      )}
+      <figcaption className="small chart-readout" role="status">
+        {active
+          ? `${active.b.lowerBound}–${active.b.upperBound}: forecast ${active.b.meanForecast}, observed ${active.b.observedFrequency}, ${active.b.count} forecast(s)${active.b.smallSample ? ', small sample' : ''}`
+          : 'Point at a mark for its values.'}
+      </figcaption>
     </figure>
   );
 }
@@ -234,18 +210,17 @@ export default function ForecastAnalyticsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Forecast analytics</h1>
+          <h1>Your forecasts</h1>
           <p className="muted">
-            How well calibrated your recorded forecasts are, scored deterministically (Brier score,
-            log loss and skill against the base rate) once their market resolves.
+            How well your recorded probabilities match what happened, scored once a market resolves.
           </p>
         </div>
       </div>
-      <div className="notice notice-warn" role="note" data-testid="simulated-outcomes">
+      <p className="strip" role="note" data-testid="simulated-outcomes">
         <strong>SIMULATED OUTCOMES.</strong> Every outcome here comes from a SYNTHETIC fixture
         resolution, not a real-world result. These scores say nothing about real forecasting skill
         and are not evidence of profitability.
-      </div>
+      </p>
 
       <div className="row" role="group" aria-label="Filters">
         <div className="field">
@@ -274,7 +249,7 @@ export default function ForecastAnalyticsPage() {
       <ErrorNotice error={error} />
       {data && (
         <>
-          <div className="grid grid-4" data-testid="analytics-kpis">
+          <div className="figures" data-testid="analytics-kpis">
             <Kpi
               label="Scored forecasts"
               value={String(data.counts.scored)}

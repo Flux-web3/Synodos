@@ -169,7 +169,7 @@ test('closed paper loop: forecast → durable execution → synthetic resolution
   expect(a.summary.brier).toBe('0.144400');
 
   // 8. And in the analytics UI.
-  await page.getByRole('link', { name: 'Forecast analytics' }).click();
+  await page.getByRole('link', { name: 'Performance', exact: true }).click();
   await expect(page.getByTestId('simulated-outcomes')).toContainText('SIMULATED OUTCOMES');
   await expect(page.getByTestId('analytics-kpis')).toContainText('0.144400');
   await expect(page.getByTestId('reliability-chart')).toBeVisible();

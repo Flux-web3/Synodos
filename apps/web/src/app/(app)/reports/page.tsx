@@ -57,7 +57,7 @@ export default function ReportsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Trade Decision Reports</h1>
+          <h1>Trade reports</h1>
           <p className="muted">
             Every paper trade has an immutable report frozen before its order was submitted.
           </p>
@@ -66,44 +66,46 @@ export default function ReportsPage() {
           Export history (CSV)
         </a>
       </div>
-      <form className="card row" onSubmit={apply} aria-label="Filter reports">
-        <div className="field">
-          <label htmlFor="f-status">Status</label>
-          <select id="f-status" value={filters.status} onChange={set('status')}>
-            <option value="">All</option>
-            {STATUSES.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
+      <form className="card" onSubmit={apply} aria-label="Filter reports">
+        <div className="filters-more">
+          <div className="field field-inline">
+            <label htmlFor="f-status">Status</label>
+            <select id="f-status" value={filters.status} onChange={set('status')}>
+              <option value="">All</option>
+              {STATUSES.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field field-inline">
+            <label htmlFor="f-engine">Engine</label>
+            <select id="f-engine" value={filters.engine} onChange={set('engine')}>
+              <option value="">All</option>
+              <option>PROBABILITY</option>
+              <option>SCALP</option>
+            </select>
+          </div>
+          <div className="field field-inline">
+            <label htmlFor="f-type">Trade type</label>
+            <select id="f-type" value={filters.tradeType} onChange={set('tradeType')}>
+              <option value="">All</option>
+              {TYPES.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field field-inline">
+            <label htmlFor="f-from">From</label>
+            <input id="f-from" type="date" value={filters.from} onChange={set('from')} />
+          </div>
+          <div className="field field-inline">
+            <label htmlFor="f-to">To</label>
+            <input id="f-to" type="date" value={filters.to} onChange={set('to')} />
+          </div>
+          <button className="btn btn-secondary" type="submit">
+            Apply
+          </button>
         </div>
-        <div className="field">
-          <label htmlFor="f-engine">Engine</label>
-          <select id="f-engine" value={filters.engine} onChange={set('engine')}>
-            <option value="">All</option>
-            <option>PROBABILITY</option>
-            <option>SCALP</option>
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="f-type">Trade type</label>
-          <select id="f-type" value={filters.tradeType} onChange={set('tradeType')}>
-            <option value="">All</option>
-            {TYPES.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="f-from">From</label>
-          <input id="f-from" type="date" value={filters.from} onChange={set('from')} />
-        </div>
-        <div className="field">
-          <label htmlFor="f-to">To</label>
-          <input id="f-to" type="date" value={filters.to} onChange={set('to')} />
-        </div>
-        <button className="btn btn-secondary" type="submit">
-          Apply
-        </button>
       </form>
       <ErrorNotice error={error} />
       <section className="card">

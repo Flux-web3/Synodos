@@ -173,8 +173,8 @@ function ScalpWorkspace() {
       <SyntheticDataNotice />
       <div className="notice notice-info">
         Scalp entries are <strong>off by default</strong> until you enable them in{' '}
-        <Link href="/settings">Settings → Risk policy</Link> (DEC-012). A low price is not evidence
-        of value: the thesis must be a specific, evidenced repricing catalyst.
+        <Link href="/settings#risk">Settings → Risk policy</Link> (DEC-012). A low price is not
+        evidence of value: the thesis must be a specific, evidenced repricing catalyst.
       </div>
       <section className="card">
         <h2>Market microstructure</h2>

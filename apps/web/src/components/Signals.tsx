@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import { fmt, pct } from '@/lib/format';
+import { fmt, pct, points } from '@/lib/format';
 import {
   reasonText,
   STRATEGY_LABEL,
@@ -13,6 +13,7 @@ import {
   type Publication,
   type SignalListItem,
 } from '@/lib/intel';
+import { difference, estimateFor, ProbabilityScale, referenceAsk } from './Probability';
 import { TableScroll } from './ui';
 
 const STATE_TONE: Record<string, string> = {
@@ -58,7 +59,13 @@ export function ReasonList({ codes, max }: { codes: string[]; max?: number }) {
     <ul className="reasons">
       {shown.map((c) => (
         <li key={c}>
-          {reasonText(c)} <span className="mono small muted">({c})</span>
+          {/\s/.test(c) ? (
+            c // already a sentence, not a code
+          ) : (
+            <>
+              {reasonText(c)} <span className="mono small muted">({c})</span>
+            </>
+          )}
         </li>
       ))}
       {max && codes.length > max && <li className="muted">+{codes.length - max} more</li>}
@@ -68,11 +75,10 @@ export function ReasonList({ codes, max }: { codes: string[]; max?: number }) {
 
 export function ExperimentalNotice() {
   return (
-    <div className="notice notice-warn" role="note">
-      <strong>Experimental, synthetic, paper only.</strong> Signals are generated from SYNTHETIC
-      data by experimental models that have not been calibrated against real outcomes. They are not
-      advice, and nothing here places a live order.
-    </div>
+    <p className="strip" role="note">
+      <strong>Experimental, synthetic, paper only.</strong> Models are uncalibrated and run on
+      SYNTHETIC data. Not advice, and nothing here places a live order.
+    </p>
   );
 }
 
@@ -117,7 +123,7 @@ export function WatchToggle({
   return (
     <button
       type="button"
-      className={`btn ${on ? 'btn-secondary' : ''}`}
+      className="btn btn-secondary"
       onClick={toggle}
       disabled={busy}
       aria-pressed={on}
@@ -245,6 +251,48 @@ export function Gates({ publication }: { publication: Publication }) {
   );
 }
 
+/** Estimate against price in one glance; scalp signals carry no probability and say so. */
+export function SignalEstimate({
+  s,
+}: {
+  s: Pick<SignalListItem, 'content' | 'withheld' | 'actions' | 'outcomeId'>;
+}) {
+  const mp = s.content.modelProbability;
+  if (s.withheld || !mp)
+    return (
+      <p className="small">
+        <ProbabilityBand item={s} />
+      </p>
+    );
+  const estimate = estimateFor(mp, s.outcomeId);
+  const ask = referenceAsk(s.actions);
+  const gap = difference(estimate.value, ask?.price ?? null);
+  return (
+    <div>
+      <ProbabilityScale estimate={estimate} market={ask?.price ?? null} axis={false} />
+      <dl className="kv kv-end small">
+        <dt>
+          <i className="key key-est" /> Estimate, {s.outcomeId.toUpperCase()}
+        </dt>
+        <dd>
+          <strong>{pct(estimate.value)}</strong>{' '}
+          <span className="muted">
+            ({pct(estimate.low)}–{pct(estimate.high)})
+          </span>
+        </dd>
+        <dt>
+          <i className="key key-mkt" /> Market ask
+        </dt>
+        <dd>{ask ? <strong>{pct(ask.price)}</strong> : 'none'}</dd>
+        <dt>Difference before fees</dt>
+        <dd>
+          <strong>{gap ? points(gap) : '—'}</strong>
+        </dd>
+      </dl>
+    </div>
+  );
+}
+
 export function SignalCard({ s }: { s: SignalListItem }) {
   const actionable = s.actions.filter((a) => a.status === 'ACTIONABLE').length;
   return (
@@ -256,8 +304,9 @@ export function SignalCard({ s }: { s: SignalListItem }) {
           </Link>
           <div className="row small">
             <Tag value={s.state} />
-            <span className="badge badge-neutral">{STRATEGY_LABEL[s.strategy] ?? s.strategy}</span>
-            <span className="badge badge-neutral">BUY {s.outcomeId.toUpperCase()}</span>
+            <span>
+              {STRATEGY_LABEL[s.strategy] ?? s.strategy}, {s.outcomeId.toUpperCase()} side
+            </span>
             <span className="muted">
               v{s.version} · {timeLeft(s.content.expiresAt)}
             </span>
@@ -265,23 +314,23 @@ export function SignalCard({ s }: { s: SignalListItem }) {
         </div>
         <WatchToggle propositionId={s.propositionId} watched={s.watched} />
       </div>
-      <p className="small">
-        <ProbabilityBand item={s} />
-      </p>
-      {s.state === 'NO_TRADE' || s.withheld ? (
-        <ReasonList codes={s.content.reasonCodes} max={3} />
-      ) : (
-        <>
-          <p className="small muted">
-            {actionable} of {s.actions.length} venue listing(s) actionable
-          </p>
-          <VenueActions
-            actions={s.actions}
-            compact
-            label={`Venues for ${s.title}, ${STRATEGY_LABEL[s.strategy] ?? s.strategy}, buy ${s.outcomeId}, v${s.version}`}
-          />
-        </>
-      )}
+      <div className="signal-body" data-single={!s.withheld && !s.content.modelProbability}>
+        {(s.withheld || s.content.modelProbability) && <SignalEstimate s={s} />}
+        {s.state === 'NO_TRADE' || s.withheld ? (
+          <ReasonList codes={s.content.reasonCodes} max={3} />
+        ) : (
+          <div>
+            <VenueActions
+              actions={s.actions}
+              compact
+              label={`Venues for ${s.title}, ${STRATEGY_LABEL[s.strategy] ?? s.strategy}, buy ${s.outcomeId}, v${s.version}`}
+            />
+            <p className="small muted">
+              {actionable} of {s.actions.length} venue listing(s) actionable
+            </p>
+          </div>
+        )}
+      </div>
       {s.myReportIds.length > 0 && (
         <p className="small">You have {s.myReportIds.length} paper position(s) on this signal.</p>
       )}

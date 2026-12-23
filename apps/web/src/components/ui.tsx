@@ -13,11 +13,10 @@ export function PaperBadge() {
 
 export function SyntheticDataNotice({ text }: { text?: string }) {
   return (
-    <div className="notice notice-warn" role="note">
+    <p className="strip" role="note">
       <strong>Simulated market data.</strong>{' '}
-      {text ??
-        'All markets shown come from the SYNODOS mock adapter and describe fictional events. No venue integration is approved yet, so this is not real market data.'}
-    </div>
+      {text ?? 'Fictional events from the SYNODOS mock adapter, not real market data.'}
+    </p>
   );
 }
 
@@ -60,7 +59,7 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="muted">{children}</p>;
+  return <p className="empty">{children}</p>;
 }
 
 interface Check {
@@ -158,6 +157,7 @@ export function KV({ items }: { items: [string, ReactNode][] }) {
   );
 }
 
+/** One figure. Place several inside `.figures`, which draws the shared panel. */
 export function Kpi({
   label,
   value,
@@ -170,7 +170,7 @@ export function Kpi({
   hint?: string;
 }) {
   return (
-    <div className="card">
+    <div>
       <div className="kpi-label">{label}</div>
       <div className={`kpi-value ${tone ?? ''}`}>{value}</div>
       {hint && <div className="small muted">{hint}</div>}

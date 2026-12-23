@@ -76,8 +76,9 @@ export function InstallApp() {
         </p>
       )}
       <p className="small muted">
-        The installed app is the same website: it needs a connection for all data, keeps nothing
-        from your account on the device, and cannot place trades offline.
+        The installed app is the same website: it needs a connection for all data and cannot place
+        trades offline. The only account content it keeps on the device is an analysis you choose to
+        save, until you sign out.
       </p>
     </div>
   );

@@ -22,13 +22,16 @@ export default function PortfolioPage() {
             estimates.
           </p>
         </div>
+        <Link className="btn btn-secondary" href="/probability">
+          New paper trade
+        </Link>
       </div>
       <ErrorNotice error={error} />
       {loading && !p ? (
         <Loading />
       ) : p ? (
         <>
-          <div className="grid grid-4">
+          <div className="figures">
             <Kpi label="Paper cash" value={money(p.cash)} />
             <Kpi
               label="Realized P&L"
@@ -47,7 +50,13 @@ export default function PortfolioPage() {
           <section className="card" aria-labelledby="positions-h">
             <h2 id="positions-h">Open positions</h2>
             {p.positions.length === 0 ? (
-              <EmptyState>No open positions.</EmptyState>
+              <>
+                <EmptyState>No open positions.</EmptyState>
+                <p>
+                  Open one from a <Link href="/signals">signal</Link>, or from your own estimate in
+                  the <Link href="/probability">probability workspace</Link>.
+                </p>
+              </>
             ) : (
               <TableScroll label="Open positions">
                 <table>

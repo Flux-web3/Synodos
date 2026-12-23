@@ -5,7 +5,7 @@ import { EmptyState, ErrorNotice, TableScroll } from '@/components/ui';
 import { LoadMore, SkeletonList } from '@/components/Paging';
 import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
-import { VENUE_LABEL, type CatalogItem } from '@/lib/intel';
+import { timeLeft, VENUE_LABEL, type CatalogItem } from '@/lib/intel';
 import { usePaged } from '@/lib/usePaged';
 
 export default function WatchlistPage() {
@@ -17,11 +17,10 @@ export default function WatchlistPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Watchlist &amp; venue comparison</h1>
+          <h1>Watchlist</h1>
           <p className="muted">
-            Propositions you watch. Alerts (once enabled) are only sent for these. Each venue
-            listing is matched against the canonical terms; only EXACT or reviewed EQUIVALENT
-            listings can ever be actionable. Find more in <Link href="/discover">Discover</Link>.
+            Events you follow, soonest first. Alerts cover only these events, and only once you{' '}
+            <Link href="/alerts">turn them on</Link>.
           </p>
         </div>
       </div>
@@ -31,8 +30,8 @@ export default function WatchlistPage() {
         <SkeletonList rows={3} label="Loading watchlist" />
       ) : list.items.length === 0 ? (
         <EmptyState>
-          You are not watching anything yet. <Link href="/discover">Discover propositions</Link> and
-          choose ☆ Watch.
+          You are not watching anything yet. <Link href="/discover">Find an event</Link> and choose
+          ☆ Watch.
         </EmptyState>
       ) : (
         list.items.map((p) => (
@@ -47,7 +46,8 @@ export default function WatchlistPage() {
                   <Link href={`/discover/${encodeURIComponent(p.propositionId)}`}>{p.title}</Link>
                 </h2>
                 <p className="small muted">
-                  {p.kind === 'BINARY_EVENT' ? 'Resolves' : 'Observed'} {dateTime(p.observeAt)}
+                  {p.kind === 'BINARY_EVENT' ? 'Resolves' : 'Observed'} {dateTime(p.observeAt)} (
+                  {timeLeft(p.observeAt)})
                   {p.resolution ? ` · resolved ${p.resolution} (synthetic)` : ''} · {p.liveSignals}{' '}
                   live signal(s)
                 </p>

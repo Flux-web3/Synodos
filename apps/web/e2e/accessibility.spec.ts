@@ -34,21 +34,23 @@ async function register(page: Page): Promise<string> {
   return email;
 }
 
-const APP_ROUTES: [string, string][] = [
-  ['/dashboard', 'Dashboard'],
-  ['/signals', 'Signals'],
-  ['/discover', 'Discover'],
-  ['/markets', 'Market discovery'],
-  ['/watchlist', 'Watchlist'],
-  ['/alerts', 'Alerts'],
-  ['/performance', 'Performance'],
-  ['/analytics', 'Forecast analytics'],
-  ['/portfolio', 'Portfolio'],
-  ['/probability', 'Probability workspace'],
-  ['/scalp', 'Scalp workspace'],
-  ['/trades', 'Trade history'],
-  ['/reports', 'Trade reports'],
-  ['/settings', 'Settings'],
+/** Path, document title, and the main-navigation destination that is current there. */
+const APP_ROUTES: [string, string, string][] = [
+  ['/dashboard', 'Home', 'Home'],
+  ['/analyse', 'Analyse an event', 'Analyse'],
+  ['/signals', 'Signals', 'Signals'],
+  ['/discover', 'Discover', 'Discover'],
+  ['/markets', 'Markets', 'Discover'],
+  ['/watchlist', 'Watchlist', 'Watchlist'],
+  ['/alerts', 'Alerts', 'Alerts'],
+  ['/performance', 'Model & signals', 'Performance'],
+  ['/analytics', 'Your forecasts', 'Performance'],
+  ['/portfolio', 'Portfolio', 'Portfolio'],
+  ['/probability', 'Probability workspace', 'Portfolio'],
+  ['/scalp', 'Scalp workspace', 'Portfolio'],
+  ['/trades', 'Trade history', 'Portfolio'],
+  ['/reports', 'Trade reports', 'Portfolio'],
+  ['/settings', 'Settings', 'Settings'],
 ];
 
 test('auth screens: no axe violations, descriptive titles, a main landmark and labelled errors', async ({
@@ -83,7 +85,7 @@ test('every app route: no axe violations, one h1, landmarks and a descriptive ti
   test.setTimeout(180_000);
   const email = await register(page);
   await insertAlert(email); // the alert inbox is scanned with an item in it
-  for (const [path, title] of APP_ROUTES) {
+  for (const [path, title, destination] of APP_ROUTES) {
     await page.goto(path);
     await expect(page).toHaveTitle(`${title} · SYNODOS`);
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
@@ -93,11 +95,31 @@ test('every app route: no axe violations, one h1, landmarks and a descriptive ti
     await expect(
       page
         .getByRole('navigation', { name: 'Main' })
-        .getByRole('link', { name: title, exact: true }),
-    ).toHaveAttribute('aria-current', 'page');
+        .getByRole('link', { name: destination, exact: true }),
+    ).toHaveAttribute('aria-current', /^(page|true)$/);
     await axe(page, path);
   }
 });
+
+for (const width of [1280, 390]) {
+  test(`dark theme at ${width}px: every app route passes axe, contrast included`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(180_000);
+    const email = await register(page);
+    await insertAlert(email);
+    await page.setViewportSize({ width, height: 844 });
+    await context.addCookies([
+      { name: 'synodos_theme', value: 'dark', url: new URL(page.url()).origin },
+    ]);
+    for (const [path] of APP_ROUTES) {
+      await page.goto(path);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await axe(page, `${path} (dark, ${width}px)`);
+    }
+  });
+}
 
 test('detail pages and their states: signal, proposition, market, report, not-found, offline', async ({
   page,
@@ -130,7 +152,7 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
 
   await page.goto('/discover');
   await page.locator('a[href^="/discover/"]').first().click();
-  await expect(page).toHaveTitle('Proposition · SYNODOS');
+  await expect(page).toHaveTitle('Event · SYNODOS');
   await axe(page, '/discover/[id]');
 
   await page.goto('/markets');
@@ -201,8 +223,9 @@ test('keyboard only: skip link, sign-in, navigation, signal → paper entry → 
   await page.keyboard.press('Enter');
   await expect(page.locator('main#main')).toBeFocused();
 
-  // Reach "Signals" in the main navigation by tabbing (no mouse).
-  await page.locator('body').focus();
+  // Reach "Signals" in the main navigation by tabbing from the top of a fresh page (no mouse).
+  await page.reload();
+  await page.waitForLoadState('networkidle');
   let reached = false;
   for (let i = 0; i < 20 && !reached; i++) {
     await page.keyboard.press('Tab');
@@ -277,8 +300,10 @@ test('reflow at 320 CSS px (400% zoom equivalent): no page-level horizontal scro
   await page.setViewportSize({ width: 320, height: 640 });
   for (const path of [
     '/dashboard',
+    '/analyse',
     '/signals',
     '/discover',
+    '/markets',
     '/alerts',
     '/portfolio',
     '/settings',
@@ -301,16 +326,22 @@ test('sticky phone navigation never hides the focused element; reduced motion is
   await page.goto('/settings');
   await page.waitForLoadState('networkidle');
   const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-  expect(nav!.height).toBeLessThanOrEqual(64); // matches scroll-padding-top
-  // Tab well into the page, then back up: the focused control must stay clear of the sticky bar.
+  expect(nav!.height).toBeLessThanOrEqual(64); // matches scroll-padding-bottom
+  const header = await page.getByRole('banner').boundingBox();
+  // Tab well into the page, then back up: the focused control must stay between the two fixed bars.
   for (let i = 0; i < 30; i++) await page.keyboard.press('Tab');
   for (let i = 0; i < 8; i++) {
     await page.keyboard.press('Shift+Tab');
-    const top = await page.evaluate(() => {
+    const box = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
-      return el.closest('nav') ? null : el.getBoundingClientRect().top;
+      if (el.closest('nav[aria-label="Main"], header')) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
     });
-    if (top !== null) expect(top).toBeGreaterThanOrEqual(nav!.height - 1);
+    if (box) {
+      expect(box.top).toBeGreaterThanOrEqual(header!.height - 1);
+      expect(box.bottom).toBeLessThanOrEqual(nav!.y + 1);
+    }
   }
   // Loading skeletons animate normally and stop when the user asks for reduced motion.
   const skeletonAnimation = () =>

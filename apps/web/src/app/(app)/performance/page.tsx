@@ -160,9 +160,10 @@ export default function PerformancePage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Performance</h1>
+          <h1>Model &amp; signals</h1>
           <p className="muted">
-            Forecast scoring of the experimental model and your own paper results on signals.
+            How the experimental model scores, how its signals ended, and your paper results on
+            them.
           </p>
         </div>
       </div>

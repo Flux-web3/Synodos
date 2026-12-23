@@ -104,185 +104,192 @@ export default function AlertsPage() {
         <div>
           <h1>Alerts</h1>
           <p className="muted">
-            Opt-in, informational alerts for propositions on your watchlist. Delivered in this
-            inbox; browser notifications only if you allow them. No email, SMS or push alerts exist
-            in this release, and an alert never places or changes a paper trade.
+            Changes on events you watch. Off until you turn them on. Delivered here and, if you
+            allow it, as browser notifications while SYNODOS is open. There are no email, SMS or
+            push alerts, and an alert never places a trade.
           </p>
         </div>
       </div>
-      <section className="card" aria-labelledby="prefs-h">
-        <h2 id="prefs-h">Preferences</h2>
-        {!p ? (
-          <Loading />
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save(p);
-            }}
-          >
-            <label className="row">
-              <input
-                type="checkbox"
-                checked={p.enabled}
-                onChange={(e) => setDraft({ ...p, enabled: e.target.checked })}
-                data-testid="alerts-enabled"
-              />
-              Enable alerts (off by default)
-            </label>
-            <fieldset disabled={!p.enabled}>
-              <legend className="small muted">Alert me when</legend>
-              {KINDS.map(([k, label]) => (
-                <label key={k} className="row">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(p[k])}
-                    onChange={(e) => setDraft({ ...p, [k]: e.target.checked })}
-                  />
-                  {label}
-                </label>
+      <div className="split">
+        <section className="card" aria-labelledby="inbox-h">
+          <h2 id="inbox-h">
+            Inbox{' '}
+            {typeof inbox.meta.unreadCount === 'number' ? `(${inbox.meta.unreadCount} unread)` : ''}
+          </h2>
+          <ErrorNotice error={inbox.error} />
+          {inbox.loading && inbox.items.length === 0 ? (
+            <SkeletonList rows={3} label="Loading alerts" />
+          ) : inbox.items.length ? (
+            <ul className="alert-list">
+              {inbox.items.map((a) => (
+                <li key={a.id} className={a.read_at ? 'muted' : undefined} data-testid="alert-item">
+                  <div className="row wrap">
+                    <Tag value={a.kind} />
+                    {a.status === 'QUIET' && (
+                      <span className="badge badge-neutral">Quiet hours</span>
+                    )}
+                    {a.expired && (
+                      <span className="badge badge-warn" data-testid="alert-expired">
+                        Expired
+                      </span>
+                    )}
+                    {a.superseded && (
+                      <span className="badge badge-warn" data-testid="alert-superseded">
+                        Signal changed since
+                      </span>
+                    )}
+                    <Link href={safeAlertLink(a.link_path)}>{a.title}</Link>
+                  </div>
+                  <div className="small">{a.body}</div>
+                  <div className="small muted">
+                    {dateTime(a.created_at)} · version {a.version}
+                    {a.browser_status !== 'NOT_ATTEMPTED' && (
+                      <span data-testid="alert-browser-status" data-status={a.browser_status}>
+                        {' · '}
+                        {BROWSER_STATUS_TEXT[a.browser_status] ?? a.browser_status}
+                      </span>
+                    )}{' '}
+                    {!a.read_at && (
+                      <button type="button" className="btn-link" onClick={() => markRead(a.id)}>
+                        Mark read
+                      </button>
+                    )}
+                  </div>
+                </li>
               ))}
-            </fieldset>
-            <fieldset disabled={!p.enabled} data-testid="quiet-hours">
-              <legend className="small muted">Quiet hours (your time zone, from Settings)</legend>
+            </ul>
+          ) : (
+            <EmptyState>
+              No alerts yet. <Link href="/discover">Watch an event</Link> and enable alerts to
+              receive them.
+            </EmptyState>
+          )}
+          {inbox.items.length > 0 && (
+            <LoadMore
+              hasMore={inbox.hasMore}
+              loading={inbox.loading}
+              onMore={inbox.loadMore}
+              count={inbox.items.length}
+            />
+          )}
+        </section>
+        <section className="card" aria-labelledby="prefs-h">
+          <h2 id="prefs-h">Preferences</h2>
+          {!p ? (
+            <Loading />
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void save(p);
+              }}
+            >
               <label className="row">
                 <input
                   type="checkbox"
-                  checked={Boolean(quiet)}
-                  onChange={(e) =>
-                    setDraft({
-                      ...p,
-                      quietStartMinute: e.target.checked ? 22 * 60 : null,
-                      quietEndMinute: e.target.checked ? 7 * 60 : null,
-                    })
-                  }
-                  data-testid="quiet-enabled"
+                  checked={p.enabled}
+                  onChange={(e) => setDraft({ ...p, enabled: e.target.checked })}
+                  data-testid="alerts-enabled"
                 />
-                Hold alerts quietly during these hours (they stay in the inbox, marked quiet; no
-                browser notification)
+                Enable alerts (off by default)
               </label>
-              {quiet && (
-                <div className="row">
-                  <label className="small">
-                    From{' '}
+              <fieldset disabled={!p.enabled}>
+                <legend className="small muted">Alert me when</legend>
+                {KINDS.map(([k, label]) => (
+                  <label key={k} className="row">
                     <input
-                      type="time"
-                      value={toHHMM(p.quietStartMinute)}
-                      onChange={(e) =>
-                        setDraft({ ...p, quietStartMinute: fromHHMM(e.target.value) })
-                      }
-                      data-testid="quiet-start"
+                      type="checkbox"
+                      checked={Boolean(p[k])}
+                      onChange={(e) => setDraft({ ...p, [k]: e.target.checked })}
                     />
+                    {label}
                   </label>
-                  <label className="small">
-                    To{' '}
-                    <input
-                      type="time"
-                      value={toHHMM(p.quietEndMinute)}
-                      onChange={(e) => setDraft({ ...p, quietEndMinute: fromHHMM(e.target.value) })}
-                      data-testid="quiet-end"
-                    />
-                  </label>
-                </div>
-              )}
-            </fieldset>
-            <p
-              className="small"
-              data-testid="browser-permission"
-              data-permission={perm}
-              role="status"
-              aria-live="polite"
-            >
-              Browser notifications on this device:{' '}
-              <strong>{perm === 'unsupported' ? 'not supported' : perm}</strong>{' '}
-              {perm === 'default' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={askBrowser}
-                  disabled={!p.enabled}
-                >
-                  Allow browser notifications
-                </button>
-              )}
-              {perm === 'denied' && (
-                <span className="muted">
-                  — blocked in your browser settings; alerts still arrive in this inbox.
+                ))}
+              </fieldset>
+              <fieldset disabled={!p.enabled} data-testid="quiet-hours">
+                <legend className="small muted">Quiet hours (your time zone, from Settings)</legend>
+                <label className="row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(quiet)}
+                    onChange={(e) =>
+                      setDraft({
+                        ...p,
+                        quietStartMinute: e.target.checked ? 22 * 60 : null,
+                        quietEndMinute: e.target.checked ? 7 * 60 : null,
+                      })
+                    }
+                    data-testid="quiet-enabled"
+                  />
+                  Hold alerts quietly during these hours (they stay in the inbox, marked quiet; no
+                  browser notification)
+                </label>
+                {quiet && (
+                  <div className="row">
+                    <label className="small">
+                      From{' '}
+                      <input
+                        type="time"
+                        value={toHHMM(p.quietStartMinute)}
+                        onChange={(e) =>
+                          setDraft({ ...p, quietStartMinute: fromHHMM(e.target.value) })
+                        }
+                        data-testid="quiet-start"
+                      />
+                    </label>
+                    <label className="small">
+                      To{' '}
+                      <input
+                        type="time"
+                        value={toHHMM(p.quietEndMinute)}
+                        onChange={(e) =>
+                          setDraft({ ...p, quietEndMinute: fromHHMM(e.target.value) })
+                        }
+                        data-testid="quiet-end"
+                      />
+                    </label>
+                  </div>
+                )}
+              </fieldset>
+              <p
+                className="small"
+                data-testid="browser-permission"
+                data-permission={perm}
+                role="status"
+                aria-live="polite"
+              >
+                Browser notifications on this device:{' '}
+                <strong>{perm === 'unsupported' ? 'not supported' : perm}</strong>{' '}
+                {perm === 'default' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={askBrowser}
+                    disabled={!p.enabled}
+                  >
+                    Allow browser notifications
+                  </button>
+                )}
+                {perm === 'denied' && (
+                  <span className="muted">
+                    — blocked in your browser settings; alerts still arrive in this inbox.
+                  </span>
+                )}
+              </p>
+              <button type="submit" className="btn">
+                Save preferences
+              </button>
+              {saved && (
+                <span className="small muted" role="status">
+                  {' '}
+                  Saved.
                 </span>
               )}
-            </p>
-            <button type="submit" className="btn">
-              Save preferences
-            </button>
-            {saved && (
-              <span className="small muted" role="status">
-                {' '}
-                Saved.
-              </span>
-            )}
-          </form>
-        )}
-        <ErrorNotice error={error ?? prefs.error} />
-      </section>
-      <section className="card" aria-labelledby="inbox-h">
-        <h2 id="inbox-h">
-          Inbox{' '}
-          {typeof inbox.meta.unreadCount === 'number' ? `(${inbox.meta.unreadCount} unread)` : ''}
-        </h2>
-        <ErrorNotice error={inbox.error} />
-        {inbox.loading && inbox.items.length === 0 ? (
-          <SkeletonList rows={3} label="Loading alerts" />
-        ) : inbox.items.length ? (
-          <ul className="alert-list">
-            {inbox.items.map((a) => (
-              <li key={a.id} className={a.read_at ? 'muted' : ''} data-testid="alert-item">
-                <div className="row wrap">
-                  <Tag value={a.kind} />
-                  {a.status === 'QUIET' && <span className="badge badge-neutral">Quiet hours</span>}
-                  {a.expired && (
-                    <span className="badge badge-warn" data-testid="alert-expired">
-                      Expired
-                    </span>
-                  )}
-                  {a.superseded && (
-                    <span className="badge badge-warn" data-testid="alert-superseded">
-                      Signal changed since
-                    </span>
-                  )}
-                  <Link href={safeAlertLink(a.link_path)}>{a.title}</Link>
-                </div>
-                <div className="small">{a.body}</div>
-                <div className="small muted">
-                  {dateTime(a.created_at)} · version {a.version}
-                  {a.browser_status !== 'NOT_ATTEMPTED' && (
-                    <span data-testid="alert-browser-status" data-status={a.browser_status}>
-                      {' · '}
-                      {BROWSER_STATUS_TEXT[a.browser_status] ?? a.browser_status}
-                    </span>
-                  )}{' '}
-                  {!a.read_at && (
-                    <button type="button" className="btn-link" onClick={() => markRead(a.id)}>
-                      Mark read
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState>
-            No alerts yet. Watch a proposition and enable alerts to receive them.
-          </EmptyState>
-        )}
-        {inbox.items.length > 0 && (
-          <LoadMore
-            hasMore={inbox.hasMore}
-            loading={inbox.loading}
-            onMore={inbox.loadMore}
-            count={inbox.items.length}
-          />
-        )}
-      </section>
+            </form>
+          )}
+          <ErrorNotice error={error ?? prefs.error} />
+        </section>
+      </div>
     </>
   );
 }
