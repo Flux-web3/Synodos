@@ -895,11 +895,13 @@ ones, moved to the code that is live today:
 Where an old list had the same fault twice, or a later list has it, it counts once. No fault is accepted as equivalent.
 
 **Hosted CI would have failed.** It also runs the API suite as a database owner without superuser rights, as Neon and Supabase give it, and on a
-server without TLS. The local runs since the portfolio work always used a superuser and TLS, which hid two mistakes in the tests, not in the product:
+server without TLS. The local runs since the portfolio work always used a superuser and TLS, which hid mistakes in the tests, not in the product:
 
 - Fixtures that write a record of an older version switched the guards off with a setting only a superuser has (10 tests in 4 files). They now switch
   off the triggers of one table, in one transaction, as its owner may; foreign keys stay on.
 - The test of the access script counted its warning "no TLS" as a failure, here and on `fix/pr10-migrations`.
+- With both branches together the API suite uses 17 databases at once. The pooler test kept idle connections to all of them, 97 in all, and the server
+  allows 100: two tests got none. The pooler now closes idle ones after 5 seconds (21 at most).
 
 Both provider emulations and the pooler run now belong to the checks below.
 
