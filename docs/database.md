@@ -247,11 +247,23 @@ must match it (`orders_fill_model_guard`, `fills_model_guard`). NULL only on ord
 - **New table?** Add it to the function in a **new** migration, and to the list in `apps/api/test/runtime-grants.test.ts`. That test compares every
   table, view and column with its intended access, and fails if 0029 and 0030 differ.
 - **Files may arrive late.** The runner applies every missing file in the order of numbers, also below the highest one applied.
-- **Stop the API and workers while migrating.** Between 0017 (or 0027) and the last grants file, some tables are briefly not accessible. Start API
-  and workers together in the new version: older ones do not name the simulator version and can authorize nothing after 0031.
+- **Stop the API and workers while migrating**, and start all of them in the new version. Between 0017 (or 0027) and the last grants file, some
+  tables are briefly not accessible.
+- **Versions do not mix.** Tested with processes of the older versions (PR #11, and this branch at 0028):
+
+  | Situation | What happens |
+  | --- | --- |
+  | Older API or worker starts on a newer database | staging and production: it refuses to start (unknown migrations). Local and test: the API refuses, the worker only warns |
+  | Newer API or worker starts on an older database | staging and production: it refuses to start (pending migrations). Local and test: the API migrates first |
+  | Older API and worker left running during the migration | `/health/ready` answers 503. Entries and exits are refused with 503 (`REPORT_PERSISTENCE_FAILED`): no order, fill or ledger row is written. **The process does not stop by itself** |
+  | Order authorized by an older version, executed by a newer one | it expires unfilled and frees its cash |
+
 - **Check a merge** before it happens:
-  `cd apps/api && npx tsx scripts/verify-merge-orders.ts <base> <branch A> <branch B>` with a local `DATABASE_MIGRATION_URL`. It reads the files
-  from the commits and compares new databases, upgrades and both orders.
+  `cd apps/api && npx tsx scripts/verify-merge-orders.ts <base> <branch A> <branch B> [--data <database>]… [--data-a <database>]…` with a local
+  `DATABASE_MIGRATION_URL`. It reads the files from the commits and compares new databases, upgrades and both orders. `--data` names a database at
+  the state of the base, `--data-a` one at any state of branch A; only copies are upgraded. For each it compares every earlier row of every table,
+  checks that accounts add up, and verifies every report hash. API tests alter two reports and one position on purpose: they are explained only if
+  the original verifies once exactly that change is undone. Anything else fails.
 
 ## Not yet implemented (deliberately)
 

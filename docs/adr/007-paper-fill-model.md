@@ -132,6 +132,8 @@ it, and a fill of another version than its order. An order that another version 
 
 **A repeated request returns its first result**, for entries and exits, one after the other or at once, also when the venue is down, the
 book is stale by now, the position is closed or the limits are used up. The answer carries `replayed: true`. Details:
+- **It costs nothing.** The first result is looked up before anything else: the venue is not asked, nothing is evaluated, written or locked. Two more
+  checks, under the lock and after a failure, are for requests that arrive at the same moment. The unique key in the database is the last resort.
 - The same key with a different request is a conflict (409). So is another exit while one is running.
 - **A refused request is not bound to its key.** It created no order, so a repetition is a new attempt on the current book and may
   succeed. Every refusal is recorded. Whoever must not trade later has to stop repeating.
@@ -141,7 +143,9 @@ book is stale by now, the position is closed or the limits are used up. The answ
 - History, exports, reports and the performance page show the version. History can be filtered by it.
 - Wherever a total mixes versions, or contains an older one, the page says that the results are not directly comparable, and why. Totals still
   include every trade: they are the account's actual cash and P&L.
-- Nothing is recalculated. A trade without fills has no version.
+- Nothing is recalculated. A trade without fills shows the version it was authorized under, but does not make a total "mixed".
+- The version is read from the fills each time, not stored a second time on the report. That costs about 8 µs per report; see the baseline in
+  [the performance notes](../perf/README.md).
 
 **What prevents double allocation.** Three things, each sufficient alone: the lock per snapshot, the database guard that locks and adds up
 itself, and the row of the market, which every authorization updates first. The last one is a side effect and not relied on.

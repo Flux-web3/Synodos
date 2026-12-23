@@ -3,6 +3,8 @@
 **Checked against GitHub on 22 Dec 2026. Nothing has been merged and no base has been changed.** Only the owner merges
 (rule P7 in [branch-protection.md](branch-protection.md)).
 
+**What follows after PR #11** (portfolio branch, then PR #10): [release candidate](release-candidate.md).
+
 ## 1. State
 
 | PR | Head | Base | Conflicts with base | CI on that head | Dependency audit if CI ran today |

@@ -295,8 +295,9 @@ The one possible reason is an index, if step 7 shows that a large portfolio is t
 0027 was called 0017 until 23 December. 0029 and 0030 hold the same list of access rights. Why, and what to do for a new table:
 [database](database.md), "Migration numbers".
 
-**Verified with the files of the commits themselves**, nothing repaired by hand. `verify-merge-orders.ts` compared 25 ways to get to the final
-schema; all ended with the same schema and access, every report hash unchanged and every earlier row unchanged:
+**Verified with the files of the commits themselves**, nothing repaired by hand. `verify-merge-orders.ts` compares every way to get to the final
+schema: the 25 below, and 55 more from other databases with older trades. All must end with the same schema and access, with every earlier row of
+every table unchanged, accounts that add up, and every report hash verified or explained:
 
 | Start | Ways |
 | --- | --- |
@@ -310,7 +311,8 @@ schema; all ended with the same schema and access, every report hash unchanged a
 - **Merged code:** both orders were merged in scratch worktrees. The full API suite passes in both. An API process and two workers ran on an
   upgraded database in each order: old trades unchanged and verified, eight users trading at once, repeated requests answered once.
 - **Two text conflicts** remain when merging, in either order: `apps/api/test/env.ts` (the list of test databases: keep both sides) and
-  `docs/perf/results/small.json` (a benchmark result: keep either). No migration conflicts.
+  `docs/perf/results/small.json` (keep PR #11's: PR #10 only reformatted the older measurement). No migration conflicts. Steps, gates and a
+  script that builds the merged code: [release candidate](ops/release-candidate.md).
 
 **PR #10 cannot be merged as it is.** Apply `fix/pr10-migrations` first: [PR #10 migration review](ops/pr10-migration-review.md).
 

@@ -401,6 +401,27 @@ this machine only; nothing here is hosted capacity. The profile and stress runs 
   suite passes). `EXECUTE_PAPER_ORDER` (priority 9, queue `paper:exec`) was claimed in the **first** claim
   in every cell, so user-facing paper execution is never queued behind evaluation backlogs.
 
+### Pages that read a whole portfolio (`scripts/load/history-bench.ts`)
+
+Baseline of 23 December 2026. In process, one request at a time, no network, SYNTHETIC, 15,200 fills in the database, two fills per report.
+Before = `e766969` (migration 0028), after = the release candidate. Median of 15, two alternating runs each:
+
+| Reports | Request | Before | After | Difference |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000 | portfolio with breakdowns | 89 / 90 ms | 117 / 118 ms | +29 ms |
+| 1,000 | history, first page | 32 / 31 ms | 39 / 41 ms | +8 ms |
+| 1,000 | complete export | 145 / 161 ms | 169 / 163 ms | +13 ms |
+| 2,500 | portfolio with breakdowns | 210 / 210 ms | 235 / 241 ms | +28 ms |
+| 2,500 | history, first page | 46 / 46 ms | 69 / 67 ms | +22 ms |
+| 2,500 | complete export | 352 / 356 ms | 393 / 396 ms | +40 ms |
+
+- **Cause:** the simulator version of a report is read from its fills, about 8 µs per report. The totals cover every matching report, so the
+  history page does this for all of them, not only for the 50 it shows.
+- **Kept, because every alternative costs more than 22 ms at 2,500 reports.** Reading all fills of the user at once saves about 15 ms, but needs a new index
+  on `fills`, which every trade would have to maintain. Storing the version on the report would be a second truth beside the fills.
+- **Look at it again** when real portfolios pass about 10,000 reports, or if the page takes over 200 ms. These are suggestions, not limits.
+- The 95th percentile varies too much between runs on this machine to compare versions.
+
 ### Paper loop (`scripts/load/loop-bench.ts`, raw: `results/loop.json`, `results/loop-distinct.json`)
 
 **Entries:** 200 users, 1 entry each, 8 concurrent, expedited durable execution. Two runs: p50 52 and 60 ms, p95 119

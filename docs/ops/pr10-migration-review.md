@@ -112,16 +112,24 @@ Local databases that already ran 0017–0024 can continue. No hosted database ex
 
 ## 7. The fixes, 23 Dec 2026
 
-Branch `fix/pr10-migrations`, three commits, local only.
+Branch `fix/pr10-migrations`, **four** commits on top of `1edfd34`, local only. (This page said three until later the same day; the fourth
+was missing from the table.)
 
 | Commit | Fixes |
 | --- | --- |
-| 0025 ended twice | M1 (change 1) |
-| `0029_runtime_grants_crypto_fundamentals.sql` | M2, M5 and changes 2, 9: the complete list of both branches, with a test that compares every table with its intended access |
-| Queries and retries | M3, M6 and changes 3–8, 10 |
+| `2e41011` 0025 ended twice | M1 (change 1) |
+| `32396ef` `0029_runtime_grants_crypto_fundamentals.sql` | M2, M5 and change 2: the complete list of both branches, with a test that compares every table with its intended access |
+| `e44588b` queries and retries | M3, M6 and changes 3–8, 10 |
+| `4f788e0` release checks | change 9, second part: the lockdown and runtime-role scripts also check the new tables |
 
 **Result:** format, lint, type check, 195 unit and 331 API tests pass on that branch alone. Merged with `feat/portfolio-breakdown`, in both orders:
-[next-build-plan](../next-build-plan.md) section 7. Browser tests and hosted CI were not run on this branch alone.
+[next-build-plan](../next-build-plan.md) section 7. The build passes too.
+
+**Browser tests on this branch alone:** the branch starts from an older state of PR #11, whose tests look for one fixed signal and fail at times of
+day when it is not active. PR #10's untouched base fails in the same way. PR #11 corrected its tests later (`5463fe9` and four more). With those
+tests, all 79 pass on this branch; on the merged code all 91 pass. So expect a red browser job until `main` is merged into PR #10.
+
+Hosted CI has not run.
 
 **New tests:** a right withdrawn while an observation or an event is being written stops that write; six sources that report one event at once make one
 event and one new version. Six deliberate faults were caught: the old 0025, a missing grant, either lock removed, a row lock put back, and the text

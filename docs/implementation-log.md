@@ -839,8 +839,8 @@ merge order, with the same hashes. Totals still contain old trades; the notice s
   (a column of `portfolios` that is meant to be updatable, and identity columns), noticed only in the final check. The API suite now runs both.
 
 **Deliberate faults**
-- This branch: 31, of which 30 caught. The other removes the first of three checks for a repeated request; the remaining two give the same
-  answer, so nothing changes for the user.
+- This branch: 31, of which 30 caught. The other removes the first of three checks for a repeated request. This page said that nothing changes
+  for the user then. **That was wrong**: see the next section.
 - `fix/pr10-migrations`: 6, all caught. One survived at first (no lock when an event is written); its test was made stricter.
 
 **Measured** in process, synthetic, median of 9, two fills per report. Not a supported capacity. The time still grows in proportion to the reports:
@@ -857,5 +857,70 @@ scripts (189 probes here, 242 on the merged schema). **Hosted CI has not run** (
 - PR #11 is not on `main`. PR #10 stays broken until `fix/pr10-migrations` is applied to it.
 - Merging leaves two trivial text conflicts (test database list, benchmark file).
 - A refused request is not bound to its key (ADR-007).
-- Cosmetic: long actor names in a report's timeline break inside a word. The mock venue's capability profile still names
+- Cosmetic: long actor names in a report's timeline break inside a word (corrected in the next section). The mock venue's capability profile still names
   `paper-book-walk-v1` as its source reference; it is a frozen version.
+
+## 23 December 2026: release candidate, hardening and certification (local)
+
+No change to prices, fees, risk rules, stops, limits or recorded data. The one change to the product is how a name wraps. How to release:
+[release candidate](ops/release-candidate.md). The commit of each result is in the evidence manifest delivered with the patches.
+
+**The deliberate fault that survived was a gap in the tests, not a redundant check.** A repeated request is looked up three times: first of all,
+again under the lock, and after a failure. The tests compared only the answers. Without the first check the answer is the same, but every
+repetition asks the venue again, waits for it and takes locks. The test now counts venue requests, new rows and locks.
+
+Trying each check alone, and older faults again on today's code, found four more gaps. The code was right in each case; no test would have noticed
+a mistake:
+
+| Fault | Without the check | New test |
+| --- | --- | --- |
+| Entry not looked up under the lock | the repetition runs into the unique key and writes a false alarm (`trade.report_persistence_failed`) | answered without a failure on the way |
+| Exit not looked up under the lock | same answer, but only if one more look at the database works | the same, with that look made to fail |
+| Database: exit allocation for a finished order, or of another outcome | accepted. The new rule on quantity refused the old test's case first and hid it | side, status, market and outcome, one by one, on both sides |
+| Decision page: the net-edge check stays readable without the right to show the venue's prices | one figure that follows from the price is shown | exactly the seven checks that quote a price are withheld |
+
+**Faults now: 254 on this branch and 6 on `fix/pr10-migrations`, all caught.** Besides those of the last change they are the lists of all earlier
+ones, moved to the code that is live today:
+
+| List | Faults |
+| --- | ---: |
+| Build 6 (`scripts/mutation/build6.py`). Its lock-order fault no longer matched the code, which stopped the whole list; corrected | 52 |
+| Portfolio, history, reports and decisions | 80 |
+| Shared bids and offers | 39 |
+| Stops, Scalp | 29 |
+| Execution integrity (the section above says 31; the list has 30) | 30 |
+| Repeated requests and allocation guards, one check at a time (new) | 22 |
+| Page layout (new) | 2 |
+
+Where an old list had the same fault twice, or a later list has it, it counts once. No fault is accepted as equivalent.
+
+**Old data.** The five databases behind the "579 fills and 429 reports" of the section above were deleted during clean-up, so those rows cannot be
+examined again. They were made again by running the complete test suites of the old commits (`4d73491`, `e766969`) and, with 23 databases that already
+existed, extended to 35 with 11,594 fills and 11,521 reports:
+- 11,507 report hashes verify. The other 14 were altered by a test on purpose, two in each main test database (a rewritten summary, an added field).
+  Each verifies again once exactly that change is undone. None is unexplained.
+- Every row of every earlier table is unchanged in every path: orders, fills, settlements, cash, fees, reports. Accounts add up, except for one
+  position whose fees a test raised by 1 on purpose. The application refuses to show that portfolio, as it should.
+- Counter-tests: an altered report, a fee changed by 0.0000000001 and a migration that touches one fill each make the check fail.
+
+**Simulator versions.** For every user of these databases who can sign in, the version shown in reports, history, export, breakdowns and performance
+page equals that of the raw fills, before and after a new trade. Wherever versions mix, or only an older one is present, the notice appears.
+
+**Versions of the processes.** Older API and worker processes left running during the migration answer 503 and record nothing
+([database](database.md), "Migration numbers").
+
+**Time of the history page.** 46 → 68 ms at 2,500 reports is real and repeatable, and grows with the number of reports. It is the lookup of the
+simulator version in the fills. Kept: [performance notes](perf/README.md).
+
+**Local checks:** format, lint, type check and build on each branch and on the merged code. Both merge orders give the same files.
+
+| Tests | This branch | `fix/pr10-migrations` | Merged code |
+| --- | ---: | ---: | ---: |
+| Unit | 340 | 195 | 340 |
+| API | 502 | 331 | 565 |
+| Scripts | 26 | 26 | 26 |
+| Browser | 91 | 79 (with PR #11's tests) | 91 |
+
+None is skipped. The browser tests of the merged code also ran with the API inside the web server (78, and 1 that does not apply there) and in the
+staging configuration (9). `fix/pr10-migrations` still has older browser tests that depend on the time of day:
+[review](ops/pr10-migration-review.md) section 7. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
