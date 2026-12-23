@@ -85,19 +85,98 @@ test('portfolio: P&L by venue, market, strategy and version agrees with the tota
   expect(net).toMatch(/^−?\$\d/);
   for (const [button, row] of [
     ['Venue', 'mock'],
-    ['Market', /Arvenia/],
+    ['Market', /Arvenia.* · mock$/],
     ['Strategy', /./],
   ] as const) {
     await page.getByRole('button', { name: button, exact: true }).click();
     const table = page.getByRole('region', { name: /^Profit and loss by/ });
     const first = table.locator('tbody tr').first();
-    await expect(first).toContainText(row);
-    await expect(first.locator('td').nth(5)).toHaveText(net);
-    await expect(table.locator('tfoot td').nth(4)).toHaveText(net);
+    await expect(first.locator('td').first()).toContainText(row);
+    await expect(first.locator('td').nth(1)).toHaveText(net);
+    await expect(table.locator('tfoot td').nth(1)).toHaveText(net);
   }
   await page.getByRole('button', { name: /^Show versions of/ }).click();
   await expect(page.getByRole('cell', { name: /^Version / })).toBeVisible();
   await axe(page);
+
+  // On a phone the group and its net P&L are visible before anybody scrolls the table.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const button of ['Venue', 'Market', 'Strategy', 'Simulator version']) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const table = page.getByRole('region', { name: /^Profit and loss by .* \(table\)$/ });
+    const [box, cell] = [
+      (await table.boundingBox())!,
+      (await table.locator('tbody tr').first().locator('td').nth(1).boundingBox())!,
+    ];
+    expect(cell.x + cell.width, button).toBeLessThanOrEqual(box.x + box.width);
+  }
+});
+
+test('results of an older simulator version are shown apart and said not to be comparable', async ({
+  page,
+}) => {
+  await register(page);
+  await buy(page);
+  const notices = page.getByTestId('execution-models');
+  await page.goto('/portfolio');
+  await page.getByRole('button', { name: 'Simulator version' }).click();
+  const table = page.getByRole('region', { name: /^Profit and loss by simulator version/ });
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.locator('tbody tr')).toContainText('paper-book-walk-v3');
+  await expect(table.locator('tbody tr')).toContainText('Used for new trades');
+  await expect(notices).toHaveCount(0);
+  const [id] = await page.evaluate(async () =>
+    (await (await fetch('/api/reports')).json()).items.map((r: { reportId: string }) => r.reportId),
+  );
+  await page.goto(`/reports/${id}`);
+  await expect(page.getByRole('region', { name: 'Orders' })).toContainText('paper-book-walk-v3');
+  await expect(notices).toHaveCount(0);
+
+  // Answers as they are with trades from before the correction (tested against the database in the API suite).
+  const old = {
+    current: 'paper-book-walk-v3',
+    models: ['paper-book-walk-v1', 'paper-book-walk-v3'],
+    comparable: false,
+    note: 'These results are not directly comparable: older versions could sell the same bid twice.',
+  };
+  const change = (url: RegExp, edit: (b: Record<string, never>) => void) =>
+    page.route(url, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      edit(body);
+      await route.fulfill({ response: res, json: body });
+    });
+  type Any = Record<string, any>;
+  await change(/\/api\/portfolio(\?|$)/, (p: Any) => {
+    p.executionModels = old;
+    if (!p.breakdown) return;
+    p.breakdown.venue[0].executionModels = old.models;
+    p.breakdown.executionModel.unshift({
+      ...p.breakdown.executionModel[0],
+      key: old.models[0],
+      label: old.models[0],
+      executionModels: [old.models[0]],
+    });
+  });
+  await change(/\/api\/reports(\?|$)/, (r: Any) => {
+    r.executionModels = old;
+    r.items[0].executionModelIsCurrent = false;
+  });
+  await change(/\/api\/reports\/[^/]+$/, (r: Any) => (r.execution.models = old));
+  for (const path of ['/portfolio', '/dashboard', '/trades', `/reports/${id}`]) {
+    await page.goto(path);
+    await expect(notices.first(), path).toContainText('Not directly comparable.');
+    await expect(notices.first(), path).toContainText('the same bid twice');
+    await axe(page);
+  }
+  await page.goto('/portfolio');
+  await expect(
+    page.getByRole('region', { name: 'Profit and loss by venue (table)' }),
+  ).toContainText('2 simulator versions');
+  await page.getByRole('button', { name: 'Simulator version' }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await page.goto('/trades');
+  await expect(page.getByRole('table', { name: 'Trade reports' })).toContainText('older simulator');
 });
 
 test('a missing price is shown as unavailable, never as a number; a thin book as partial', async ({
@@ -121,6 +200,7 @@ test('a missing price is shown as unavailable, never as a number; a thin book as
       ...(p.breakdown?.venue ?? []),
       ...(p.breakdown?.market ?? []),
       ...(p.breakdown?.strategy ?? []),
+      ...(p.breakdown?.executionModel ?? []),
     ])
       change(g);
     if (missing) {
@@ -174,6 +254,7 @@ test('history: filters, totals, paging and export show the same trades', async (
   await form.getByLabel('Venue').selectOption('mock');
   await form.getByLabel('Category at entry').selectOption({ index: 1 });
   await strategy.selectOption({ index: 1 });
+  await form.getByLabel('Simulator version').selectOption('paper-book-walk-v3');
   await form.getByLabel('Strategy version').selectOption({ index: 1 });
   const today = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
   await form.getByLabel('Opened from').fill(today);

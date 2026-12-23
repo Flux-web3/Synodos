@@ -839,12 +839,13 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <p>
             {s.rationale.confidence.userStated}{' '}
             <span className="small muted">
-              (user-stated) · {s.rationale.confidence.dataQuality}
+              ({s.signal ? 'from the signal' : 'user-stated'}) ·{' '}
+              {s.rationale.confidence.dataQuality}
             </span>
           </p>
         </section>
         <section className="card">
-          <h3>Your assumptions</h3>
+          <h3>{s.signal ? 'Assumptions of the signal' : 'Your assumptions'}</h3>
           <List items={s.rationale.userAssumptions} />
           <h3>System assumptions</h3>
           <List items={s.rationale.systemAssumptions} />
@@ -1160,7 +1161,15 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                   <td>
                     <span className="badge badge-neutral">{e.phase.replace('_', '-')}</span>
                   </td>
-                  <td>{e.event_type}</td>
+                  <td>
+                    {e.event_type}
+                    {/* The recorded name of every exit fill, the last one included. */}
+                    {e.event_type === 'TradeReportPartialExit' && (
+                      <div className="small muted">
+                        One exit fill. The whole position is sold only at “TradeReportClosed”.
+                      </div>
+                    )}
+                  </td>
                   <td className="small mono">{e.actor === 'user' ? 'you' : e.actor}</td>
                   <td>
                     <TimelineLinks links={e.links} />

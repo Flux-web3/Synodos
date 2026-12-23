@@ -71,6 +71,24 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
   await expect(frozen).toContainText('PROBABILITY_VALUE');
   await expect(frozen).toContainText(signal.listingId);
   await expect(page.getByText('SIGNAL_MODEL_EXPERIMENTAL').first()).toBeVisible();
+  // What came from the signal is not presented as the reader's own opinion.
+  await expect(page.getByRole('heading', { name: 'Assumptions of the signal' })).toBeVisible();
+  await expect(page.getByText('(from the signal)')).toBeVisible();
+  await expect(page.getByText(/Your assumptions|user-stated/)).toHaveCount(0);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const over = await page.evaluate(() => ({
+      px: document.documentElement.scrollWidth - window.innerWidth,
+      by: [...document.querySelectorAll('main *')]
+        .filter(
+          (e) =>
+            e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('.table-wrap'),
+        )
+        .map((e) => `${e.tagName}: ${e.textContent?.slice(0, 40)}`)
+        .slice(0, 5),
+    }));
+    expect(over, `${width}px`).toEqual({ px: 0, by: [] });
+  }
   expect(errors).toEqual([]);
 });
 

@@ -22,8 +22,7 @@ const mixed = (g: PortfolioGroup) =>
 function Cells({ g }: { g: PortfolioGroup }) {
   return (
     <>
-      <td className="num">{g.reports}</td>
-      <td className="num">{g.openPositions}</td>
+      <td className={`num ${signClass(g.netPnl)}`}>{totalText(g.netPnl)}</td>
       <td className={`num ${signClass(g.realizedPnl)}`}>{money(g.realizedPnl)}</td>
       <td className={`num ${signClass(g.unrealizedPnl)}`}>
         {totalText(g.unrealizedPnl)}
@@ -36,7 +35,8 @@ function Cells({ g }: { g: PortfolioGroup }) {
           <div className="small muted">Partial valuation</div>
         )}
       </td>
-      <td className={`num ${signClass(g.netPnl)}`}>{totalText(g.netPnl)}</td>
+      <td className="num">{g.reports}</td>
+      <td className="num">{g.openPositions}</td>
       <td className="num">{money(g.feesPaid)}</td>
       <td className={`num ${signClass(g.corrections)}`}>{money(g.corrections)}</td>
     </>
@@ -74,10 +74,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
               <tr>
                 <th scope="col">{label}</th>
                 <th scope="col" className="num">
-                  Trades
-                </th>
-                <th scope="col" className="num">
-                  Open
+                  Net P&amp;L
                 </th>
                 <th scope="col" className="num">
                   Realized
@@ -86,7 +83,10 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                   Unrealized*
                 </th>
                 <th scope="col" className="num">
-                  Net P&amp;L
+                  Trades
+                </th>
+                <th scope="col" className="num">
+                  Open
                 </th>
                 <th scope="col" className="num">
                   Fees (included)

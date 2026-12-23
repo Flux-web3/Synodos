@@ -101,7 +101,7 @@ export function toReportFacts(r: ReportFactsRow): ReportFacts {
     status: r.status,
     venueId: r.venue_id,
     marketId: r.market_id,
-    marketLabel: r.question,
+    marketLabel: `${r.question} · ${r.venue_id}`,
     strategyId: r.strategy_id,
     strategyVersion: r.strategy_version,
     executionModel: r.execution_model,
