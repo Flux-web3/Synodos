@@ -81,7 +81,8 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
   the full evaluation and the original request. Rejected candidates never become reports or orders.
 - **trade_reports** — one per trade lifecycle; status `PENDING_EXECUTION → OPEN | UNFILLED → CLOSING → CLOSED`
   (also `FAILED`, `RECONCILIATION_REQUIRED`). Holds only lifecycle pointers plus the frozen snapshot hash.
-- **trade_report_versions** — v1 is the immutable pre-trade snapshot (`DecisionSnapshot`, schema `tdr-snapshot-v1`).
+- **trade_report_versions** — v1 is the immutable pre-trade snapshot (`DecisionSnapshot`). `schema_version` is
+  `tdr-snapshot-v2` for new reports; `tdr-snapshot-v1` reports stay as they are and are still read, verified and exported.
 - **trade_report_events** — append-only timeline, sequenced per report, tagged `PRE_TRADE | EXECUTION | POST_TRADE`.
 - **orders / order_events** — lifecycle per Notion 03 state machine; every transition recorded with actor and correlation id.
 - **fills** — immutable, `simulated = true`, with fill-model version and the book snapshot used.

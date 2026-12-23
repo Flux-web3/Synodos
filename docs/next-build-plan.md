@@ -1,12 +1,12 @@
 # Next build — reports and portfolio completion (specification)
 
-**22 Dec 2026. Specification; steps 1–4 are implemented on the local branch `feat/portfolio-breakdown`. The build is not complete: status in section 9.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
+**22 Dec 2026. Specification; steps 1–7 are implemented on the local branch `feat/portfolio-breakdown`. Not released: status in section 9.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
 SYN-53, SYN-54, SYN-57. Working name: Build 7, unrelated to the "Build 7" label inside draft PR #10.
 
 **Goal:** a trader can see where simulated profit and loss comes from, and why each trade was made, without gaps.
 
 **Audit result:** of 30 acceptance criteria, 18 are met, 9 are partly met, 2 are missing and 1 cannot be tested yet.
-The audit describes the state before step 1. Decisions D1–D8 are approved (section 5).
+The audit describes the state before step 1; section 1 is kept as it was then. Current evidence: [implementation log](implementation-log.md). Decisions D1–D8 are approved (section 5).
 
 ## 1. Acceptance criteria and evidence
 
@@ -212,7 +212,10 @@ Compared exactly, as decimals, with no tolerance.
 | `GET /portfolio?breakdown=true` | Adds `venue`, `market` and `strategy` lists; each strategy holds its `versions`. Rows: key, label, reports, open positions, realized, unrealized, net, fees, corrections, open cost basis, unpriced count |
 | `GET /reports` | New filters `venue`, `category`, `strategy`, `strategyVersion`, `result`; returns `totals` and `nextCursor`. Malformed values return 400; a valid value without matches returns an empty list |
 | `GET /reports/export.csv` | Same filters, every row, one database snapshot. New columns at the end: venue, source, data class, category, strategy, strategy version, result, corrections, open cost basis |
-| `GET /decisions/:id` | New. Stored checks, inputs and reason codes |
+| `GET /decisions/:id` | New. Stored checks, inputs and reason codes, under the data rights in force now |
+| `GET /decisions` | Pages with `nextCursor`; no longer stops at the latest entries |
+| `GET /reports/:id` | Each timeline row has `links`; its `actor` is `user` or a system name, never an internal id |
+| `GET /reports/:id/export.csv` | New columns at the end: venue, source, data class |
 | Portfolio page | Breakdown with a venue/market/strategy switch, expandable versions, total row, "estimate" and "unavailable" labels |
 | Report page | New v2 fields. A v1 report shows them as "not recorded in this report version" |
 
@@ -338,11 +341,10 @@ Each step ends with all local gates passing. No step starts on a failing one.
 | Step | Status | Open |
 | --- | --- | --- |
 | 0 | Partial | PR #11 is not on `main`; the branch starts from its head |
-| 1, 2, 3 | Complete | — |
-| 4 | Complete | — |
-| 5 | Outstanding | `GET /decisions/:id`, timeline links, secret scan of exports (T17). The export's source columns and T16 for history are done |
-| 6 | Outstanding | Snapshot v2, T18, tests for 53.1 and 53.5 |
-| 7 | Partial | Faults and measurements are done for steps 1–4 ([implementation log](implementation-log.md)); A10 and A11 need steps 5 and 6 |
+| 1–6 | Complete | — |
+| 7 | Complete locally | Hosted CI has not run: GitHub billing blocks it |
+
+A1–A12 have local evidence ([implementation log](implementation-log.md)). The release gates in section 11 are all open.
 
 Snapshot v2 comes last because it changes a permanent record format. If it is delayed, steps 1–5 can be released, but SYN-53 stays open.
 

@@ -600,9 +600,11 @@ Checked once, at `624ae0a` (migrations unchanged since):
 - The owner accepted ADR-005 and the queue limits.
 - Test matrix, decisions and release gates: [ops/build6-release-handover.md](ops/build6-release-handover.md).
 
-## Next build — portfolio breakdown and history (22–23 Dec 2026, local branch, not complete)
+## Next build — portfolio breakdown and history (22–23 Dec 2026, local branch, not released)
 
-Specification and step status: [next-build-plan.md](next-build-plan.md) §9. Steps 1–4 are implemented; 5 and 6 are not.
+Specification and step status: [next-build-plan.md](next-build-plan.md) §9. Steps 1–7 are implemented.
+
+### Steps 1–4 (`ced4962`)
 
 - **Shared order book.** Several positions in one outcome were each valued against all of its bids: two positions of 10
   with bids for 10 counted $10 instead of $5. The combined quantity is now sold once and split by quantity. Exit fees are
@@ -624,4 +626,49 @@ Specification and step status: [next-build-plan.md](next-build-plan.md) §9. Ste
 | 10,008 | 649 ms | 146 ms | 538 ms | 1,009 ms (3.1 MB) |
 
 - The export is built in memory. A host that limits response size would refuse a larger one, not shorten it.
-- The decision log still shows the latest 100 decisions and now says so.
+
+### Steps 5–7 (from `488cdfe`)
+
+- **Decisions.** Every decision opens with its stored checks, inputs and reason codes. The log is paged. What is shown
+  follows the rights in force now, for venue prices and for signal content; a signal that cannot be found counts as not
+  permitted.
+- **Timeline.** Rows link to snapshot, evidence, estimate, intent, risk, decision, order, fill and settlement.
+- **Export audit: two leaks fixed.** The timeline of the JSON export named the internal user id as actor of a manual
+  exit. The note of an automated exit quoted the signal's target or stop after its rights were withdrawn. No password,
+  session, token or account value was found in any export.
+- **Report reads** used separate queries, so a settlement in between could mix two states. They now use one snapshot.
+- **Snapshot v2:** exit buffer, momentum and volatility, the other outcome, and the limits the trade passed with the
+  margin of each. The other outcome's book is read in parallel; a failure or delay leaves the field unavailable and never
+  blocks the trade. The extra wait is at most 250 ms. No signal records volatility for scalps today, so that field is
+  always "unavailable" with the reason.
+- **Old reports.** Three v1 reports written by `ced4962` are test fixtures: they verify, open and export with the same hash.
+- **Deliberate faults, steps 5–7:** 37, all caught in the end. One survived at first: momentum of a signal scalp stayed
+  visible after its rights were withdrawn and no test noticed. The product code was right; the test was missing and is added.
+- **Measured** like the table above, before (`ced4962`) and after (`488cdfe`), in one session. Not a supported capacity:
+
+| | 1,000 before | 1,000 after | 2,500 before | 2,500 after |
+| --- | ---: | ---: | ---: | ---: |
+| Portfolio with breakdown | 91 ms | 94 ms | 196 ms | 214 ms |
+| History page of 50 | 24 ms | 23 ms | 48 ms | 49 ms |
+| Full export | 137 ms | 142 ms | 330 ms | 370 ms |
+| One report | 3.5 ms | 6.9 ms | 3.3 ms | 4.7 ms |
+| One decision | — | 2.9 ms | — | 2.3 ms |
+
+A paper entry takes 30 ms before and after (median of 40). A stored snapshot grows from 5.0 to 6.0 kB on average.
+
+| # | Evidence for the acceptance criteria |
+| --- | --- |
+| A1 | `portfolio-breakdown.test.ts:126`; 1,000 generated portfolios in `packages/domain/test/portfolio-breakdown.test.ts:565`; v1 and v2 reports together: `report-details.test.ts`, "v1 and v2 reports together reconcile" |
+| A2 | The same tests, at version level; browser: `portfolio.spec.ts:78` |
+| A3 | `packages/domain/test/portfolio-breakdown.test.ts:96`; browser: `portfolio.spec.ts:78` |
+| A4 | `history.test.ts:320` |
+| A5 | `portfolio-breakdown.test.ts:189`; browser: `portfolio.spec.ts:103` |
+| A6 | `history.test.ts:376` |
+| A7 | `history.test.ts:256` |
+| A8 | `history.test.ts:558`, `:590`, `:602` |
+| A9 | `portfolio-breakdown.test.ts:359`, `:390`; `report-details.test.ts`, "a settlement during the read" |
+| A10 | `report-details.test.ts`, "decision details"; browser: `report-details.spec.ts:78`, `:106` |
+| A11 | `report-details.test.ts`, "snapshot version 2"; `packages/domain/test/alternatives.test.ts`; browser: `report-details.spec.ts:154` |
+| A12 | `report-details.test.ts`, "reports stored before version 2" and "is private"; `history.test.ts:642` |
+
+These are local results. Outcomes are synthetic: they show that the accounting is right, not that any forecast is good.

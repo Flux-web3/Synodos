@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   dec,
   DecisionSnapshot,
-  SUPPORTED_INSTRUMENT_FAMILIES,
   toDecimalString,
   verifySnapshotIntegrity,
   ZERO,
@@ -779,14 +778,21 @@ describe('snapshot version 2', () => {
     }
   });
 
-  it('the other book adds no reason to accept or refuse a trade', async () => {
+  it('the other book adds no check and no reason to refuse a trade', async () => {
     const { client } = await registeredClient(t.app);
     const market = nextMarket();
-    faults.set(`${market}:yes`, 'ERROR');
-    const r = await client.post('/paper/entries', probabilityEntry({ marketId: market }));
-    faults.delete(`${market}:yes`);
-    expect(r.statusCode).toBe(503);
-    expect(SUPPORTED_INSTRUMENT_FAMILIES).toEqual(['BINARY_OUTCOME']);
+    const decide = async () => {
+      const id = await rejected(client, probabilityEntry({ marketId: market, quantity: '90000' }));
+      const { checks, reasonCodes } = await get(client, `/decisions/${id}`);
+      return { checks, reasonCodes };
+    };
+    const normal = await decide();
+    faults.set(`${market}:no`, 'ERROR');
+    try {
+      expect(await decide()).toEqual(normal);
+    } finally {
+      faults.delete(`${market}:no`);
+    }
   });
 });
 

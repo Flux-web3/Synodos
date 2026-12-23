@@ -15,7 +15,7 @@ Implementation is WP4, after design approval and the merge of PR #1.
 | Paper entry from signal | `POST /paper/preview`, `POST /paper/entries` (user-estimate input) | Accept `{signalId, signalVersion, venueActionId}`. Freeze the signal version and venue action into the snapshot (`tdr-snapshot-v2`). Refuse superseded versions unless explicitly confirmed. Refuse Related/Unverified listings |
 | Markets | `GET /markets`, `/markets/:id`, `/markets/:id/history` | Add `signalIds`, `rightsState` |
 | Portfolio | `GET /portfolio` | Drawdown series; per-strategy budget usage; `SETTLEMENT` ledger entries |
-| Reports | `GET /reports`, `/reports/:id`, JSON/CSV exports, `POST /paper/reports/:id/exit` | `SETTLED` status, a settlement event, the signal link; PDF later |
+| Reports | `GET /reports`, `/reports/:id`, `/decisions`, `/decisions/:id`, JSON/CSV exports, `POST /paper/reports/:id/exit` | `SETTLED` status, a settlement event, the signal link; PDF later |
 | Performance | — (domain `scoreForecasts` exists) | `forecasts` (append-only), `market_resolutions` (append-only, `source = SYNTHETIC`), a settlement job, `GET /analytics/forecasts?segment=` (user-scoped plus a global published-signal view) |
 | Alerts | — | `alerts` table (dedupe key: user, signal, version, kind), `GET /alerts`, `POST /alerts/read`, preferences in `user_settings` |
 | Settings → venue connections | — | **Not in this release.** The disabled slot only; see [venue-account-authorization.md](../venue-account-authorization.md) |
