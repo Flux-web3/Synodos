@@ -6,7 +6,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts/index.ts"
+    "./contracts": "./src/contracts/index.ts",
+    "./analysis": "./src/analysis/event.ts",
+    "./decimal": "./src/decimal.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
