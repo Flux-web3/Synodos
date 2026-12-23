@@ -496,6 +496,55 @@ describe('below the application', () => {
 });
 
 describe('both sides, several users, portfolios and workers at once', () => {
+  it.each(['entry', 'exit'] as const)(
+    'eight users, two processes and one %s book that is already stored: each contract goes to one of them',
+    async (side) => {
+      const m = nextMarket();
+      const users = await Promise.all(Array.from({ length: 9 }, trader));
+      const open: Record<string, string> = {};
+      for (const u of users) open[u.userId] = (await holding(m, '10', u)).id;
+      const snapshot = setBook(m, [lv('0.41', '26')], [lv('0.40', '26')]);
+      const send = (u: Trader, quantity: string, via: Client) =>
+        side === 'entry'
+          ? via.post('/paper/entries', entryBody(m, quantity))
+          : via.post(`/paper/reports/${open[u.userId]}/exit`, exitRequest({ quantity }));
+      // Whoever stores a new snapshot makes the others wait for that alone. So it is stored first.
+      expect((await send(users[8]!, '1', users[8]!.c)).statusCode).toBe(201);
+      // Each authorization is stopped after it has read what is left and before it commits. Three things keep
+      // the others from reading the same 25 meanwhile, and each is enough: the lock on the snapshot, the sum
+      // check of the database, and the row of the market, which every authorization updates first.
+      const gate = await admin.connect();
+      try {
+        await gate.query('BEGIN');
+        await gate.query('LOCK TABLE trade_decisions IN SHARE MODE');
+        const sent = users.slice(0, 8).map((u, k) => send(u, '10', k % 2 ? u.c : u.queued));
+        for (let i = 0; ; i += 1) {
+          const waiting = await count(
+            admin,
+            `SELECT count(DISTINCT l.pid) AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+              WHERE NOT l.granted AND a.datname = current_database()`,
+          );
+          if (waiting >= 8) break;
+          if (i > 200) throw new Error(`only ${waiting} of 8 came to wait`);
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        await gate.query('COMMIT');
+        await Promise.all(sent);
+      } finally {
+        await gate.query('ROLLBACK');
+        gate.release();
+      }
+      await Promise.all([work(), work()]);
+      const { rows } = await admin.query<{ user_id: string; q: string }>(
+        `SELECT user_id, SUM(quantity)::text AS q FROM fills WHERE book_snapshot_id = $1 AND side = $2 GROUP BY 1`,
+        [snapshot, side === 'entry' ? 'BUY' : 'SELL'],
+      );
+      expect(rows.map((x) => dec(x.q).toFixed()).sort()).toEqual(['1', '10', '10', '5']);
+      expect(await sum(side === 'entry' ? 'taken_asks' : 'taken_bids', snapshot)).toBe('26');
+    },
+    60_000,
+  );
+
   it('nothing is bought or sold twice, however requests repeat, workers die and orders expire', async () => {
     const users = await Promise.all([trader(), trader(), trader()]);
     let seed = 7;
@@ -534,14 +583,17 @@ describe('both sides, several users, portfolios and workers at once', () => {
       const queued = [
         ...new Set(done.filter((d) => d.execution === 'QUEUED').map((d) => d.orderId)),
       ];
-      if (queued.length && r(2)) {
+      if (r(3)) {
+        // One that is still waiting: "queued" is also the answer while another process executes the order.
         const { rows } = await admin.query<{ id: string }>(
-          `SELECT id::text FROM jobs WHERE dedupe_key = $1 AND status = 'PENDING'`,
-          [`paper-exec:${queued[0]}`],
+          `SELECT id::text FROM jobs WHERE dedupe_key = ANY ($1) AND status = 'QUEUED' LIMIT 1`,
+          [queued.map((id) => `paper-exec:${id}`)],
         );
-        if (rows[0])
-          await claimJobs(w.db, 'a-worker', 1, now(), { ids: [rows[0].id], leaseMs: 5_000 });
-        seen.died += 1;
+        const ids = rows.map((x) => x.id);
+        if (ids.length)
+          seen.died += (
+            await claimJobs(w.db, 'a-worker', 1, now(), { ids, leaseMs: 5_000 })
+          ).length;
       }
       const expires = r(3) === 0;
       if (expires) seen.expired += 1;
