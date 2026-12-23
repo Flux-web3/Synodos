@@ -227,7 +227,7 @@ export interface EntryReportRecord {
 }
 
 /**
- * Persists the Trade Decision Report skeleton + frozen v1 snapshot. Exposed as a class so tests can
+ * Persists the Trade Decision Report skeleton + frozen pre-trade snapshot. Exposed as a class so tests can
  * inject a failure and prove that no order is submitted when this write fails.
  */
 export class TradeReportRepository {

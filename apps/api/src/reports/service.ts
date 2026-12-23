@@ -10,14 +10,20 @@ import {
 } from '@synodos/domain';
 import type { MarketDataProvider } from '@synodos/venues';
 import { audit } from '../audit';
-import type { Db } from '../db/pool';
+import { withSnapshot, type Db, type Tx } from '../db/pool';
 import { AppError } from '../errors';
 import { markView, valuePositions, type OpenPositionRow } from '../portfolio/valuation';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { loadRiskPolicy } from '../trading/repository';
 import { toCsv } from './csv';
 import { readHistoryExport, type HistoryFilter, type HistoryItem } from './history';
-import { currentSignalRights, redactSignalDerived, type SignalRights } from './signalRedaction';
+import {
+  currentSignalRights,
+  redactSignalDerived,
+  redactSignalEvents,
+  type SignalRights,
+} from './signalRedaction';
+import { timelineLinks, type TimelineRow } from './timeline';
 import { effectiveResolution } from '../loop/resolution';
 
 export class ReportService {
@@ -28,43 +34,40 @@ export class ReportService {
     private readonly now: () => Date,
   ) {}
 
-  async decisions(userId: string, limit: number) {
-    const { rows } = await this.db.query(
-      `SELECT d.id, d.purpose, d.engine, d.trade_type, d.market_id, d.outcome_id, d.decision, d.reason_codes, d.risk_policy_version, d.created_at,
-              r.id AS report_id
-         FROM trade_decisions d LEFT JOIN trade_reports r ON r.decision_id = d.id
-        WHERE d.user_id = $1 ORDER BY d.created_at DESC LIMIT $2`,
-      [userId, limit],
-    );
-    return rows.map((d) => ({
-      decisionId: d.id,
-      purpose: d.purpose,
-      engine: d.engine,
-      tradeType: d.trade_type,
-      marketId: d.market_id,
-      outcomeId: d.outcome_id,
-      decision: d.decision,
-      reasonCodes: d.reason_codes,
-      riskPolicyVersion: d.risk_policy_version,
-      createdAt: d.created_at,
-      reportId: d.report_id,
-      // Rejected candidates are decisions, never "trades".
-      classification:
-        d.decision === 'REJECT'
-          ? 'REJECTED_CANDIDATE'
-          : d.purpose === 'ENTRY'
-            ? 'AUTHORIZED_ENTRY'
-            : 'AUTHORIZED_EXIT',
-    }));
-  }
-
-  /** Full report: frozen pre-trade snapshot, execution records, post-trade facts. Tenant-scoped. */
+  /**
+   * Full report: frozen pre-trade snapshot, execution records, post-trade facts. Tenant-scoped. All stored
+   * parts come from one database snapshot, so a settlement during the read cannot mix two states.
+   */
   async get(
     userId: string,
     reportId: string,
     opts: { mark: boolean; signalUses?: ('DISPLAY' | 'EXPORT')[] } = { mark: true },
   ) {
-    const { rows } = await this.db.query(
+    const stored = await withSnapshot(this.db, (tx) => this.readStored(tx, userId, reportId, opts));
+    const { valuation, view } = stored;
+    if (!valuation) return view;
+    // Prices are fetched after the snapshot is closed. Same valuation as the portfolio page, so one
+    // position never has two different estimates.
+    const valued = await valuePositions(
+      { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
+      valuation.held,
+      valuation.rights,
+      valuation.policy,
+    );
+    const { open } = valuation;
+    return {
+      ...view,
+      postTrade: { ...view.postTrade, mark: markView(open, valued.get(open.report_id)) },
+    };
+  }
+
+  private async readStored(
+    tx: Tx,
+    userId: string,
+    reportId: string,
+    opts: { mark: boolean; signalUses?: ('DISPLAY' | 'EXPORT')[] },
+  ) {
+    const { rows } = await tx.query(
       `SELECT r.*, v.snapshot, v.snapshot_hash AS version_hash, v.schema_version
          FROM trade_reports r JOIN trade_report_versions v ON v.report_id = r.id AND v.version = 1
         WHERE r.id = $1 AND r.user_id = $2`,
@@ -97,56 +100,55 @@ export class ReportService {
     // Signal-derived content is shown (or exported) only under the rights in force now (Workstream I).
     const signalRights: SignalRights | null = parsed.data.signal
       ? await currentSignalRights(
-          this.db,
+          tx,
           this.now(),
           parsed.data.signal,
           opts.signalUses ?? ['DISPLAY'],
         )
       : null;
-    const snapshot =
-      signalRights && !signalRights.allowed ? redactSignalDerived(parsed.data) : parsed.data;
+    const withheld = !!signalRights && !signalRights.allowed;
+    const snapshot = withheld ? redactSignalDerived(parsed.data) : parsed.data;
 
-    const [orders, orderEvents, fills, events, posRows, settlements, head] = await Promise.all([
-      this.db.query(
-        `SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
+    // One after the other: a connection runs one query at a time.
+    const orders = await tx.query(
+      `SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
                             capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version, created_at, updated_at
                        FROM orders WHERE report_id = $1 ORDER BY created_at`,
-        [reportId],
-      ),
-      this.db.query(
-        `SELECT e.order_id, e.from_status, e.to_status, e.reason, e.actor, e.occurred_at FROM order_events e JOIN orders o ON o.id = e.order_id
+      [reportId],
+    );
+    const orderEvents = await tx.query(
+      `SELECT e.order_id, e.from_status, e.to_status, e.reason, e.actor, e.occurred_at FROM order_events e JOIN orders o ON o.id = e.order_id
                       WHERE o.report_id = $1 ORDER BY e.id`,
-        [reportId],
-      ),
-      this.db.query(
-        `SELECT f.id, f.order_id, o.purpose, f.sequence, f.side, f.price, f.quantity, f.liquidity, f.fees, f.fee_total, f.simulated,
+      [reportId],
+    );
+    const fills = await tx.query(
+      `SELECT f.id, f.order_id, o.purpose, f.sequence, f.side, f.price, f.quantity, f.liquidity, f.fees, f.fee_total, f.simulated,
                             f.fill_model_version, f.book_snapshot_id, f.occurred_at
                        FROM fills f JOIN orders o ON o.id = f.order_id WHERE f.report_id = $1 ORDER BY f.occurred_at, o.created_at, f.sequence`,
-        [reportId],
-      ),
-      this.db.query(
-        `SELECT sequence, event_type, phase, payload, actor, occurred_at FROM trade_report_events WHERE report_id = $1 ORDER BY sequence`,
-        [reportId],
-      ),
-      this.db.query(
-        `SELECT id, quantity, cost_basis, realized_pnl, fees_paid, status, opened_at, closed_at FROM positions WHERE report_id = $1`,
-        [reportId],
-      ),
-      this.db.query<{
-        kind: string;
-        basis: string;
-        resolution_event_id: string;
-        payout_target: string | null;
-        payout_delta: string;
-        realized_pnl_delta: string;
-        created_at: Date;
-      }>(
-        `SELECT kind, basis, resolution_event_id, payout_target::text, payout_delta::text, realized_pnl_delta::text, created_at
+      [reportId],
+    );
+    const events = await tx.query<TimelineRow>(
+      `SELECT sequence, event_type, phase, payload, actor, occurred_at FROM trade_report_events WHERE report_id = $1 ORDER BY sequence`,
+      [reportId],
+    );
+    const posRows = await tx.query(
+      `SELECT id, quantity, cost_basis, realized_pnl, fees_paid, status, opened_at, closed_at FROM positions WHERE report_id = $1`,
+      [reportId],
+    );
+    const settlements = await tx.query<{
+      kind: string;
+      basis: string;
+      resolution_event_id: string;
+      payout_target: string | null;
+      payout_delta: string;
+      realized_pnl_delta: string;
+      created_at: Date;
+    }>(
+      `SELECT kind, basis, resolution_event_id, payout_target::text, payout_delta::text, realized_pnl_delta::text, created_at
            FROM market_settlements WHERE report_id = $1 ORDER BY id`,
-        [reportId],
-      ),
-      effectiveResolution(this.db, r.market_id),
-    ]);
+      [reportId],
+    );
+    const head = await effectiveResolution(tx, r.market_id);
     const corrections = settlements.rows
       .filter((x) => x.kind === 'CORRECTION')
       .reduce((a, x) => a.plus(dec(x.realized_pnl_delta)), ZERO);
@@ -171,31 +173,7 @@ export class ReportService {
     const exit = sumBy(fills.rows, 'SELL');
     const position = posRows.rows[0] ?? null;
 
-    // Same valuation as the portfolio page, so one position never has two different estimates.
-    let mark: unknown = null;
-    if (opts.mark && position && !dec(position.quantity).isZero()) {
-      // Every open position in this outcome: they compete for the same bids.
-      const [{ rows: held }, rights, policy] = await Promise.all([
-        this.db.query<OpenPositionRow>(
-          `SELECT report_id, market_id, outcome_id, quantity, cost_basis, realized_pnl, fees_paid
-             FROM positions
-            WHERE user_id = $1 AND portfolio_id = $2 AND market_id = $3 AND outcome_id = $4 AND quantity > 0`,
-          [userId, r.portfolio_id, r.market_id, r.outcome_id],
-        ),
-        loadDataRightsPolicy(this.db, this.provider.venue),
-        loadRiskPolicy(this.db, userId),
-      ]);
-      const open = held.find((h) => h.report_id === r.id);
-      if (open) {
-        const valued = await valuePositions(
-          { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
-          held,
-          rights,
-          policy,
-        );
-        mark = markView(open, valued.get(open.report_id));
-      }
-    }
+    const valuation = opts.mark && position ? await this.valuationInputs(tx, userId, r) : null;
 
     const expectedAvg = snapshot.order.expectedAveragePrice;
     const closedEvent = events.rows.find((e) => e.event_type === 'TradeReportClosed');
@@ -230,7 +208,7 @@ export class ReportService {
         `Settlement corrected after a superseding resolution: ${toDecimalString(corrections)} posted as compensating ledger entries.`,
       );
 
-    return {
+    const view = {
       report: {
         reportId: r.id,
         label: 'PAPER / SIMULATED',
@@ -260,7 +238,7 @@ export class ReportService {
       },
       postTrade: {
         position,
-        mark,
+        mark: null as ReturnType<typeof markView> | null,
         realizedPnl: position ? toDecimalString(realized) : '0',
         settlement: {
           label: 'SIMULATED OUTCOMES',
@@ -289,7 +267,39 @@ export class ReportService {
         analysisMethod:
           'Deterministic facts derived from persisted fills and ledger entries; no generated narrative.',
       },
-      timeline: events.rows,
+      timeline: (withheld ? redactSignalEvents(events.rows) : events.rows).map((e) => ({
+        ...e,
+        // The internal user id is not shown, not even to its owner: reports are exported and shared.
+        actor: e.actor.startsWith('user:') ? 'user' : e.actor,
+        links: timelineLinks(e, {
+          orders: new Set(orders.rows.map((o) => o.id as string)),
+          fills: new Set(fills.rows.map((f) => f.id as string)),
+          settled: !!head || settlements.rows.length > 0,
+        }),
+      })),
+    };
+    return { view, valuation };
+  }
+
+  /** Every open position in the report's outcome (they compete for the same bids); null once closed. */
+  private async valuationInputs(
+    tx: Tx,
+    userId: string,
+    r: { id: string; portfolio_id: string; market_id: string; outcome_id: string },
+  ) {
+    const { rows: held } = await tx.query<OpenPositionRow>(
+      `SELECT report_id, market_id, outcome_id, quantity, cost_basis, realized_pnl, fees_paid
+         FROM positions
+        WHERE user_id = $1 AND portfolio_id = $2 AND market_id = $3 AND outcome_id = $4 AND quantity > 0`,
+      [userId, r.portfolio_id, r.market_id, r.outcome_id],
+    );
+    const open = held.find((h) => h.report_id === r.id);
+    if (!open) return null;
+    return {
+      held,
+      open,
+      rights: await loadDataRightsPolicy(tx, this.provider.venue),
+      policy: await loadRiskPolicy(tx, userId),
     };
   }
 
@@ -370,7 +380,7 @@ export class ReportService {
         entityId: reportId,
         metadata: { reasonCodes: view.signalRights.reasonCodes.slice(0, 20) },
       });
-    // Redaction: internal user id is replaced; no secrets exist in reports by construction.
+    // The internal user id is replaced, so the stored hash cannot be recomputed from the file alone.
     const preTrade = {
       ...view.preTrade,
       identification: { ...view.preTrade.identification, userId: 'REDACTED' },
@@ -378,6 +388,7 @@ export class ReportService {
     return {
       exportedAt: this.now().toISOString(),
       exportFormatVersion: 'tdr-export-v1',
+      redactions: ['preTrade.identification.userId', 'timeline[].actor'],
       ...view,
       preTrade,
     };
@@ -404,6 +415,9 @@ export class ReportService {
         'occurred_at',
         'report_realized_pnl',
         'report_fees_paid',
+        'venue',
+        'source',
+        'data_class',
       ],
       view.execution.fills.map((f) => [
         view.report.reportId,
@@ -421,6 +435,9 @@ export class ReportService {
         f.occurred_at,
         view.postTrade.realizedPnl,
         view.postTrade.feesPaid,
+        view.preTrade.market.venue,
+        view.preTrade.liquidity.bookProvenance.source,
+        view.preTrade.liquidity.bookProvenance.dataClass,
       ]),
     );
   }

@@ -8,43 +8,62 @@ import { TEST_DATABASE_URL, isolatedUrl, testConfig, type ISOLATED_DATABASES } f
 import { FIXED_NOW, exitRequest, probabilityEntry, type Client, type TestContext } from './helpers';
 
 /** Shared by the portfolio and history tests: real trades, exits, settlements and corrections. */
-export const now = () => FIXED_NOW;
+let clock = FIXED_NOW;
+export const now = () => clock;
+/** For one test file: call it before the first use of anything below. */
+export const setClock = (at: Date) => (clock = at);
 export const universe = createIntelUniverse('medium');
-const markets = universe.seeds.mock
-  .filter(
-    (m) =>
-      m.id.startsWith('u-mock-') &&
-      m.status === 'OPEN' &&
-      m.baseYesTicks >= 30 &&
-      m.baseYesTicks <= 70 &&
-      m.halfSpreadTicks <= 2 &&
-      (m.depthScale ?? 1) === 1 &&
-      !m.quoteLagMs &&
-      Date.parse(m.closeTime) > FIXED_NOW.getTime() + 7 * 86_400_000,
-  )
-  .map((m) => m.id);
+let markets: string[] | null = null;
+const openMarkets = () =>
+  universe.seeds.mock
+    .filter(
+      (m) =>
+        m.id.startsWith('u-mock-') &&
+        m.status === 'OPEN' &&
+        m.baseYesTicks >= 30 &&
+        m.baseYesTicks <= 70 &&
+        m.halfSpreadTicks <= 2 &&
+        (m.depthScale ?? 1) === 1 &&
+        !m.quoteLagMs &&
+        Date.parse(m.closeTime) > now().getTime() + 7 * 86_400_000,
+    )
+    .map((m) => m.id);
 export const nextMarket = () => {
+  markets ??= openMarkets();
   const m = markets.shift();
   if (!m) throw new Error('no unused market left');
   return m;
 };
 
-/** Market data whose book or fee schedule can be made to fail per market. */
-export type Fault = 'ERROR' | 'HANG' | 'NO_BIDS' | 'THIN' | 'STALE' | 'FUTURE' | 'FEES_UNKNOWN';
+/** Market data whose book or fee schedule can be made to fail per market, or per `market:outcome`. */
+export type Fault =
+  | 'ERROR'
+  | 'HANG'
+  | 'NO_BIDS'
+  | 'NO_ASKS'
+  | 'THIN'
+  | 'STALE'
+  | 'FUTURE'
+  | 'WRONG_BOOK'
+  | 'MALFORMED'
+  | 'FEES_UNKNOWN';
 export const faults = new Map<string, Fault>();
 export const inner = createSyntheticMarketData({ now, universeSeeds: universe.seeds });
 export const provider = new Proxy(inner, {
   get(target, prop) {
     if (prop === 'getOrderBook')
       return async (m: string, o: string) => {
-        const f = faults.get(m);
+        const f = faults.get(`${m}:${o}`) ?? faults.get(m);
         if (f === 'ERROR') throw new Error('venue down');
         if (f === 'HANG') return new Promise(() => undefined);
         const book = await target.getOrderBook(m, o);
         if (f === 'NO_BIDS') return { ...book, bids: [] };
+        if (f === 'NO_ASKS') return { ...book, asks: [] };
+        if (f === 'WRONG_BOOK') return { ...book, outcomeId: 'someone-else' };
+        if (f === 'MALFORMED') return { ...book, asks: [{ price: 'NaN', quantity: '1' }] };
         if (f === 'THIN') return { ...book, bids: [{ price: book.bids[0]!.price, quantity: '1' }] };
         const shift = f === 'STALE' ? -30_001 : f === 'FUTURE' ? 1 : 0;
-        const receivedAt = new Date(FIXED_NOW.getTime() + shift).toISOString();
+        const receivedAt = new Date(now().getTime() + shift).toISOString();
         return shift ? { ...book, provenance: { ...book.provenance, receivedAt } } : book;
       };
     if (prop === 'getFeeSchedule')
@@ -59,7 +78,7 @@ export const provider = new Proxy(inner, {
 
 export const settle = async (t: TestContext) => {
   for (let i = 0; i < 50; i += 1) {
-    const r = await runWorkerOnce(t.db, t.app.intel.handlers, FIXED_NOW, {
+    const r = await runWorkerOnce(t.db, t.app.intel.handlers, now(), {
       limit: 50,
       kinds: ['SETTLE_MARKET'],
       clock: now,
@@ -85,9 +104,9 @@ export async function resolve(
       supersedesEventId: supersedes,
       dedupeKey: `test:${randomUUID()}`,
       recordedBy: 'test',
-      resolvedAt: FIXED_NOW,
+      resolvedAt: now(),
     },
-    FIXED_NOW,
+    now(),
   );
   return event.event_id;
 }

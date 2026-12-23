@@ -1,0 +1,1285 @@
+{
+  "probability": {
+    "hash": "f8a8ab0219236c11c5af9e4aea692692c15584981bca3519b14d55e0870e74c1",
+    "schemaVersion": "tdr-snapshot-v1",
+    "snapshot": {
+      "risk": {
+        "checks": [
+          {
+            "code": "MODE_PAPER_ONLY",
+            "detail": "mode=PAPER; only PAPER exists in this release",
+            "passed": true
+          },
+          {
+            "code": "MARKET_TRADABLE",
+            "detail": "status=OPEN",
+            "passed": true
+          },
+          {
+            "code": "INSTRUMENT_SUPPORTED",
+            "detail": "family=BINARY_OUTCOME",
+            "passed": true
+          },
+          {
+            "code": "MARKET_NOT_PAST_CLOSE",
+            "detail": "closeTime=2027-06-30T23:59:59.000Z",
+            "passed": true
+          },
+          {
+            "code": "QUOTE_FRESH",
+            "detail": "ageMs=0; max=30000",
+            "passed": true
+          },
+          {
+            "code": "DATA_RIGHTS",
+            "detail": "ALLOW (GRANTED) policy=rights-mock@rights-mock@2026-11-22.1",
+            "passed": true
+          },
+          {
+            "code": "ORDER_CAPABILITY",
+            "detail": "conforms",
+            "passed": true
+          },
+          {
+            "code": "FEE_SCHEDULE_KNOWN",
+            "detail": "known",
+            "passed": true
+          },
+          {
+            "code": "DEPTH_SUFFICIENT",
+            "detail": "expectedFillRatio=1.0000; min=0.5",
+            "passed": true
+          },
+          {
+            "code": "SPREAD_WITHIN_LIMIT",
+            "detail": "spread=0.02; max=0.05",
+            "passed": true
+          },
+          {
+            "code": "POSITION_NOTIONAL_LIMIT",
+            "detail": "cost=43.22; max=500",
+            "passed": true
+          },
+          {
+            "code": "MAX_LOSS_LIMIT",
+            "detail": "maxLoss=43.22; max=200",
+            "passed": true
+          },
+          {
+            "code": "NET_EDGE_ABOVE_FLOOR",
+            "detail": "netEvPerUnit=0.167800; floor=0.01",
+            "passed": true
+          },
+          {
+            "code": "CAPITAL_AVAILABLE",
+            "detail": "cost=43.22; cash=10000",
+            "passed": true
+          },
+          {
+            "code": "MARKET_EXPOSURE_LIMIT",
+            "detail": "exposureAfter=43.22; max=1000",
+            "passed": true
+          },
+          {
+            "code": "DAILY_LOSS_LIMIT",
+            "detail": "realizedToday=0; limit=500",
+            "passed": true
+          },
+          {
+            "code": "EXIT_PLAN_DEFINED",
+            "detail": "probability trades require a thesis-invalidation exit condition",
+            "passed": true
+          }
+        ],
+        "decision": "ALLOW",
+        "policyId": "1bc7b224-1b5b-4326-b252-7c1f3669b17d",
+        "dataRights": {
+          "outcome": "ALLOW",
+          "policyId": "rights-mock",
+          "reasonCodes": ["GRANTED"],
+          "policyVersion": "rights-mock@2026-11-22.1"
+        },
+        "policyVersion": 2,
+        "serviceVersion": "risk-service-v1",
+        "capabilityProfile": {
+          "version": "2026-11-22.1",
+          "profileId": "mock-binary-paper"
+        }
+      },
+      "costs": {
+        "maxLoss": "43.22",
+        "expectedFees": [
+          {
+            "type": "VENUE_TAKER",
+            "basis": "50 bps of notional [mock-synthetic-fees@2026-11-22.1]",
+            "amount": "0.22"
+          }
+        ],
+        "feeScheduleId": "mock-synthetic-fees",
+        "expectedNotional": "43",
+        "expectedFeesTotal": "0.22",
+        "expectedTotalCost": "43.22",
+        "feeScheduleVersion": "2026-11-22.1"
+      },
+      "order": {
+        "side": "BUY",
+        "orderType": "LIMIT",
+        "limitPrice": "0.50",
+        "timeInForce": "IOC",
+        "requestedQuantity": "100",
+        "expectedAveragePrice": "0.43",
+        "expectedFillQuantity": "100"
+      },
+      "market": {
+        "venue": "mock",
+        "status": "OPEN",
+        "eventId": "evt-mock-arvenia-election-2027",
+        "category": "Politics",
+        "marketId": "mock-arvenia-election-2027",
+        "openTime": "2026-11-01T00:00:00Z",
+        "outcomes": [
+          {
+            "label": "Yes",
+            "outcomeId": "yes",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "mock-arvenia-election-2027-yes"
+          },
+          {
+            "label": "No",
+            "outcomeId": "no",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "mock-arvenia-election-2027-no"
+          }
+        ],
+        "question": "Will the (fictional) Republic of Arvenia hold a snap general election before 30 June 2027?",
+        "tickSize": "0.01",
+        "closeTime": "2027-06-30T23:59:59Z",
+        "provenance": {
+          "source": "mock-fixtures-v1",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "resolution": {
+          "source": "Fictional resolution source (synthetic fixture)",
+          "rulesHash": "135098bdce560382b002b62b95486582c5ae31c555d80649d7350c6c7cf3433b",
+          "rulesText": "Resolves YES if the fictional Arvenian Electoral Commission certifies a general election held before the close time. Otherwise NO.",
+          "rulesVersion": "1"
+        },
+        "resolveTime": null,
+        "venueMarketId": "mock-arvenia-election-2027",
+        "collateralAsset": "USD (simulated)",
+        "instrumentFamily": "BINARY_OUTCOME",
+        "resolvedOutcomeId": null
+      },
+      "sizing": {
+        "method": "Conservative capped sizing (no Kelly): quantity is user-requested and validated against caps",
+        "formula": "floor(min(maxPositionNotional, maxLossPerTrade, availableCash) / unitCost, step) = floor(200 / 0.4322, 1)",
+        "bindingConstraint": "MAX_LOSS_PER_TRADE",
+        "maxQuantityWithinLimits": "462"
+      },
+      "research": {
+        "note": "Evidence is user-supplied. SYNODOS has not retrieved or verified these sources.",
+        "evidence": [
+          {
+            "url": "https://example.com/gazette",
+            "note": "Coalition tension",
+            "title": "Fictional gazette report",
+            "stance": "SUPPORTS",
+            "publisher": "Gazette",
+            "provenance": "USER_SUPPLIED_UNVERIFIED",
+            "publishedAt": null,
+            "retrievedAt": "2026-11-22T10:00:00Z"
+          }
+        ],
+        "researchRunId": null
+      },
+      "strategy": {
+        "engine": "PROBABILITY",
+        "tradeType": "PROBABILITY_VALUE",
+        "initiation": "USER_MANUAL",
+        "strategyId": "manual-probability",
+        "strategyVersion": "0.1.0"
+      },
+      "versions": {
+        "strategy": "manual-probability@0.1.0",
+        "fillModel": "paper-book-walk-v1",
+        "riskService": "risk-service-v1",
+        "snapshotSchema": "tdr-snapshot-v1",
+        "probabilityModel": null
+      },
+      "decidedAt": "2026-12-03T09:00:30.000Z",
+      "liquidity": {
+        "spread": "0.02",
+        "asksTop": [
+          {
+            "price": "0.43",
+            "quantity": "172"
+          },
+          {
+            "price": "0.44",
+            "quantity": "221"
+          },
+          {
+            "price": "0.45",
+            "quantity": "412"
+          },
+          {
+            "price": "0.46",
+            "quantity": "193"
+          },
+          {
+            "price": "0.47",
+            "quantity": "274"
+          }
+        ],
+        "bestAsk": "0.43",
+        "bestBid": "0.41",
+        "bidsTop": [
+          {
+            "price": "0.41",
+            "quantity": "691"
+          },
+          {
+            "price": "0.4",
+            "quantity": "978"
+          },
+          {
+            "price": "0.39",
+            "quantity": "804"
+          },
+          {
+            "price": "0.38",
+            "quantity": "284"
+          },
+          {
+            "price": "0.37",
+            "quantity": "560"
+          }
+        ],
+        "imbalanceTop5": "0.4456",
+        "bookProvenance": {
+          "source": "mock-fixtures-v1",
+          "sequence": "29938140",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "bookSnapshotId": "mock:mock-arvenia-election-2027:yes:29938140",
+        "expectedFillRatio": "1.0000",
+        "expectedImpactPerUnit": "0"
+      },
+      "rationale": {
+        "summary": "Coalition instability raises snap-election odds.",
+        "confidence": {
+          "userStated": "MEDIUM",
+          "dataQuality": "SYNTHETIC book received 2026-12-03T09:00:30.000Z; quote freshness check passed"
+        },
+        "reasonsFor": ["Coalition partner threatened exit"],
+        "uncertainties": ["Timing of any vote"],
+        "reasonsAgainst": ["Government retains majority"],
+        "userAssumptions": ["Fictional scenario"],
+        "systemAssumptions": [
+          "Market data class: SYNTHETIC — generated by the mock adapter, not real market data.",
+          "Paper fill model paper-book-walk-v1: taker fills walk the decision-time book; no queue position, adverse selection or book evolution is modelled.",
+          "Fee schedule mock-synthetic-fees@2026-11-22.1: SYNTHETIC — illustrative only; not any venue’s published fee schedule.",
+          "Spread and depth impact are embedded in the expected fill price and are not charged a second time in net EV.",
+          "Market price is a probability proxy, not a fair probability."
+        ]
+      },
+      "conditions": {
+        "exit": "Exit if the coalition agreement is reaffirmed",
+        "stop": "Exit if price falls below 0.30",
+        "entry": "Net edge ≥ 0.01 per contract after fees",
+        "stopLossPrice": null,
+        "maxHoldSeconds": null,
+        "takeProfitPrice": null
+      },
+      "instrument": {
+        "venue": "mock",
+        "tickSize": "0.01",
+        "outcomeId": "yes",
+        "outcomeLabel": "Yes",
+        "payoutIfTrue": "1",
+        "venueOutcomeId": "mock-arvenia-election-2027-yes"
+      },
+      "simulation": {
+        "label": "PAPER / SIMULATED",
+        "fillModel": "paper-book-walk-v1",
+        "depthHaircut": "1",
+        "simulatedLatencyMs": 250
+      },
+      "unavailable": [
+        {
+          "field": "research.researchRunId",
+          "reason": "No research provider is integrated in Sprint 0; evidence is user-supplied and unverified."
+        },
+        {
+          "field": "versions.probabilityModel",
+          "reason": "No probability model exists yet; any probability is a user estimate."
+        }
+      ],
+      "expectedValue": {
+        "netEv": "16.78",
+        "scalp": null,
+        "method": "p × payout × Q_filled − Σ executable ask slices − fees",
+        "grossEv": "17",
+        "grossEdgePerUnit": "0.17",
+        "netEvPerFilledUnit": "0.1678",
+        "costsChargedInNetEv": ["VENUE_TAKER"],
+        "breakEvenProbability": "0.432200"
+      },
+      "marketImplied": {
+        "note": "Price proxies only. The executable ask, not the midpoint, is used in EV.",
+        "midProxy": "0.42",
+        "bestAskProxy": "0.43"
+      },
+      "schemaVersion": "tdr-snapshot-v1",
+      "identification": {
+        "mode": "PAPER",
+        "userId": "3bbc4f7e-7cba-4d52-bb2f-04abfe697a8b",
+        "reportId": "72349676-e791-4160-b6dc-c18b2c1185ae",
+        "decisionId": "1672aaa7-aba4-4ec0-a91b-49a76cd4fbd5"
+      },
+      "estimatedProbability": {
+        "note": "User-entered estimate; not produced or validated by a SYNODOS model.",
+        "value": "0.60",
+        "source": "USER_ESTIMATE",
+        "uncertaintyLow": "0.50",
+        "uncertaintyHigh": "0.70"
+      }
+    }
+  },
+  "scalp": {
+    "hash": "9db6eb9b9e09efcc1656d8ff6618a9c9ae5b1073ccc7106c4132cab9ed85e999",
+    "schemaVersion": "tdr-snapshot-v1",
+    "snapshot": {
+      "risk": {
+        "checks": [
+          {
+            "code": "MODE_PAPER_ONLY",
+            "detail": "mode=PAPER; only PAPER exists in this release",
+            "passed": true
+          },
+          {
+            "code": "MARKET_TRADABLE",
+            "detail": "status=OPEN",
+            "passed": true
+          },
+          {
+            "code": "INSTRUMENT_SUPPORTED",
+            "detail": "family=BINARY_OUTCOME",
+            "passed": true
+          },
+          {
+            "code": "MARKET_NOT_PAST_CLOSE",
+            "detail": "closeTime=2027-06-30T23:59:59.000Z",
+            "passed": true
+          },
+          {
+            "code": "QUOTE_FRESH",
+            "detail": "ageMs=0; max=30000",
+            "passed": true
+          },
+          {
+            "code": "DATA_RIGHTS",
+            "detail": "ALLOW (GRANTED) policy=rights-mock@rights-mock@2026-11-22.1",
+            "passed": true
+          },
+          {
+            "code": "ORDER_CAPABILITY",
+            "detail": "conforms",
+            "passed": true
+          },
+          {
+            "code": "FEE_SCHEDULE_KNOWN",
+            "detail": "known",
+            "passed": true
+          },
+          {
+            "code": "DEPTH_SUFFICIENT",
+            "detail": "expectedFillRatio=1.0000; min=0.5",
+            "passed": true
+          },
+          {
+            "code": "SPREAD_WITHIN_LIMIT",
+            "detail": "spread=0.02; max=0.05",
+            "passed": true
+          },
+          {
+            "code": "POSITION_NOTIONAL_LIMIT",
+            "detail": "cost=21.61; max=500",
+            "passed": true
+          },
+          {
+            "code": "MAX_LOSS_LIMIT",
+            "detail": "maxLoss=21.61; max=200",
+            "passed": true
+          },
+          {
+            "code": "CAPITAL_AVAILABLE",
+            "detail": "cost=21.61; cash=9956.78",
+            "passed": true
+          },
+          {
+            "code": "MARKET_EXPOSURE_LIMIT",
+            "detail": "exposureAfter=64.83; max=1000",
+            "passed": true
+          },
+          {
+            "code": "DAILY_LOSS_LIMIT",
+            "detail": "realizedToday=0; limit=500",
+            "passed": true
+          },
+          {
+            "code": "SCALP_ENTRIES_ENABLED",
+            "detail": "DEC-012 default: scalp entries OFF until enabled in settings",
+            "passed": true
+          },
+          {
+            "code": "EXIT_PLAN_DEFINED",
+            "detail": "scalp requires take-profit, stop-loss and max hold",
+            "passed": true
+          },
+          {
+            "code": "MAX_HOLD_WITHIN_LIMIT",
+            "detail": "maxHold=3600s; limit=14400s",
+            "passed": true
+          },
+          {
+            "code": "PRE_RESOLUTION_BUFFER",
+            "detail": "maxHold + buffer(86400s) must end before market close",
+            "passed": true
+          }
+        ],
+        "decision": "ALLOW",
+        "policyId": "1bc7b224-1b5b-4326-b252-7c1f3669b17d",
+        "dataRights": {
+          "outcome": "ALLOW",
+          "policyId": "rights-mock",
+          "reasonCodes": ["GRANTED"],
+          "policyVersion": "rights-mock@2026-11-22.1"
+        },
+        "policyVersion": 2,
+        "serviceVersion": "risk-service-v1",
+        "capabilityProfile": {
+          "version": "2026-11-22.1",
+          "profileId": "mock-binary-paper"
+        }
+      },
+      "costs": {
+        "maxLoss": "21.61",
+        "expectedFees": [
+          {
+            "type": "VENUE_TAKER",
+            "basis": "50 bps of notional [mock-synthetic-fees@2026-11-22.1]",
+            "amount": "0.11"
+          }
+        ],
+        "feeScheduleId": "mock-synthetic-fees",
+        "expectedNotional": "21.5",
+        "expectedFeesTotal": "0.11",
+        "expectedTotalCost": "21.61",
+        "feeScheduleVersion": "2026-11-22.1"
+      },
+      "order": {
+        "side": "BUY",
+        "orderType": "LIMIT",
+        "limitPrice": "0.50",
+        "timeInForce": "IOC",
+        "requestedQuantity": "50",
+        "expectedAveragePrice": "0.43",
+        "expectedFillQuantity": "50"
+      },
+      "market": {
+        "venue": "mock",
+        "status": "OPEN",
+        "eventId": "evt-mock-arvenia-election-2027",
+        "category": "Politics",
+        "marketId": "mock-arvenia-election-2027",
+        "openTime": "2026-11-01T00:00:00Z",
+        "outcomes": [
+          {
+            "label": "Yes",
+            "outcomeId": "yes",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "mock-arvenia-election-2027-yes"
+          },
+          {
+            "label": "No",
+            "outcomeId": "no",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "mock-arvenia-election-2027-no"
+          }
+        ],
+        "question": "Will the (fictional) Republic of Arvenia hold a snap general election before 30 June 2027?",
+        "tickSize": "0.01",
+        "closeTime": "2027-06-30T23:59:59Z",
+        "provenance": {
+          "source": "mock-fixtures-v1",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "resolution": {
+          "source": "Fictional resolution source (synthetic fixture)",
+          "rulesHash": "135098bdce560382b002b62b95486582c5ae31c555d80649d7350c6c7cf3433b",
+          "rulesText": "Resolves YES if the fictional Arvenian Electoral Commission certifies a general election held before the close time. Otherwise NO.",
+          "rulesVersion": "1"
+        },
+        "resolveTime": null,
+        "venueMarketId": "mock-arvenia-election-2027",
+        "collateralAsset": "USD (simulated)",
+        "instrumentFamily": "BINARY_OUTCOME",
+        "resolvedOutcomeId": null
+      },
+      "sizing": {
+        "method": "Conservative capped sizing (no Kelly): quantity is user-requested and validated against caps",
+        "formula": "floor(min(maxPositionNotional, maxLossPerTrade, availableCash) / unitCost, step) = floor(200 / 0.4322, 1)",
+        "bindingConstraint": "MAX_LOSS_PER_TRADE",
+        "maxQuantityWithinLimits": "462"
+      },
+      "research": {
+        "note": "Evidence is user-supplied. SYNODOS has not retrieved or verified these sources.",
+        "evidence": [
+          {
+            "url": "https://example.com/gazette",
+            "note": "Coalition tension",
+            "title": "Fictional gazette report",
+            "stance": "SUPPORTS",
+            "publisher": "Gazette",
+            "provenance": "USER_SUPPLIED_UNVERIFIED",
+            "publishedAt": null,
+            "retrievedAt": "2026-11-22T10:00:00Z"
+          }
+        ],
+        "researchRunId": null
+      },
+      "strategy": {
+        "engine": "SCALP",
+        "tradeType": "SCALP_MOMENTUM",
+        "initiation": "USER_MANUAL",
+        "strategyId": "manual-scalp",
+        "strategyVersion": "0.1.0"
+      },
+      "versions": {
+        "strategy": "manual-scalp@0.1.0",
+        "fillModel": "paper-book-walk-v1",
+        "riskService": "risk-service-v1",
+        "snapshotSchema": "tdr-snapshot-v1",
+        "probabilityModel": null
+      },
+      "decidedAt": "2026-12-03T09:00:30.000Z",
+      "liquidity": {
+        "spread": "0.02",
+        "asksTop": [
+          {
+            "price": "0.43",
+            "quantity": "172"
+          },
+          {
+            "price": "0.44",
+            "quantity": "221"
+          },
+          {
+            "price": "0.45",
+            "quantity": "412"
+          },
+          {
+            "price": "0.46",
+            "quantity": "193"
+          },
+          {
+            "price": "0.47",
+            "quantity": "274"
+          }
+        ],
+        "bestAsk": "0.43",
+        "bestBid": "0.41",
+        "bidsTop": [
+          {
+            "price": "0.41",
+            "quantity": "691"
+          },
+          {
+            "price": "0.4",
+            "quantity": "978"
+          },
+          {
+            "price": "0.39",
+            "quantity": "804"
+          },
+          {
+            "price": "0.38",
+            "quantity": "284"
+          },
+          {
+            "price": "0.37",
+            "quantity": "560"
+          }
+        ],
+        "imbalanceTop5": "0.4456",
+        "bookProvenance": {
+          "source": "mock-fixtures-v1",
+          "sequence": "29938140",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "bookSnapshotId": "mock:mock-arvenia-election-2027:yes:29938140",
+        "expectedFillRatio": "1.0000",
+        "expectedImpactPerUnit": "0"
+      },
+      "rationale": {
+        "summary": "Coalition instability raises snap-election odds.",
+        "confidence": {
+          "userStated": "MEDIUM",
+          "dataQuality": "SYNTHETIC book received 2026-12-03T09:00:30.000Z; quote freshness check passed"
+        },
+        "reasonsFor": ["Coalition partner threatened exit"],
+        "uncertainties": ["Timing of any vote"],
+        "reasonsAgainst": ["Government retains majority"],
+        "userAssumptions": ["Fictional scenario"],
+        "systemAssumptions": [
+          "Market data class: SYNTHETIC — generated by the mock adapter, not real market data.",
+          "Paper fill model paper-book-walk-v1: taker fills walk the decision-time book; no queue position, adverse selection or book evolution is modelled.",
+          "Fee schedule mock-synthetic-fees@2026-11-22.1: SYNTHETIC — illustrative only; not any venue’s published fee schedule.",
+          "Spread and depth impact are embedded in the expected fill price and are not charged a second time in net EV.",
+          "Market price is a probability proxy, not a fair probability.",
+          "Target and stop exits are assumed to fill completely at the stated prices; in thin markets a stop does not guarantee the stop price.",
+          "Exit fees are computed with the current fee schedule version.",
+          "Target-before-stop probability 0.6 is a USER ASSUMPTION, not a model output."
+        ]
+      },
+      "conditions": {
+        "exit": "Exit if the coalition agreement is reaffirmed",
+        "stop": "Exit if price falls below 0.30",
+        "entry": "Net edge ≥ 0.01 per contract after fees",
+        "stopLossPrice": "0.38",
+        "maxHoldSeconds": 3600,
+        "takeProfitPrice": "0.47"
+      },
+      "instrument": {
+        "venue": "mock",
+        "tickSize": "0.01",
+        "outcomeId": "yes",
+        "outcomeLabel": "Yes",
+        "payoutIfTrue": "1",
+        "venueOutcomeId": "mock-arvenia-election-2027-yes"
+      },
+      "simulation": {
+        "label": "PAPER / SIMULATED",
+        "fillModel": "paper-book-walk-v1",
+        "depthHaircut": "1",
+        "simulatedLatencyMs": 250
+      },
+      "unavailable": [
+        {
+          "field": "research.researchRunId",
+          "reason": "No research provider is integrated in Sprint 0; evidence is user-supplied and unverified."
+        },
+        {
+          "field": "estimatedProbability",
+          "reason": "No final-outcome probability supplied for this scalp trade."
+        },
+        {
+          "field": "versions.probabilityModel",
+          "reason": "No probability model exists yet; any probability is a user estimate."
+        }
+      ],
+      "expectedValue": {
+        "netEv": "-0.022",
+        "scalp": {
+          "netAtStop": "-2.71",
+          "netAtTarget": "1.77",
+          "stopExitPrice": "0.38",
+          "targetExitPrice": "0.47",
+          "immediateExitNet": "-1.22",
+          "signalDescription": "order-flow imbalance",
+          "breakEvenExitPrice": "0.44",
+          "assumptionWeightedEv": "-0.022",
+          "finalOutcomeProbability": null,
+          "assumedTargetProbability": "0.6"
+        },
+        "method": "round trip: executable entry asks; exits valued at target/stop/current bids net of both legs’ fees",
+        "grossEv": null,
+        "grossEdgePerUnit": null,
+        "netEvPerFilledUnit": null,
+        "costsChargedInNetEv": ["VENUE_TAKER"],
+        "breakEvenProbability": null
+      },
+      "marketImplied": {
+        "note": "Price proxies only. The executable ask, not the midpoint, is used in EV.",
+        "midProxy": "0.42",
+        "bestAskProxy": "0.43"
+      },
+      "schemaVersion": "tdr-snapshot-v1",
+      "identification": {
+        "mode": "PAPER",
+        "userId": "3bbc4f7e-7cba-4d52-bb2f-04abfe697a8b",
+        "reportId": "3300e2c1-6a6f-46b0-98b3-059cbff4e43d",
+        "decisionId": "5b685e81-496f-4e75-b14e-8775f95cad54"
+      },
+      "estimatedProbability": {
+        "note": "Scalp thesis is short-horizon repricing; any final-outcome probability is recorded separately from the price signal.",
+        "value": null,
+        "source": "NOT_PROVIDED",
+        "uncertaintyLow": null,
+        "uncertaintyHigh": null
+      }
+    }
+  },
+  "signal": {
+    "hash": "5a86c20ae19444e1f315c21c516d32e965af070e1b1c22fdee6fe7061ad08127",
+    "schemaVersion": "tdr-snapshot-v1",
+    "snapshot": {
+      "risk": {
+        "checks": [
+          {
+            "code": "MODE_PAPER_ONLY",
+            "detail": "mode=PAPER; only PAPER exists in this release",
+            "passed": true
+          },
+          {
+            "code": "MARKET_TRADABLE",
+            "detail": "status=OPEN",
+            "passed": true
+          },
+          {
+            "code": "INSTRUMENT_SUPPORTED",
+            "detail": "family=BINARY_OUTCOME",
+            "passed": true
+          },
+          {
+            "code": "MARKET_NOT_PAST_CLOSE",
+            "detail": "closeTime=2027-03-31T16:00:00.000Z",
+            "passed": true
+          },
+          {
+            "code": "QUOTE_FRESH",
+            "detail": "ageMs=0; max=30000",
+            "passed": true
+          },
+          {
+            "code": "DATA_RIGHTS",
+            "detail": "ALLOW (GRANTED) policy=rights-mock@rights-mock@2026-11-22.1",
+            "passed": true
+          },
+          {
+            "code": "ORDER_CAPABILITY",
+            "detail": "conforms",
+            "passed": true
+          },
+          {
+            "code": "FEE_SCHEDULE_KNOWN",
+            "detail": "known",
+            "passed": true
+          },
+          {
+            "code": "DEPTH_SUFFICIENT",
+            "detail": "expectedFillRatio=1.0000; min=0.5",
+            "passed": true
+          },
+          {
+            "code": "SPREAD_WITHIN_LIMIT",
+            "detail": "spread=0.04; max=0.05",
+            "passed": true
+          },
+          {
+            "code": "POSITION_NOTIONAL_LIMIT",
+            "detail": "cost=4.13; max=500",
+            "passed": true
+          },
+          {
+            "code": "MAX_LOSS_LIMIT",
+            "detail": "maxLoss=4.13; max=200",
+            "passed": true
+          },
+          {
+            "code": "NET_EDGE_ABOVE_FLOOR",
+            "detail": "netEvPerUnit=0.307654; floor=0.01",
+            "passed": true
+          },
+          {
+            "code": "CAPITAL_AVAILABLE",
+            "detail": "cost=4.13; cash=9935.17",
+            "passed": true
+          },
+          {
+            "code": "MARKET_EXPOSURE_LIMIT",
+            "detail": "exposureAfter=4.13; max=1000",
+            "passed": true
+          },
+          {
+            "code": "DAILY_LOSS_LIMIT",
+            "detail": "realizedToday=0; limit=500",
+            "passed": true
+          },
+          {
+            "code": "EXIT_PLAN_DEFINED",
+            "detail": "probability trades require a thesis-invalidation exit condition",
+            "passed": true
+          }
+        ],
+        "decision": "ALLOW",
+        "policyId": "1bc7b224-1b5b-4326-b252-7c1f3669b17d",
+        "dataRights": {
+          "outcome": "ALLOW",
+          "policyId": "rights-mock",
+          "reasonCodes": ["GRANTED"],
+          "policyVersion": "rights-mock@2026-11-22.1"
+        },
+        "policyVersion": 2,
+        "serviceVersion": "risk-service-v1",
+        "capabilityProfile": {
+          "version": "2026-11-22.1",
+          "profileId": "mock-binary-paper"
+        }
+      },
+      "costs": {
+        "maxLoss": "4.13",
+        "expectedFees": [
+          {
+            "type": "VENUE_TAKER",
+            "basis": "50 bps of notional [mock-synthetic-fees@2026-11-22.1]",
+            "amount": "0.03"
+          }
+        ],
+        "feeScheduleId": "mock-synthetic-fees",
+        "expectedNotional": "4.1",
+        "expectedFeesTotal": "0.03",
+        "expectedTotalCost": "4.13",
+        "feeScheduleVersion": "2026-11-22.1"
+      },
+      "order": {
+        "side": "BUY",
+        "orderType": "LIMIT",
+        "limitPrice": "0.69",
+        "timeInForce": "IOC",
+        "requestedQuantity": "10",
+        "expectedAveragePrice": "0.41",
+        "expectedFillQuantity": "10"
+      },
+      "market": {
+        "venue": "mock",
+        "status": "OPEN",
+        "eventId": "evt-syn-mck-below-1300-mar27",
+        "category": "Crypto",
+        "marketId": "syn-mck-below-1300-mar27",
+        "openTime": "2026-11-01T00:00:00Z",
+        "outcomes": [
+          {
+            "label": "Yes",
+            "outcomeId": "yes",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "syn-mck-below-1300-mar27-yes"
+          },
+          {
+            "label": "No",
+            "outcomeId": "no",
+            "payoutIfTrue": "1",
+            "venueOutcomeId": "syn-mck-below-1300-mar27-no"
+          }
+        ],
+        "question": "Will the fictional MCK index (FIX) be below 1,300.00 MCU at 16:00 UTC on 31 March 2027?",
+        "tickSize": "0.01",
+        "closeTime": "2027-03-31T16:00:00Z",
+        "provenance": {
+          "source": "mock-fixtures-v1",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "resolution": {
+          "source": "Fictional resolution source (synthetic fixture)",
+          "rulesHash": "19c96a7ef79fd3ebc3fd80535e77a0f95bc5a268c4b524e9b009fc63e3236143",
+          "rulesText": "Resolves YES if the FIX MCK index 5-minute close for the bar ending 2027-03-31T16:00:00Z, rounded half-up to 2 decimals, is below 1300.00. If unavailable, the FIX secondary feed is used.",
+          "rulesVersion": "1"
+        },
+        "resolveTime": null,
+        "venueMarketId": "syn-mck-below-1300-mar27",
+        "collateralAsset": "USD (simulated)",
+        "instrumentFamily": "BINARY_OUTCOME",
+        "resolvedOutcomeId": null
+      },
+      "signal": {
+        "plan": {
+          "exit": {
+            "targetPrice": "0.76",
+            "bestBidAtGeneration": "0.37"
+          },
+          "stop": {
+            "price": "0.31"
+          },
+          "costs": {
+            "spread": "0.04",
+            "feeScheduleId": "mock-synthetic-fees",
+            "feeScheduleVersion": "2026-11-22.1",
+            "expectedFeesPerUnit": "0.003",
+            "expectedSlippagePerUnit": "0"
+          },
+          "entry": {
+            "maxPrice": "0.69",
+            "limitPrice": "0.69",
+            "bestAskAtGeneration": "0.41"
+          },
+          "match": {
+            "grade": "EXACT",
+            "reasons": ["All terms identical"],
+            "actionable": true,
+            "matcherVersion": "threshold-matcher-v1"
+          },
+          "rights": {
+            "outcome": "ALLOW",
+            "policyId": "rights-mock",
+            "reasonCodes": ["GRANTED"],
+            "policyVersion": "rights-mock@2026-11-22.1"
+          },
+          "schema": "signal-venue-action-v1",
+          "source": {
+            "dataClass": "SYNTHETIC",
+            "receivedAt": "2026-12-03T09:00:30.000Z",
+            "snapshotId": "mock:syn-mck-below-1300-mar27:no:29938140",
+            "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+          },
+          "status": "ACTIONABLE",
+          "listing": {
+            "venueId": "mock",
+            "marketId": "syn-mck-below-1300-mar27",
+            "listingId": "lst-mock-mck-lt1300",
+            "outcomeId": "no",
+            "termsHash": "369416e33391705780d59d1c3a177fe3c7253cd9ed6f9e1e528d3e855b045f98",
+            "venueMarketId": "syn-mck-below-1300-mar27"
+          },
+          "signalId": "dbad45ae-6e67-4d9d-a0e0-152129f7a3be",
+          "economics": {
+            "pCentral": "0.763193",
+            "pConservative": "0.720654",
+            "centralEdgePerUnit": "0.350193",
+            "expectedAveragePrice": "0.41",
+            "conservativeEdgePerUnit": "0.307654"
+          },
+          "expiresAt": "2026-12-03T12:00:00.000Z",
+          "liquidity": {
+            "bookLevels": 5,
+            "plannedQuantity": "10",
+            "expectedFillRatio": "1"
+          },
+          "simulation": {
+            "notes": [
+              "Paper simulation only: not a live order and not a promise that the price was executable.",
+              "Book is a deterministic SYNTHETIC fixture, not real market data."
+            ],
+            "approximate": true
+          },
+          "constraints": {
+            "tickSize": "0.01",
+            "profileId": "mock-binary-paper",
+            "minQuantity": "1",
+            "quantityStep": "1",
+            "profileVersion": "2026-11-22.1"
+          },
+          "reasonCodes": [],
+          "listingFound": true,
+          "signalVersion": 1,
+          "maxHoldSeconds": 10227600,
+          "userEligibility": "UNKNOWN",
+          "orderExecutability": "NOT_AVAILABLE_IN_MVP"
+        },
+        "actionId": "3ec86e96-65e1-4c50-8d92-a2cf226a8958",
+        "planHash": "c4d488948dce4cf1bf67858632ab5e1d71a48c9e8f04bf2042b31537d73ec8fe",
+        "signalId": "dbad45ae-6e67-4d9d-a0e0-152129f7a3be",
+        "strategy": "PROBABILITY_VALUE",
+        "listingId": "lst-mock-mck-lt1300",
+        "matchGrade": "EXACT",
+        "contentHash": "a384c51a63b90711113c034b02d2e82dc8874a09936340d919c905b0fe31f9fa",
+        "modelVersion": "threshold-lognormal-v1-experimental",
+        "propositionId": "prop-mck-lt-1300-2027-03-31",
+        "signalContent": {
+          "exit": [
+            {
+              "kind": "BID_AT_OR_ABOVE",
+              "text": "Exit when the bid reaches the central model probability (edge converged)",
+              "value": "0.76"
+            },
+            {
+              "kind": "TIME_ELAPSED",
+              "text": "Hold no longer than 1 h before the observation instant",
+              "value": "10227600"
+            }
+          ],
+          "entry": [
+            {
+              "kind": "ASK_AT_OR_BELOW",
+              "text": "Buy NO only at or below the conservative model probability minus 0.02, before venue fees; each venue's action applies its own fees, spread and depth",
+              "value": "0.70"
+            }
+          ],
+          "schema": "signal-version-v1",
+          "horizon": "TO_RESOLUTION_WINDOW",
+          "evidence": [
+            {
+              "ref": "mck-index@2026-12-03T09:00:00.000Z",
+              "kind": "UNDERLYING_FEATURES",
+              "text": "mck-index: last 1648.2236100000, 24h return 3.95%, vol/bar 0.150%, VWAP 1648.22 (SYNTHETIC)",
+              "stance": "CONTEXT"
+            },
+            {
+              "ref": "mck-spot-x@2026-12-03T09:00:00.000Z",
+              "kind": "UNDERLYING_FEATURES",
+              "text": "SPOT mck-spot-x: last 1648.2170170000, CVD -213.62 MCK — context only, not a directional signal (SYNTHETIC)",
+              "stance": "CONTEXT"
+            },
+            {
+              "ref": "mck-perp-y@2026-12-03T09:00:00.000Z",
+              "kind": "UNDERLYING_FEATURES",
+              "text": "PERPETUAL mck-perp-y: last 1648.8993820000, CVD -25.74 MCK — context only, not a directional signal (SYNTHETIC)",
+              "stance": "CONTEXT"
+            }
+          ],
+          "strategy": "PROBABILITY_VALUE",
+          "direction": "BUY",
+          "expiresAt": "2026-12-03T12:00:00.000Z",
+          "outcomeId": "no",
+          "provenance": {
+            "sources": ["synthetic-fix", "synthetic-exchange-x", "synthetic-exchange-y"],
+            "dataClass": "SYNTHETIC"
+          },
+          "dataQuality": {
+            "state": "OK",
+            "issueCodes": []
+          },
+          "generatedAt": "2026-12-03T09:00:30.000Z",
+          "reasonCodes": [],
+          "invalidation": [
+            {
+              "kind": "MODEL_EDGE_BELOW",
+              "text": "Invalidated if the conservative edge after fees turns negative on a later evaluation",
+              "value": "0"
+            },
+            {
+              "kind": "BID_AT_OR_BELOW",
+              "text": "Stop: exit if the bid falls 0.10 below the entry price",
+              "value": "0.10"
+            },
+            {
+              "kind": "DATA_UNUSABLE",
+              "text": "Invalidated if the reference series becomes stale or unusable",
+              "value": "0"
+            }
+          ],
+          "modelVersion": "threshold-lognormal-v1-experimental",
+          "propositionId": "prop-mck-lt-1300-2027-03-31",
+          "maxHoldSeconds": 10227600,
+          "observationRefs": [
+            {
+              "barCount": 288,
+              "instrumentId": "mck-index",
+              "lastObservedAt": "2026-12-03T09:00:00.000Z"
+            },
+            {
+              "barCount": 288,
+              "instrumentId": "mck-spot-x",
+              "lastObservedAt": "2026-12-03T09:00:00.000Z"
+            },
+            {
+              "barCount": 288,
+              "instrumentId": "mck-perp-y",
+              "lastObservedAt": "2026-12-03T09:00:00.000Z"
+            }
+          ],
+          "propositionHash": "369416e33391705780d59d1c3a177fe3c7253cd9ed6f9e1e528d3e855b045f98",
+          "strategyVersion": "probability-value-v1",
+          "modelProbability": {
+            "low": "0.193730",
+            "high": "0.279346",
+            "pYes": "0.236807",
+            "method": "threshold-lognormal-v1-experimental: zero-drift lognormal, sigma±SE(n=288), ±0.03 model risk",
+            "experimental": true
+          },
+          "featureSetVersion": "underlying-features-v1",
+          "rightsDecisionRef": "synthetic-fix@synthetic-fix@2026-11-24.1:ALLOW|display:synthetic-fix@synthetic-fix@2026-11-24.1:ALLOW",
+          "marketSnapshotRefs": [
+            "mock_alt:alt-mck-below-1300-mar27:no:29938140",
+            "mock:syn-mck-below-1300-mar27:no:29938140"
+          ]
+        },
+        "signalVersion": 1,
+        "strategyVersion": "probability-value-v1",
+        "featureSetVersion": "underlying-features-v1"
+      },
+      "sizing": {
+        "method": "Conservative capped sizing (no Kelly): quantity is user-requested and validated against caps",
+        "formula": "floor(min(maxPositionNotional, maxLossPerTrade, availableCash) / unitCost, step) = floor(200 / 0.413, 1)",
+        "bindingConstraint": "MAX_LOSS_PER_TRADE",
+        "maxQuantityWithinLimits": "484"
+      },
+      "research": {
+        "note": "Evidence is user-supplied. SYNODOS has not retrieved or verified these sources.",
+        "evidence": [],
+        "researchRunId": null
+      },
+      "strategy": {
+        "engine": "PROBABILITY",
+        "tradeType": "PROBABILITY_VALUE",
+        "initiation": "USER_MANUAL",
+        "strategyId": "synodos-probability-value",
+        "strategyVersion": "probability-value-v1"
+      },
+      "versions": {
+        "strategy": "synodos-probability-value@probability-value-v1",
+        "fillModel": "paper-book-walk-v1",
+        "riskService": "risk-service-v1",
+        "snapshotSchema": "tdr-snapshot-v1",
+        "probabilityModel": "threshold-lognormal-v1-experimental"
+      },
+      "decidedAt": "2026-12-03T09:00:30.000Z",
+      "liquidity": {
+        "spread": "0.04",
+        "asksTop": [
+          {
+            "price": "0.41",
+            "quantity": "589"
+          },
+          {
+            "price": "0.42",
+            "quantity": "919"
+          },
+          {
+            "price": "0.43",
+            "quantity": "244"
+          },
+          {
+            "price": "0.44",
+            "quantity": "264"
+          },
+          {
+            "price": "0.45",
+            "quantity": "147"
+          }
+        ],
+        "bestAsk": "0.41",
+        "bestBid": "0.37",
+        "bidsTop": [
+          {
+            "price": "0.37",
+            "quantity": "116"
+          },
+          {
+            "price": "0.36",
+            "quantity": "759"
+          },
+          {
+            "price": "0.35",
+            "quantity": "211"
+          },
+          {
+            "price": "0.34",
+            "quantity": "194"
+          },
+          {
+            "price": "0.33",
+            "quantity": "505"
+          }
+        ],
+        "imbalanceTop5": "-0.0957",
+        "bookProvenance": {
+          "source": "mock-fixtures-v1",
+          "sequence": "29938140",
+          "dataClass": "SYNTHETIC",
+          "receivedAt": "2026-12-03T09:00:30.000Z",
+          "sourceTimestamp": "2026-12-03T09:00:30.000Z"
+        },
+        "bookSnapshotId": "mock:syn-mck-below-1300-mar27:no:29938140",
+        "expectedFillRatio": "1.0000",
+        "expectedImpactPerUnit": "0"
+      },
+      "rationale": {
+        "summary": "Paper entry against signal dbad45ae-6e67-4d9d-a0e0-152129f7a3be v1 (PROBABILITY_VALUE) on mock: MCK index < 1,300.00 at 2027-03-31 16:00 UTC. SYNTHETIC data; experimental strategy.",
+        "confidence": {
+          "userStated": "LOW",
+          "dataQuality": "SYNTHETIC book received 2026-12-03T09:00:30.000Z; quote freshness check passed"
+        },
+        "reasonsFor": ["Conservative edge per unit after mock fees: 0.307654"],
+        "uncertainties": ["Model band 0.193730–0.279346"],
+        "reasonsAgainst": [
+          "Model and strategy are EXPERIMENTAL and not calibrated against outcomes",
+          "Data is SYNTHETIC; fills are simulated"
+        ],
+        "userAssumptions": ["Paper simulation only", "Match grade EXACT"],
+        "systemAssumptions": [
+          "Market data class: SYNTHETIC — generated by the mock adapter, not real market data.",
+          "Paper fill model paper-book-walk-v1: taker fills walk the decision-time book; no queue position, adverse selection or book evolution is modelled.",
+          "Fee schedule mock-synthetic-fees@2026-11-22.1: SYNTHETIC — illustrative only; not any venue’s published fee schedule.",
+          "Spread and depth impact are embedded in the expected fill price and are not charged a second time in net EV.",
+          "Market price is a probability proxy, not a fair probability."
+        ]
+      },
+      "conditions": {
+        "exit": "Exit when the bid reaches the central model probability (edge converged); Hold no longer than 1 h before the observation instant",
+        "stop": "Invalidated if the conservative edge after fees turns negative on a later evaluation; Stop: exit if the bid falls 0.10 below the entry price; Invalidated if the reference series becomes stale or unusable",
+        "entry": "Buy NO only at or below the conservative model probability minus 0.02, before venue fees; each venue's action applies its own fees, spread and depth",
+        "stopLossPrice": null,
+        "maxHoldSeconds": null,
+        "takeProfitPrice": null
+      },
+      "instrument": {
+        "venue": "mock",
+        "tickSize": "0.01",
+        "outcomeId": "no",
+        "outcomeLabel": "No",
+        "payoutIfTrue": "1",
+        "venueOutcomeId": "syn-mck-below-1300-mar27-no"
+      },
+      "simulation": {
+        "label": "PAPER / SIMULATED",
+        "fillModel": "paper-book-walk-v1",
+        "depthHaircut": "1",
+        "simulatedLatencyMs": 250
+      },
+      "unavailable": [
+        {
+          "field": "research.researchRunId",
+          "reason": "No research provider is integrated in Sprint 0; evidence is user-supplied and unverified."
+        },
+        {
+          "field": "research.evidence",
+          "reason": "No evidence supplied by the user."
+        },
+        {
+          "field": "versions.probabilityModel",
+          "reason": "No probability model exists yet; any probability is a user estimate."
+        }
+      ],
+      "expectedValue": {
+        "netEv": "3.07654",
+        "scalp": null,
+        "method": "p × payout × Q_filled − Σ executable ask slices − fees",
+        "grossEv": "3.10654",
+        "grossEdgePerUnit": "0.310654",
+        "netEvPerFilledUnit": "0.307654",
+        "costsChargedInNetEv": ["VENUE_TAKER"],
+        "breakEvenProbability": "0.413000"
+      },
+      "marketImplied": {
+        "note": "Price proxies only. The executable ask, not the midpoint, is used in EV.",
+        "midProxy": "0.39",
+        "bestAskProxy": "0.41"
+      },
+      "schemaVersion": "tdr-snapshot-v1",
+      "identification": {
+        "mode": "PAPER",
+        "userId": "3bbc4f7e-7cba-4d52-bb2f-04abfe697a8b",
+        "reportId": "57066847-8b69-4ef9-b75d-b239a697229e",
+        "decisionId": "e7218421-82c9-4c47-8f1f-af3f454e75d2"
+      },
+      "estimatedProbability": {
+        "note": "Conservative bound of the EXPERIMENTAL, uncalibrated SYNODOS signal model (frozen signal version below). Not a calibrated forecast.",
+        "value": "0.720654",
+        "source": "SIGNAL_MODEL_EXPERIMENTAL",
+        "uncertaintyLow": "0.720654",
+        "uncertaintyHigh": "0.80627"
+      }
+    }
+  }
+}

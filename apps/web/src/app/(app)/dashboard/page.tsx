@@ -132,7 +132,9 @@ export default function DashboardPage() {
                 <li key={d.decisionId} className="row">
                   <StatusBadge status={d.decision} />
                   <span>
-                    {d.purpose} · {d.engine} · {d.marketId}
+                    <Link href={`/decisions/${d.decisionId}`}>
+                      {d.purpose} · {d.engine} · {d.marketId}
+                    </Link>
                   </span>
                   {d.reasonCodes.length > 0 && (
                     <span className="small muted">{d.reasonCodes.join(', ')}</span>

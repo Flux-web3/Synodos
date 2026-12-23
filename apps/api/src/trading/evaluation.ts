@@ -23,6 +23,7 @@ import {
   type ProbabilityEntryEvaluation,
   type RightsDecision,
   type RiskDecision,
+  type RiskInput,
   type RiskPolicy,
   type ScalpRoundTripEvaluation,
   type SizingResult,
@@ -47,6 +48,8 @@ export interface MarketContext {
   book: OrderBookSnapshot;
   feeSchedule: FeeSchedule;
   profile: OrderCapabilityProfile;
+  /** The other outcome's book, only when asked for. Never rejects; null when it cannot be read. */
+  otherBook: Promise<OrderBookSnapshot | null>;
 }
 
 /** Fetch everything a decision needs from the provider, with explicit timeouts. */
@@ -55,18 +58,27 @@ export async function loadMarketContext(
   timeoutMs: number,
   marketId: string,
   outcomeId: string,
+  opts: { otherSide?: boolean } = {},
 ): Promise<MarketContext> {
   try {
     const market = await withTimeout(provider.venue, timeoutMs, () => provider.getMarket(marketId));
     if (!market) throw new AppError('NOT_FOUND', 404, 'Market not found');
     const outcome = market.outcomes.find((o) => o.outcomeId === outcomeId);
     if (!outcome) throw new AppError('NOT_FOUND', 404, 'Outcome not found');
+    // Read at the same time as the rest, but a failure here must not fail the trade.
+    const others = market.outcomes.filter((o) => o.outcomeId !== outcomeId);
+    const otherBook =
+      opts.otherSide && others.length === 1
+        ? withTimeout(provider.venue, timeoutMs, async () =>
+            provider.getOrderBook(marketId, others[0]!.outcomeId),
+          ).catch(() => null)
+        : Promise.resolve(null);
     const [book, feeSchedule, profile] = await Promise.all([
       withTimeout(provider.venue, timeoutMs, () => provider.getOrderBook(marketId, outcomeId)),
       withTimeout(provider.venue, timeoutMs, () => provider.getFeeSchedule(marketId)),
       withTimeout(provider.venue, timeoutMs, () => provider.getCapabilityProfile(marketId)),
     ]);
-    return { market, outcome, book, feeSchedule, profile };
+    return { market, outcome, book, feeSchedule, profile, otherBook };
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (err instanceof MarketNotFoundError)
@@ -122,6 +134,8 @@ export interface EntryEvaluation {
   account: { cash: string; marketExposure: string; realizedToday: string };
   portfolio: PortfolioRow;
   policy: RiskPolicy;
+  /** Exactly what the risk service was given. */
+  riskInput: RiskInput;
   risk: RiskDecision;
 }
 
@@ -154,6 +168,7 @@ export async function evaluateEntry(
   },
   userId: string,
   input: EntryInput,
+  opts: { otherSide?: boolean } = {},
 ): Promise<EntryEvaluation> {
   const quantity = dec(input.quantity);
   const limitPrice = dec(input.limitPrice);
@@ -170,6 +185,7 @@ export async function evaluateEntry(
     deps.providerTimeoutMs,
     input.marketId,
     input.outcomeId,
+    opts,
   );
   const now = deps.now();
   const order: OrderRequest = {
@@ -247,46 +263,44 @@ export async function evaluateEntry(
         })
       : null;
 
-  const risk = evaluateRisk(
-    {
-      mode: 'PAPER',
-      engine: input.engine,
-      now,
-      market: {
-        status: ctx.market.status,
-        instrumentFamily: ctx.market.instrumentFamily,
-        closeTime: new Date(ctx.market.closeTime),
-      },
-      bookReceivedAt: new Date(ctx.book.provenance.receivedAt),
-      dataRights: rights,
-      capability,
-      feeScheduleKnown,
-      evaluation:
-        filled && expectedCost
-          ? {
-              requestedQuantity: quantity,
-              expectedFillQuantity: filled,
-              expectedCost,
-              // Long binary exposure: worst case is the full entry cost (contract settles at zero).
-              maxLoss: probability ? probability.maxLoss : expectedCost,
-              spread: metrics.spread,
-              netEvPerFilledUnit: probability ? probability.netEvPerFilledUnit : null,
-            }
-          : null,
-      exitPlan: {
-        thesisInvalidation: input.engine === 'PROBABILITY' ? input.exitConditions : null,
-        takeProfit: input.scalp ? dec(input.scalp.targetExitPrice) : null,
-        stopLoss: input.scalp ? dec(input.scalp.stopExitPrice) : null,
-        maxHoldSeconds: input.scalp?.maxHoldSeconds ?? null,
-      },
-      account: {
-        availableCash: dec(account.cash),
-        marketExposure: dec(account.marketExposure),
-        realizedPnlToday: dec(account.realizedToday),
-      },
+  const riskInput: RiskInput = {
+    mode: 'PAPER',
+    engine: input.engine,
+    now,
+    market: {
+      status: ctx.market.status,
+      instrumentFamily: ctx.market.instrumentFamily,
+      closeTime: new Date(ctx.market.closeTime),
     },
-    policy,
-  );
+    bookReceivedAt: new Date(ctx.book.provenance.receivedAt),
+    dataRights: rights,
+    capability,
+    feeScheduleKnown,
+    evaluation:
+      filled && expectedCost
+        ? {
+            requestedQuantity: quantity,
+            expectedFillQuantity: filled,
+            expectedCost,
+            // Long binary exposure: worst case is the full entry cost (contract settles at zero).
+            maxLoss: probability ? probability.maxLoss : expectedCost,
+            spread: metrics.spread,
+            netEvPerFilledUnit: probability ? probability.netEvPerFilledUnit : null,
+          }
+        : null,
+    exitPlan: {
+      thesisInvalidation: input.engine === 'PROBABILITY' ? input.exitConditions : null,
+      takeProfit: input.scalp ? dec(input.scalp.targetExitPrice) : null,
+      stopLoss: input.scalp ? dec(input.scalp.stopExitPrice) : null,
+      maxHoldSeconds: input.scalp?.maxHoldSeconds ?? null,
+    },
+    account: {
+      availableCash: dec(account.cash),
+      marketExposure: dec(account.marketExposure),
+      realizedPnlToday: dec(account.realizedToday),
+    },
+  };
+  const risk = evaluateRisk(riskInput, policy);
 
   return {
     now,
@@ -302,6 +316,7 @@ export async function evaluateEntry(
     account,
     portfolio,
     policy,
+    riskInput,
     risk,
   };
 }

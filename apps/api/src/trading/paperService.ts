@@ -132,6 +132,18 @@ const ExecutionPayload = z.object({
 });
 type ExecutionPayload = z.infer<typeof ExecutionPayload>;
 
+/** Extra wait for the other outcome's book once the trade itself is ready. It informs the report only. */
+const OTHER_SIDE_GRACE_MS = 250;
+async function within<T>(value: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)));
+  try {
+    return await Promise.race([value, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type Collected =
   { kind: 'DONE'; sim: SimulationResult; reportStatus: string } | { kind: 'SIMULATION_ERROR' };
 
@@ -254,12 +266,27 @@ export class PaperTradingService {
         );
     }
 
-    const e = await evaluateEntry(this.evalDeps(), userId, {
-      ...req,
-      probability: req.probability ? { value: req.probability.value } : null,
-      exitConditions: req.rationale.exitConditions,
-    });
-    const evaluationJson = serializeEvaluation(e);
+    const e = await evaluateEntry(
+      this.evalDeps(),
+      userId,
+      {
+        ...req,
+        probability: req.probability ? { value: req.probability.value } : null,
+        exitConditions: req.rationale.exitConditions,
+      },
+      { otherSide: true },
+    );
+    const evaluationJson = {
+      ...serializeEvaluation(e),
+      // Which signal the inputs come from: the decision page applies the current rights of its sources.
+      ...(signal && {
+        signal: {
+          signalId: signal.signalId,
+          signalVersion: signal.signalVersion,
+          actionId: signal.actionId,
+        },
+      }),
+    };
     const decisionId = randomUUID();
     const base = {
       id: decisionId,
@@ -313,6 +340,7 @@ export class PaperTradingService {
       ids: { reportId, decisionId, userId },
       assumptions: this.d.assumptions,
       signal,
+      otherBook: await within(e.ctx.otherBook, OTHER_SIDE_GRACE_MS),
     });
     const hash = snapshotHash(snapshot);
     const reserved = e.expectedCost!;

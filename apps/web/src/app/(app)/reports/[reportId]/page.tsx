@@ -1,22 +1,25 @@
 'use client';
 
+import Link from 'next/link';
 import { use, useEffect } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
 import {
   ErrorNotice,
+  KV,
   Loading,
   PaperBadge,
   RiskChecks,
   StatusBadge,
   TableScroll,
 } from '@/components/ui';
-import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
+import { dateTime, duration, fmt, money, pct, signClass } from '@/lib/format';
 import { unpricedText } from '@/lib/portfolio';
 import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 interface Snapshot {
+  schemaVersion: string;
   /** Present when the entry was made against a published signal version. */
   signal?: {
     signalId: string;
@@ -166,6 +169,48 @@ interface Snapshot {
   unavailable: { field: string; reason: string }[];
 }
 
+interface Measure {
+  value: string;
+  unit: string;
+  source: string;
+}
+
+/** Added in snapshot version 2; absent from reports stored before it. */
+interface SnapshotV2 {
+  exitBuffer: null | {
+    seconds: number;
+    policyVersion: number;
+    marketClosesAt: string;
+    latestAllowedExitAt: string;
+    plannedLatestExitAt: string;
+  };
+  marketSignals: { momentum: Measure | null; volatility: Measure | null };
+  alternativeSide: null | {
+    outcomeLabel: string;
+    bookSnapshotId: string;
+    bestBid: string | null;
+    bestAsk: string;
+    requestedQuantity: string;
+    executableQuantity: string;
+    executableAveragePrice: string;
+    expectedFees: string;
+    probability: { value: string; basis: string } | null;
+    netEv: string | null;
+    netEvPerUnit: string | null;
+  };
+  noTrade: {
+    thresholds: {
+      code: string;
+      unit: ThresholdUnit;
+      actual: string;
+      comparison: 'AT_MOST' | 'AT_LEAST' | 'BELOW' | 'ABOVE';
+      threshold: string;
+      margin: string;
+    }[];
+  };
+}
+type ThresholdUnit = 'MS' | 'SECONDS' | 'RATIO' | 'PRICE' | 'USD';
+
 interface ReportView {
   report: {
     reportId: string;
@@ -179,7 +224,7 @@ interface ReportView {
   integrity: { status: string; storedHash: string; recomputedHash: string; schemaVersion: string };
   /** Current rights for signal-derived content (null for workspace trades). */
   signalRights?: { allowed: boolean; uses: string[]; reasonCodes: string[] } | null;
-  preTrade: Snapshot;
+  preTrade: Snapshot & Partial<SnapshotV2>;
   execution: {
     orders: {
       id: string;
@@ -259,8 +304,163 @@ interface ReportView {
     phase: string;
     actor: string;
     occurred_at: string;
-    payload: Record<string, unknown>;
+    links: { kind: 'SECTION' | 'ORDER' | 'FILL' | 'DECISION'; id: string }[];
   }[];
+}
+
+const NOT_IN_V1 = 'Not recorded in this report version.';
+
+const COMPARISON = { AT_MOST: 'at most', AT_LEAST: 'at least', BELOW: 'below', ABOVE: 'above' };
+function inUnit(value: string, unit: ThresholdUnit): string {
+  if (unit === 'USD') return money(value);
+  if (unit === 'RATIO') return pct(value);
+  if (unit === 'PRICE') return fmt(value, 4);
+  return unit === 'SECONDS' ? duration(value) : `${fmt(value, 0)} ms`;
+}
+
+const LINK_TEXT: Record<string, string> = {
+  snapshot: 'Snapshot',
+  evidence: 'Evidence',
+  estimate: 'Estimate',
+  intent: 'Order intent',
+  risk: 'Risk checks',
+  settlement: 'Settlement',
+};
+function TimelineLinks({ links }: { links: ReportView['timeline'][number]['links'] }) {
+  if (!links.length) return <>—</>;
+  return (
+    <span className="row">
+      {links.map((l) =>
+        l.kind === 'DECISION' ? (
+          <Link key={l.kind + l.id} href={`/decisions/${l.id}`}>
+            Decision
+          </Link>
+        ) : l.kind === 'SECTION' ? (
+          <a key={l.kind + l.id} href={`#${l.id}`}>
+            {LINK_TEXT[l.id] ?? l.id}
+          </a>
+        ) : (
+          <a key={l.kind + l.id} href={`#${l.kind.toLowerCase()}-${l.id}`}>
+            {l.kind === 'ORDER' ? 'Order' : 'Fill'}
+          </a>
+        ),
+      )}
+    </span>
+  );
+}
+
+/** Why the other outcome, or no trade at all, was not chosen (SYN-53). Recorded facts only. */
+function Alternatives({ s }: { s: ReportView['preTrade'] }) {
+  const missing = (field: string) =>
+    s.schemaVersion === 'tdr-snapshot-v1'
+      ? NOT_IN_V1
+      : `Unavailable: ${s.unavailable.find((u) => u.field === field)?.reason ?? 'no reason recorded.'}`;
+  const other = s.alternativeSide;
+  const measure = (m: Measure | null | undefined, field: string) =>
+    m ? (
+      <>
+        {m.value} {m.unit.toLowerCase()} <span className="small muted">{m.source}</span>
+      </>
+    ) : (
+      <span className="muted">{missing(field)}</span>
+    );
+  return (
+    <section className="card" id="alternatives" data-testid="alternatives">
+      <h3>The other outcome</h3>
+      {other ? (
+        <KV
+          items={[
+            ['Outcome', other.outcomeLabel],
+            ['Best bid / ask', `${fmt(other.bestBid, 3)} / ${fmt(other.bestAsk, 3)}`],
+            [
+              'Executable',
+              `${fmt(other.executableQuantity, 0)} of ${fmt(other.requestedQuantity, 0)} @ ${fmt(other.executableAveragePrice, 4)}`,
+            ],
+            ['Expected fees', money(other.expectedFees)],
+            [
+              'Probability',
+              other.probability
+                ? `${pct(other.probability.value)} (${other.probability.basis})`
+                : '—',
+            ],
+            [
+              'Net EV',
+              other.netEv ? (
+                <span className={signClass(other.netEv)}>
+                  {money(other.netEv)} ({fmt(other.netEvPerUnit, 4)} per contract)
+                </span>
+              ) : (
+                <span className="muted">{missing('alternativeSide.netEv')}</span>
+              ),
+            ],
+          ]}
+        />
+      ) : (
+        <p className="muted">{missing('alternativeSide')}</p>
+      )}
+      <h3>Not trading</h3>
+      {s.noTrade ? (
+        <>
+          <p className="small muted">
+            No trade would have been the result if any of these limits had not been met.
+          </p>
+          <TableScroll label="Limits the trade had to pass">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Limit</th>
+                  <th scope="col" className="num">
+                    At decision
+                  </th>
+                  <th scope="col" className="num">
+                    Required
+                  </th>
+                  <th scope="col" className="num">
+                    Margin
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.noTrade.thresholds.map((x) => (
+                  <tr key={x.code}>
+                    <td>{x.code}</td>
+                    <td className="num">{inUnit(x.actual, x.unit)}</td>
+                    <td className="num">
+                      {COMPARISON[x.comparison]} {inUnit(x.threshold, x.unit)}
+                    </td>
+                    <td className="num">{inUnit(x.margin, x.unit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        </>
+      ) : (
+        <p className="muted">{NOT_IN_V1}</p>
+      )}
+      <h3>Exit buffer before close</h3>
+      {s.exitBuffer ? (
+        <KV
+          items={[
+            ['Buffer', `${Math.round(s.exitBuffer.seconds / 60)} min`],
+            ['Risk policy', `v${s.exitBuffer.policyVersion}`],
+            ['Latest allowed exit', dateTime(s.exitBuffer.latestAllowedExitAt)],
+            ['Latest planned exit', dateTime(s.exitBuffer.plannedLatestExitAt)],
+            ['Market closes', dateTime(s.exitBuffer.marketClosesAt)],
+          ]}
+        />
+      ) : (
+        <p className="muted">{missing('exitBuffer')}</p>
+      )}
+      <h3>Market movement</h3>
+      <KV
+        items={[
+          ['Momentum', measure(s.marketSignals?.momentum, 'marketSignals.momentum')],
+          ['Volatility', measure(s.marketSignals?.volatility, 'marketSignals.volatility')],
+        ]}
+      />
+    </section>
+  );
 }
 
 const List = ({ items }: { items: string[] }) =>
@@ -284,6 +484,12 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
     const timer = setInterval(() => reload(), 2_000);
     return () => clearInterval(timer);
   }, [pending, reload]);
+  // A link such as /reports/…#order-… arrives before the report is loaded.
+  const loaded = !!data;
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (loaded && id) document.getElementById(id)?.scrollIntoView();
+  }, [loaded]);
   if (loading && !data)
     return (
       <>
@@ -453,9 +659,9 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         </section>
       )}
 
-      <h2>Pre-trade decision (frozen {dateTime(s.decidedAt)})</h2>
+      <h2 id="snapshot">Pre-trade decision (frozen {dateTime(s.decidedAt)})</h2>
       <div className="grid grid-2">
-        <section className="card">
+        <section className="card" id="estimate">
           <h3>Probability</h3>
           <dl className="kv">
             <div className="sr-contents">
@@ -634,6 +840,11 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <List items={s.rationale.userAssumptions} />
           <h3>System assumptions</h3>
           <List items={s.rationale.systemAssumptions} />
+          <h3 id="intent">Order intent</h3>
+          <p>
+            {s.order.side} {fmt(s.order.requestedQuantity, 0)} {s.instrument.outcomeLabel} at{' '}
+            {s.order.limitPrice} or better · {s.order.orderType} · {s.order.timeInForce}
+          </p>
           <h3>Conditions</h3>
           <dl className="kv">
             <div className="sr-contents">
@@ -658,7 +869,9 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         </section>
       </div>
 
-      <section className="card">
+      <Alternatives s={s} />
+
+      <section className="card" id="evidence">
         <h3>Evidence</h3>
         <p className="small muted">{s.research.note}</p>
         {s.research.evidence.length ? (
@@ -686,9 +899,12 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         )}
       </section>
 
-      <section className="card">
+      <section className="card" id="risk">
         <h3>Risk controls at entry</h3>
         <RiskChecks checks={s.risk.checks} />
+        <p>
+          <Link href={`/decisions/${s.identification.decisionId}`}>Open the risk decision</Link>
+        </p>
         <p className="small muted">
           Risk policy {s.risk.policyId.slice(0, 8)}… v{s.risk.policyVersion} ·{' '}
           {s.risk.serviceVersion} · data rights {s.risk.dataRights.outcome} (
@@ -755,7 +971,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             </thead>
             <tbody>
               {x.orders.map((o) => (
-                <tr key={o.id}>
+                <tr key={o.id} id={`order-${o.id}`}>
                   <td>{o.purpose}</td>
                   <td>
                     {o.side} · {o.time_in_force}
@@ -795,7 +1011,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             </thead>
             <tbody>
               {x.fills.map((f) => (
-                <tr key={f.id}>
+                <tr key={f.id} id={`fill-${f.id}`}>
                   <td>{dateTime(f.occurred_at)}</td>
                   <td>{f.purpose}</td>
                   <td>{f.side}</td>
@@ -832,7 +1048,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
 
       <h2>Post-trade</h2>
       {post.settlement && (post.settlement.resolution || post.settlement.records.length > 0) && (
-        <section className="card" data-testid="settlement">
+        <section className="card" id="settlement" data-testid="settlement">
           <h3>
             Settlement <span className="badge badge-warn">{post.settlement.label}</span>
           </h3>
@@ -922,6 +1138,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                 <th scope="col">Phase</th>
                 <th scope="col">Event</th>
                 <th scope="col">Actor</th>
+                <th scope="col">Goes to</th>
               </tr>
             </thead>
             <tbody>
@@ -933,7 +1150,10 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                     <span className="badge badge-neutral">{e.phase.replace('_', '-')}</span>
                   </td>
                   <td>{e.event_type}</td>
-                  <td className="small mono">{e.actor.startsWith('user:') ? 'you' : e.actor}</td>
+                  <td className="small mono">{e.actor === 'user' ? 'you' : e.actor}</td>
+                  <td>
+                    <TimelineLinks links={e.links} />
+                  </td>
                 </tr>
               ))}
             </tbody>

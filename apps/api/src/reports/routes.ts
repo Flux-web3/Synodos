@@ -10,6 +10,7 @@ import {
   VERSION_NEEDS_STRATEGY,
   versionNeedsStrategy,
 } from './history';
+import { readDecision, readDecisions } from './decisions';
 import type { ReportService } from './service';
 
 const ListQuery = HistoryFilter.extend({
@@ -27,9 +28,18 @@ const ListQuery = HistoryFilter.extend({
     message: 'use either cursor or offset',
   });
 const ExportQuery = HistoryFilter.strict().refine(versionNeedsStrategy, VERSION_NEEDS_STRATEGY);
+const DecisionQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z.string().max(512).optional(),
+});
 const IdParam = z.object({ reportId: z.uuid() });
 
-export function registerReportRoutes(app: FastifyInstance, svc: ReportService, db: Db): void {
+export function registerReportRoutes(
+  app: FastifyInstance,
+  svc: ReportService,
+  db: Db,
+  now: () => Date,
+): void {
   const guard = { preHandler: requireAuth };
   app.get('/reports', guard, async (req) => {
     const userId = authOf(req).user.id;
@@ -42,11 +52,12 @@ export function registerReportRoutes(app: FastifyInstance, svc: ReportService, d
       ...(facets === 'true' && { facets: await readHistoryFacets(db, userId) }),
     };
   });
-  app.get('/decisions', guard, async (req) => {
-    const { limit } = z
-      .object({ limit: z.coerce.number().int().min(1).max(200).default(50) })
-      .parse(req.query);
-    return { items: await svc.decisions(authOf(req).user.id, limit) };
+  app.get('/decisions', guard, async (req) =>
+    readDecisions(db, authOf(req).user.id, DecisionQuery.parse(req.query)),
+  );
+  app.get('/decisions/:decisionId', guard, async (req) => {
+    const { decisionId } = z.object({ decisionId: z.uuid() }).parse(req.params);
+    return readDecision(db, authOf(req).user.id, decisionId, now());
   });
   app.get('/reports/export.csv', guard, async (req, reply) => {
     const userId = authOf(req).user.id;

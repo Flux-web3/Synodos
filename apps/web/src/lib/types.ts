@@ -219,6 +219,83 @@ export interface DecisionItem {
   classification: string;
 }
 
+/** One stored decision. Parts the current data rights do not permit showing are null. */
+export interface DecisionDetail extends DecisionItem {
+  question: string;
+  venue: string;
+  orderId: string | null;
+  riskServiceVersion: string | null;
+  checks: RiskCheck[];
+  inputs: {
+    quantity?: string | null;
+    limitPrice?: string;
+    timeInForce?: string;
+    probability?: null | {
+      value: string;
+      source: string;
+      uncertaintyLow: string | null;
+      uncertaintyHigh: string | null;
+    };
+    scalp?: null | {
+      targetExitPrice: string;
+      stopExitPrice: string;
+      maxHoldSeconds: number;
+      finalOutcomeProbability: string | null;
+      signalDescription: string;
+    };
+    rationale?: null | {
+      summary: string;
+      reasonsFor: string[];
+      reasonsAgainst: string[];
+      entryConditions: string;
+      exitConditions: string;
+      stopConditions: string;
+    };
+    reason?: string;
+    note?: string | null;
+  };
+  evaluation: {
+    evaluatedAt?: string;
+    outcome?: { label: string };
+    book?: null | {
+      snapshotId: string;
+      receivedAt: string;
+      bestBid: string | null;
+      bestAsk: string | null;
+      spread: string | null;
+      bids: Level[];
+      asks: Level[];
+    };
+    probability?: null | {
+      expectedFillQuantity: string;
+      expectedAveragePrice: string | null;
+      expectedNotional: string;
+      expectedFeesTotal: string;
+      netEv: string;
+      netEvPerFilledUnit: string | null;
+      maxLoss: string;
+    };
+    scalp?: null | {
+      expectedFillQuantity: string;
+      entryAveragePrice: string | null;
+      entryCost: string;
+      netAtTarget: string | null;
+      netAtStop: string | null;
+      breakEvenExitPrice: string | null;
+    };
+    sizing?: null | { maxQuantityWithinLimits: string | null; bindingConstraint: string };
+    account?: null | { cash: string; marketExposure: string; realizedToday: string };
+    feeSchedule?: { scheduleId: string; version: string; status: string };
+    capability?: { profileId: string; version: string };
+    dataRights?: { outcome: string };
+    bookSnapshotId?: string;
+    expectedExitQuantity?: string | null;
+    expectedAveragePrice?: string | null;
+  };
+  priceDisplay: { allowed: boolean };
+  signalRights: { allowed: boolean } | null;
+}
+
 /** One row of a portfolio breakdown. `null` P&L = at least one open position has no usable price. */
 export interface PortfolioGroup {
   key: string | null;

@@ -4,7 +4,9 @@ import { BookLevel, CanonicalMarket } from './market';
 import { EvidenceInput } from './trade';
 import { Engine, Initiation, TradeType } from '../strategy/tradeTypes';
 
-export const REPORT_SCHEMA_VERSION = 'tdr-snapshot-v1';
+export const REPORT_SCHEMA_V1 = 'tdr-snapshot-v1';
+/** Written by new reports. v1 reports stay readable and are never rewritten, so their hashes stay valid. */
+export const REPORT_SCHEMA_VERSION = 'tdr-snapshot-v2';
 
 const FeeLineJson = z.object({ type: z.string(), amount: DecimalString, basis: z.string() });
 const RiskCheckJson = z.object({ code: z.string(), passed: z.boolean(), detail: z.string() });
@@ -34,8 +36,8 @@ export const SignalSnapshotRef = z.object({
 });
 export type SignalSnapshotRef = z.infer<typeof SignalSnapshotRef>;
 
-export const DecisionSnapshot = z.object({
-  schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
+export const DecisionSnapshotV1 = z.object({
+  schemaVersion: z.literal(REPORT_SCHEMA_V1),
   /** Present when the entry was made against a published signal version (absent for workspace trades). */
   signal: SignalSnapshotRef.optional(),
   // 1. identification
@@ -204,4 +206,67 @@ export const DecisionSnapshot = z.object({
   /** Required report fields with no data at decision time — flagged, never silently omitted. */
   unavailable: z.array(z.object({ field: z.string(), reason: z.string() })),
 });
+
+/** A market measure taken from the signal the trade was opened against. */
+const SignalMeasure = z.object({ value: DecimalString, unit: z.string(), source: z.string() });
+
+/**
+ * v2 adds what SYN-53 asks for. A null field always has an entry in `unavailable` that says why.
+ */
+export const DecisionSnapshotV2 = DecisionSnapshotV1.extend({
+  schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
+  /** Scalps: how long before the market closes the position must be gone. */
+  exitBuffer: Nullable(
+    z.object({
+      seconds: z.number().int().nonnegative(),
+      policyId: z.string(),
+      policyVersion: z.number().int(),
+      marketClosesAt: IsoDateTime,
+      latestAllowedExitAt: IsoDateTime,
+      plannedLatestExitAt: IsoDateTime,
+    }),
+  ),
+  marketSignals: z.object({
+    momentum: Nullable(SignalMeasure),
+    volatility: Nullable(SignalMeasure),
+  }),
+  /** What buying the other outcome instead would have cost, for the same quantity. Not a recommendation. */
+  alternativeSide: Nullable(
+    z.object({
+      outcomeId: z.string(),
+      outcomeLabel: z.string(),
+      bookSnapshotId: z.string(),
+      bookProvenance: Provenance,
+      bestBid: Nullable(DecimalString),
+      bestAsk: DecimalString,
+      asksTop: z.array(BookLevel),
+      requestedQuantity: DecimalString,
+      executableQuantity: DecimalString,
+      executableAveragePrice: DecimalString,
+      expectedFees: DecimalString,
+      probability: Nullable(z.object({ value: DecimalString, basis: z.string() })),
+      netEv: Nullable(DecimalString),
+      netEvPerUnit: Nullable(DecimalString),
+    }),
+  ),
+  /** Not trading was the outcome unless every threshold was passed. `margin` is the room that was left. */
+  noTrade: z.object({
+    thresholds: z.array(
+      z.object({
+        code: z.string(),
+        unit: z.enum(['MS', 'SECONDS', 'RATIO', 'PRICE', 'USD']),
+        actual: DecimalString,
+        comparison: z.enum(['AT_MOST', 'AT_LEAST', 'BELOW', 'ABOVE']),
+        threshold: DecimalString,
+        margin: DecimalString,
+      }),
+    ),
+  }),
+});
+export type DecisionSnapshotV2 = z.infer<typeof DecisionSnapshotV2>;
+
+export const DecisionSnapshot = z.discriminatedUnion('schemaVersion', [
+  DecisionSnapshotV1,
+  DecisionSnapshotV2,
+]);
 export type DecisionSnapshot = z.infer<typeof DecisionSnapshot>;

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, REASON_TEXT } from '@/lib/api';
 
@@ -81,6 +82,10 @@ export function ErrorNotice({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error instanceof ApiError ? error : null;
   const codes = e ? reasonCodesOf(e.details) : [];
+  const decisionId =
+    e?.code === 'RISK_REJECTED' && e.details && typeof e.details === 'object'
+      ? (e.details as { decisionId?: string }).decisionId
+      : undefined;
   const fields =
     e?.code === 'VALIDATION_FAILED' && Array.isArray(e.details)
       ? (e.details as { path: string; message: string }[])
@@ -96,6 +101,11 @@ export function ErrorNotice({ error }: { error: unknown }) {
             </li>
           ))}
         </ul>
+      )}
+      {decisionId && (
+        <p>
+          <Link href={`/decisions/${decisionId}`}>See every check and input of this decision</Link>
+        </p>
       )}
       {fields.length > 0 && (
         <ul>
