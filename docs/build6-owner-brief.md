@@ -1,6 +1,10 @@
 # Build 6 — owner decisions
 
-**22 Dec 2026, for PR #11.** No decision has been taken, no limit set, nothing merged or deployed. All measurements are local
+> **Decided on 22 Dec 2026:** 1 accepted; 2 `paper:exec` stays at 8; 3 `paper:settlement` = 2 where a separate worker runs.
+> **Still open:** 4 (proposition ceiling) and 5 (merge). Current status:
+> [release handover](ops/build6-release-handover.md). The rest of this page is the evidence behind the decisions.
+
+**22 Dec 2026, for PR #11.** No limit has been set, nothing merged or deployed. All measurements are local
 and SYNTHETIC (one 4-vCPU container). Synthetic outcomes test the mechanics only: they say nothing about real forecasting
 performance.
 
@@ -23,7 +27,7 @@ and records fills, ledger, position and its own acknowledgement in one transacti
 
 | If accepted | Consequence |
 | --- | --- |
-| A crash cannot lose or duplicate a fill | tested: crash before, during and after commit; stale worker |
+| A crash cannot duplicate a fill or lose a recorded one | tested, including killed processes. An order held by a killed process expires unfilled with the default lease ([paper-loop.md](paper-loop.md) §2) |
 | The API may answer **202 queued** instead of 201 | every client must poll the report; the web app does |
 | A failed recording is retried | the order stays AUTHORIZED; it no longer becomes UNKNOWN with a 500 |
 | An order not run within 60 s expires unfilled | `ORDER_AUTHORIZED_TTL_MS`; the reservation is released |
@@ -71,7 +75,7 @@ settlement speed.
 
 **Assumed:** a dedicated worker with 4 slots. The planned serverless hosting has none (§4).
 
-To apply after your decision, per environment (audited; takes effect at the next claim):
+To apply at deployment, per environment (audited; takes effect at the next claim):
 ```bash
 pnpm --filter @synodos/api admin:jobs set-limit paper:settlement 2
 ```

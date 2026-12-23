@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { fmt, money, pct, signClass } from '@/lib/format';
 import type { MarketDetail, MarketListItem, Preview } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
+import { SharedOffers } from './SharedOffers';
 import { RiskChecks, StatusBadge } from './ui';
 
 export interface EvidenceRow {
@@ -417,6 +418,7 @@ export function ProbabilityPreviewPanel({ preview }: { preview: Preview }) {
         impact ({fmt(p.impactPerUnit, 4)}/contract) are already inside the fill price and are not
         charged twice.
       </p>
+      <SharedOffers taken={preview.book.takenAsks} />
       {preview.sizing && (
         <p className="small">
           Largest size within your risk caps:{' '}
@@ -478,6 +480,7 @@ export function ScalpPreviewPanel({ preview }: { preview: Preview }) {
           </div>
         </dl>
       </div>
+      <SharedOffers taken={preview.book.takenAsks} />
       <ul className="small muted">
         {s.assumptions.map((a) => (
           <li key={a}>{a}</li>

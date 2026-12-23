@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { showTriggeredSignal, signalCard, signalLink } from './fixtures';
+import { enterableNow, showTriggeredSignal, signalCard, signalLink } from './fixtures';
 
 const PASSWORD = 'correct horse battery staple';
 const email = () => `e2e-sig-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
@@ -41,9 +41,10 @@ async function openSignalsUntil(page: Page, filter: string, title: RegExp, searc
 test('signal → per-venue comparison → paper entry → Trade Decision Report with the frozen signal', async ({
   page,
 }) => {
+  test.setTimeout(240_000);
   const errors = watchConsole(page);
   await register(page);
-  const signal = await showTriggeredSignal(page, 'EQUIVALENT');
+  const signal = await showTriggeredSignal(page, 'EQUIVALENT', enterableNow(page));
   await expect(page.getByText('Experimental, synthetic, paper only.')).toBeVisible();
   await expect(signalCard(page, signal)).toContainText('Probability / value');
   await expect(signalLink(page, signal)).toHaveText(signal.title);
@@ -70,6 +71,24 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
   await expect(frozen).toContainText('PROBABILITY_VALUE');
   await expect(frozen).toContainText(signal.listingId);
   await expect(page.getByText('SIGNAL_MODEL_EXPERIMENTAL').first()).toBeVisible();
+  // What came from the signal is not presented as the reader's own opinion.
+  await expect(page.getByRole('heading', { name: 'Assumptions of the signal' })).toBeVisible();
+  await expect(page.getByText('(from the signal)')).toBeVisible();
+  await expect(page.getByText(/Your assumptions|user-stated/)).toHaveCount(0);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const over = await page.evaluate(() => ({
+      px: document.documentElement.scrollWidth - window.innerWidth,
+      by: [...document.querySelectorAll('main *')]
+        .filter(
+          (e) =>
+            e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('.table-wrap'),
+        )
+        .map((e) => `${e.tagName}: ${e.textContent?.slice(0, 40)}`)
+        .slice(0, 5),
+    }));
+    expect(over, `${width}px`).toEqual({ px: 0, by: [] });
+  }
   expect(errors).toEqual([]);
 });
 

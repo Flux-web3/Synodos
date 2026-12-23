@@ -109,6 +109,8 @@ export interface Preview {
     imbalanceTop5: string | null;
     bids: Level[];
     asks: Level[];
+    /** What earlier paper entries of all users took from this book. */
+    takenAsks: Level[];
   };
   probability: null | {
     requestedQuantity: string;
@@ -176,8 +178,35 @@ export interface ReportListItem {
   closedAt: string | null;
   entryFilledQuantity: string;
   openQuantity: string | null;
-  realizedPnl: string | null;
-  feesPaid: string | null;
+  /** Net of fees, including settlement corrections. */
+  realizedPnl: string;
+  feesPaid: string;
+  venue: string;
+  category: string | null;
+  strategyId: string | null;
+  strategyVersion: string | null;
+  executionModel: string | null;
+  executionModelIsCurrent: boolean;
+  result: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
+/** Every matching trade, not only the page shown. */
+export interface HistoryTotals {
+  reports: number;
+  openPositions: number;
+  realizedPnl: string;
+  feesPaid: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
+export interface HistoryFacets {
+  venue: string[];
+  category: string[];
+  strategy: { id: string; versions: string[] }[];
+  executionModel: string[];
 }
 
 export interface DecisionItem {
@@ -195,6 +224,109 @@ export interface DecisionItem {
   classification: string;
 }
 
+/** One stored decision. Parts the current data rights do not permit showing are null. */
+export interface DecisionDetail extends DecisionItem {
+  question: string;
+  venue: string;
+  orderId: string | null;
+  riskServiceVersion: string | null;
+  checks: RiskCheck[];
+  inputs: {
+    quantity?: string | null;
+    limitPrice?: string;
+    timeInForce?: string;
+    probability?: null | {
+      value: string;
+      source: string;
+      uncertaintyLow: string | null;
+      uncertaintyHigh: string | null;
+    };
+    scalp?: null | {
+      targetExitPrice: string;
+      stopExitPrice: string;
+      maxHoldSeconds: number;
+      finalOutcomeProbability: string | null;
+      signalDescription: string;
+    };
+    rationale?: null | {
+      summary: string;
+      reasonsFor: string[];
+      reasonsAgainst: string[];
+      entryConditions: string;
+      exitConditions: string;
+      stopConditions: string;
+    };
+    reason?: string;
+    note?: string | null;
+  };
+  evaluation: {
+    evaluatedAt?: string;
+    outcome?: { label: string };
+    book?: null | {
+      snapshotId: string;
+      receivedAt: string;
+      bestBid: string | null;
+      bestAsk: string | null;
+      spread: string | null;
+      bids: Level[];
+      asks: Level[];
+      takenAsks?: Level[];
+    };
+    probability?: null | {
+      expectedFillQuantity: string;
+      expectedAveragePrice: string | null;
+      expectedNotional: string;
+      expectedFeesTotal: string;
+      netEv: string;
+      netEvPerFilledUnit: string | null;
+      maxLoss: string;
+    };
+    scalp?: null | {
+      expectedFillQuantity: string;
+      entryAveragePrice: string | null;
+      entryCost: string;
+      netAtTarget: string | null;
+      netAtStop: string | null;
+      breakEvenExitPrice: string | null;
+    };
+    sizing?: null | { maxQuantityWithinLimits: string | null; bindingConstraint: string };
+    account?: null | { cash: string; marketExposure: string; realizedToday: string };
+    feeSchedule?: { scheduleId: string; version: string; status: string };
+    capability?: { profileId: string; version: string };
+    dataRights?: { outcome: string };
+    bookSnapshotId?: string;
+    expectedExitQuantity?: string | null;
+    expectedAveragePrice?: string | null;
+  };
+  priceDisplay: { allowed: boolean };
+  signalRights: { allowed: boolean } | null;
+}
+
+/** Which versions of the paper simulator produced the results shown, and whether they can be compared. */
+export interface ExecutionModels {
+  current: string;
+  models: string[];
+  comparable: boolean;
+  note: string | null;
+}
+
+/** One row of a portfolio breakdown. `null` P&L = at least one open position has no usable price. */
+export interface PortfolioGroup {
+  key: string | null;
+  label: string;
+  executionModels: string[];
+  reports: number;
+  openPositions: number;
+  unpricedPositions: number;
+  partiallyPricedPositions: number;
+  realizedPnl: string;
+  unrealizedPnl: string | null;
+  netPnl: string | null;
+  feesPaid: string;
+  corrections: string;
+  openCostBasis: string;
+}
+
 export interface Portfolio {
   label: string;
   currency: string;
@@ -202,7 +334,24 @@ export interface Portfolio {
   cash: string;
   realizedPnl: string;
   feesPaid: string;
-  unrealizedPnl: { value: string; complete: boolean; method: string };
+  corrections: string;
+  netPnl: string | null;
+  executionModels: ExecutionModels;
+  snapshotAt: string;
+  unrealizedPnl: {
+    value: string | null;
+    complete: boolean;
+    openPositions: number;
+    unpricedPositions: number;
+    partiallyPricedPositions: number;
+    method: string;
+  };
+  breakdown?: {
+    venue: PortfolioGroup[];
+    market: PortfolioGroup[];
+    strategy: (PortfolioGroup & { versions: PortfolioGroup[] })[];
+    executionModel: PortfolioGroup[];
+  };
   positions: {
     id: string;
     report_id: string;
@@ -217,6 +366,7 @@ export interface Portfolio {
     opened_at: string;
     mark: {
       kind: string;
+      reason?: string;
       liquidationValue?: string;
       unrealizedPnl?: string;
       fullyLiquidatable?: boolean;

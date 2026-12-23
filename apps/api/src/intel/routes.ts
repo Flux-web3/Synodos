@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  describeExecutionModels,
   type PublicationDecision,
   type SignalVenueActionPlan,
   type SignalVersionContent,
@@ -979,10 +980,14 @@ export function registerIntelRoutes(
     const { segment } = PerfQuery.parse(req.query);
     return withSnapshot(db, async (tx) => {
       const forecasting = await performance(tx as unknown as Db, userId);
+      const paperExecution = await paperExecutionReport(tx, userId);
       return {
         ...forecasting,
         evaluation: await evaluationReport(tx, segment),
-        paperExecution: await paperExecutionReport(tx, userId),
+        paperExecution,
+        executionModels: describeExecutionModels(
+          paperExecution.filter((c) => c.filled > 0).map((c) => c.executionModel),
+        ),
       };
     });
   });

@@ -3,13 +3,22 @@
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
 import { ExitForm } from '@/components/ExitForm';
-import { EmptyState, ErrorNotice, Kpi, Loading, TableScroll } from '@/components/ui';
+import { PortfolioBreakdown } from '@/components/PortfolioBreakdown';
+import {
+  EmptyState,
+  ErrorNotice,
+  ExecutionModelsNotice,
+  Kpi,
+  Loading,
+  TableScroll,
+} from '@/components/ui';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
+import { coverageText, totalText, unpricedText } from '@/lib/portfolio';
 import type { Portfolio } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 export default function PortfolioPage() {
-  const { data: p, error, loading, reload } = useApi<Portfolio>('/portfolio');
+  const { data: p, error, loading, reload } = useApi<Portfolio>('/portfolio?breakdown=true');
   const [exiting, setExiting] = useState<string | null>(null);
 
   return (
@@ -28,22 +37,31 @@ export default function PortfolioPage() {
         <Loading />
       ) : p ? (
         <>
+          <ExecutionModelsNotice m={p.executionModels}>
+            “Simulator version” below shows each on its own.
+          </ExecutionModelsNotice>
           <div className="grid grid-4">
             <Kpi label="Paper cash" value={money(p.cash)} />
+            <Kpi
+              label="Net P&L (estimate)"
+              value={totalText(p.netPnl)}
+              tone={signClass(p.netPnl)}
+              hint="Realized + unrealized"
+            />
             <Kpi
               label="Realized P&L"
               value={money(p.realizedPnl)}
               tone={signClass(p.realizedPnl)}
-              hint="Net of all fees"
+              hint={`After ${money(p.feesPaid)} in fees`}
             />
             <Kpi
               label="Unrealized P&L (estimate)"
-              value={money(p.unrealizedPnl.value)}
+              value={totalText(p.unrealizedPnl.value)}
               tone={signClass(p.unrealizedPnl.value)}
-              hint={p.unrealizedPnl.method}
+              hint={coverageText(p.unrealizedPnl) ?? p.unrealizedPnl.method}
             />
-            <Kpi label="Fees paid" value={money(p.feesPaid)} />
           </div>
+          <PortfolioBreakdown p={p} />
           <section className="card" aria-labelledby="positions-h">
             <h2 id="positions-h">Open positions</h2>
             {p.positions.length === 0 ? (
@@ -83,7 +101,19 @@ export default function PortfolioPage() {
                           <td>{pos.outcome_id.toUpperCase()}</td>
                           <td className="num">{fmt(pos.quantity, 0)}</td>
                           <td className="num">{money(pos.cost_basis)}</td>
-                          <td className="num">{money(pos.mark.liquidationValue)}</td>
+                          <td className="num">
+                            {pos.mark.kind === 'UNAVAILABLE' ? (
+                              <>
+                                Unavailable
+                                <div className="small muted">{unpricedText(pos.mark.reason)}</div>
+                              </>
+                            ) : (
+                              money(pos.mark.liquidationValue)
+                            )}
+                            {pos.mark.fullyLiquidatable === false && (
+                              <div className="small muted">Partial valuation</div>
+                            )}
+                          </td>
                           <td className={`num ${signClass(pos.mark.unrealizedPnl)}`}>
                             {money(pos.mark.unrealizedPnl)}
                           </td>
@@ -123,7 +153,9 @@ export default function PortfolioPage() {
             )}
             <p className="small muted">
               * Estimate: what selling into current executable bids would return after exit fees.
-              Not a fill.
+              Not a fill. All paper portfolios of all users share the same buyers, so each bid is
+              counted once. When buyers want less than you hold, the rest is counted as $0 and
+              marked as a partial valuation. As of {dateTime(p.snapshotAt)}.
             </p>
           </section>
           <section className="card" aria-labelledby="ledger-h">

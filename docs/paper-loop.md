@@ -68,6 +68,11 @@ immutably.
 
 ## 2. Durable paper execution (SYN-56 outbox dependency, ADR-005 amendment)
 
+**All paper portfolios of all users share one finite market.** An offer is bought from once and a bid is sold to once per order book,
+first come, first served. Another user's trade can therefore make yours dearer, smaller or impossible until the next book.
+What is not available is never recorded as filled. Rule, fairness and comparability with older results:
+[ADR-007](adr/007-paper-fill-model.md).
+
 There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on the existing `jobs` outbox
 (leases, fencing tokens, bounded backoff, DEAD, per-queue fairness).
 
@@ -76,8 +81,11 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
    and fee schedule. If the transaction fails, there is no job (report-before-submission still holds).
 2. **The job handler:**
    - An order no longer AUTHORIZED is acknowledged as a no-op (idempotent).
+   - An order authorized under another simulator version is **EXPIRED** (`EXECUTION_MODEL_CHANGED`), never filled by this one.
    - If the execution deadline has passed (`ORDER_AUTHORIZED_TTL_MS`, default 60 s), or the market has a
      resolution event, the order is **EXPIRED**: it is never filled on a stale book.
+   - An entry is filled with the offers, an exit with the bids, allocated to it in Transaction A
+     ([ADR-007](adr/007-paper-fill-model.md), fill model v3). Repeating or reordering jobs changes nothing.
    - Otherwise it re-checks the frozen inputs against the order (any mismatch fails closed), then simulates
      deterministically.
    - In **one fenced transaction** it writes the fills, ledger, position, report events **and the job
@@ -93,14 +101,32 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
 
 | Failure | Behaviour | Test |
 | --- | --- | --- |
-| crash before processing | lease expires; reclaimed (attempt 2); executed once | `paper-loop.test.ts` B |
-| crash during processing | transaction rolls back; retried with backoff; one set of fills | B |
+| process killed after claiming the job, before the fill commits | nothing was written. The job is reclaimed when its lease ends (attempt 2): **filled once if the order deadline has not passed, otherwise EXPIRED unfilled**, reservation released. **With the default settings it expires** (see below) | `paper-loop.test.ts` B (reclaim within the deadline); one-off kill test |
+| an attempt fails but the process survives | transaction rolls back; retried with backoff (from 5 s); one set of fills | B |
 | crash after commit, before ack | ack is in the same transaction; a re-delivery is a no-op | B |
 | stale worker | fence/ack refused (`STALE`); no second write | B |
 | retries exhausted | job `DEAD` and visible; reconciler expires the order, reservation released | B |
 | reconciler expired it first | `OrderStateConflictError` → acknowledged no-op | `audit-regressions.test.ts` D5 |
+| an order ends without a fill (expired, failed, rolled back) | its allocated offers or bids are free again with the same commit; they cannot be freed twice or stay held | `shared-sellers.test.ts`, `shared-buyers.test.ts` |
 | queue at capacity | expedite does not claim; 202; claimed later within the limit | B |
 | market resolves between the first check and the fill | order `EXPIRED` (`MARKET_RESOLVED`), no fill, reservation released | C2 |
+
+**After a killed process, the lease decides whether the order can still fill.**
+- The deadline runs from authorization (`ORDER_AUTHORIZED_TTL_MS`, default 60 s). The lease runs from the later claim
+  (`WORKER_LEASE_MS`, default 60 s). So with the defaults the lease never ends before the deadline, and an order whose
+  process was killed always **expires unfilled**. The user has to enter it again.
+- This is safe: no duplicate, partial or late fill, and the reservation is released.
+- To let such orders fill, `WORKER_LEASE_MS` must be well below the deadline. No value has been approved. A short lease
+  has a cost: a worker that cannot renew it in time loses the job and the work is repeated.
+- An orderly stop (SIGTERM) is not affected: held jobs are released at once.
+
+| Kill test, 22 Dec 2026, at `4d73491` | Orders | Caught by the kill | Result |
+| --- | --- | --- | --- |
+| lease 5 s, 4 rounds | 240 | 16 | all 240 filled exactly once |
+| default lease 60 s, 1 round | 60 | 4 | 56 filled, 4 expired unfilled |
+
+Real worker processes were stopped with SIGKILL during execution. Ledger, positions and events matched the fills in every
+round. It was a one-off script on local PostgreSQL and is not part of the test suite.
 
 **Changed contract (deliberate):**
 - Before Build 6, a recording failure after simulation left the order `UNKNOWN` and the report
@@ -288,5 +314,5 @@ Cross-tenant tests cover forecasts, entries with a foreign `forecastId`, and ana
   cold with all-distinct probabilities. A persisted score snapshot is the next step if users exceed that.
 - The settlement deferral waits for in-flight executions in the same market (15 s per retry). The execution
   deadline bounds it.
-- Owner decisions still open: acceptance of the ADR-005 amendment, and production sizing of `paper:exec` and
-  `paper:settlement` limits. Evidence and recommendations: [build6-owner-brief.md](build6-owner-brief.md).
+- ADR-005 and the queue limits were decided on 22 Dec 2026. Still open: `WORKER_LEASE_MS` for a deployment (above).
+  Decisions and release gates: [ops/build6-release-handover.md](ops/build6-release-handover.md).

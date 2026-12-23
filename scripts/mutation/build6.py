@@ -54,8 +54,10 @@ MUTANTS = [
         await lockKillSwitch(tx, 'shared');
         await assertEntriesAllowed(tx);
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
-        await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
-""", """        await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
+        // NO KEY: an exit or a rejection of the same user holds the market row while it refers to the
+        // portfolio. A plain FOR UPDATE would make it wait here, and this entry for the market: a deadlock.
+        await lockPortfolio(tx);
+""", """        await lockPortfolio(tx);
         await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
         await assertMarketUnresolved(tx, e.ctx.market.marketId);
         await lockKillSwitch(tx, 'shared');

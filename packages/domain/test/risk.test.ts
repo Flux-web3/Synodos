@@ -139,6 +139,11 @@ describe('RiskService', () => {
         takeProfit: dec('0.5'),
         stopLoss: dec('0.3'),
         maxHoldSeconds: 600,
+        protection: {
+          bestBid: dec('0.4'),
+          minStopDistance: dec('0.01'),
+          exitDepthRatio: null,
+        },
       },
     };
     expect(evaluateRisk(scalp, policy).reasonCodes).toEqual(['SCALP_ENTRIES_ENABLED']);

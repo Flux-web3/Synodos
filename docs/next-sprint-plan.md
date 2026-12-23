@@ -1,5 +1,7 @@
 # Next milestone plan — "Close the paper loop": durable jobs, settlement, forecast scoring
 
+> **Historical:** the scope of Build 6, whose development closed on 22 Dec 2026. Next: [next-build-plan.md](next-build-plan.md).
+
 **Status (22 Dec 2026): items 1–5 implemented in Build 6 (PR #11, stacked on PR #9), awaiting owner review;
 item 6 remains excluded (no paid or external services).** Originally proposed for owner approval (decision
 A-3). Built from the Notion backlog (89 items, queried 22 Nov 2026) and DEC-016. How it was built, and the

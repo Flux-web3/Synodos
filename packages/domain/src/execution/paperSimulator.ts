@@ -1,4 +1,4 @@
-import type { OrderBookSnapshot } from '../contracts/market';
+import type { BookLevel, OrderBookSnapshot } from '../contracts/market';
 import type { OrderCapabilityProfile, OrderRequest } from '../capability/profile';
 import { validateOrderAgainstProfile } from '../capability/profile';
 import { ONE, type Decimal } from '../decimal';
@@ -6,10 +6,14 @@ import type { OrderStatus } from '../orders/stateMachine';
 import { walkBook } from './book';
 import { computeFees, type FeeLine, type FeeSchedule } from './fees';
 
-export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v1';
+/**
+ * v3: every order is filled only with the part of the book allocated to it (sharedBook.ts). v2 did that for
+ * sells only, v1 let every order use the whole book again. Recorded fills keep their version.
+ */
+export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v3';
 
 export interface PaperAssumptions {
-  /** Informational: recorded in reports. The snapshot is not advanced in v1. */
+  /** Informational: recorded in reports. The snapshot is not advanced. */
   simulatedLatencyMs: number;
   /** Fraction (0,1] of displayed depth assumed obtainable. */
   depthHaircut: Decimal;
@@ -50,29 +54,33 @@ export class CapabilityRejectedError extends Error {
 /**
  * Deterministic taker simulation against a book snapshot. Same inputs → same output.
  * Supports IOC (remainder cancelled) and FOK (all-or-nothing). Resting orders (GTC/GTD) are not
- * simulated in v1 and are rejected by the paper capability profile.
+ * simulated and are rejected by the paper capability profile.
+ *
+ * The order walks `allocated`, its own part of the shared asks (BUY) or bids (SELL), with the depth haircut
+ * already applied. The book is only the reference for slippage and for the reason why less was filled.
  */
 export function simulateTakerOrder(args: {
   order: OrderRequest;
   book: OrderBookSnapshot;
+  allocated: readonly BookLevel[];
   profile: OrderCapabilityProfile;
   feeSchedule: FeeSchedule;
   assumptions: PaperAssumptions;
 }): SimulationResult {
-  const { order, book, profile, feeSchedule, assumptions } = args;
+  const { order, book, allocated, profile, feeSchedule, assumptions } = args;
   const check = validateOrderAgainstProfile(order, profile);
   if (!check.ok) throw new CapabilityRejectedError(check.violations);
   if (order.timeInForce !== 'IOC' && order.timeInForce !== 'FOK') {
     throw new CapabilityRejectedError(['TIME_IN_FORCE_NOT_SIMULATED']);
   }
-  const levels = order.side === 'BUY' ? book.asks : book.bids;
-  const walk = walkBook(
-    levels,
+  const displayed = walkBook(
+    order.side === 'BUY' ? book.asks : book.bids,
     order.side,
     order.quantity,
     order.limitPrice,
     assumptions.depthHaircut ?? ONE,
   );
+  const walk = walkBook(allocated, order.side, order.quantity, order.limitPrice);
   const fullyFillable = walk.filledQuantity.equals(order.quantity);
   const base = {
     modelVersion: PAPER_FILL_MODEL_VERSION,
@@ -90,9 +98,13 @@ export function simulateTakerOrder(args: {
       remainingQuantity: order.quantity,
       averagePrice: null,
       slippagePerUnit: null,
-      cancelReason: walk.filledQuantity.isZero()
+      cancelReason: displayed.filledQuantity.isZero()
         ? 'NO_LIQUIDITY_WITHIN_LIMIT'
-        : 'FOK_NOT_FULLY_FILLABLE',
+        : order.timeInForce === 'FOK' && displayed.filledQuantity.lessThan(order.quantity)
+          ? 'FOK_NOT_FULLY_FILLABLE'
+          : order.side === 'BUY'
+            ? 'ASKS_TAKEN_BY_OTHER_ENTRIES'
+            : 'BIDS_TAKEN_BY_OTHER_EXITS',
     };
   }
 
@@ -104,7 +116,7 @@ export function simulateTakerOrder(args: {
     fees: computeFees(feeSchedule, 'TAKER', s.price, s.quantity),
   }));
   const avg = walk.averagePrice!;
-  const best = walk.bestPrice!;
+  const best = displayed.bestPrice!;
   const slippage = order.side === 'BUY' ? avg.minus(best) : best.minus(avg);
   const statusPath: OrderStatus[] = ['SUBMITTING'];
   if (fills.length > 1 || !fullyFillable) statusPath.push('PARTIALLY_FILLED');

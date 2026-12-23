@@ -1,6 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { insertAlert, showTriggeredSignal, signalLink, triggeredSignal } from './fixtures';
+import {
+  enterableNow,
+  insertAlert,
+  showTriggeredSignal,
+  signalLink,
+  triggeredSignal,
+} from './fixtures';
 
 /**
  * Build 4 Workstream D — automated accessibility regression. axe-core (WCAG 2.0/2.1/2.2 A+AA rules plus
@@ -103,9 +109,9 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
   page,
   context,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await register(page);
-  await signalLink(page, await showTriggeredSignal(page)).click();
+  await signalLink(page, await showTriggeredSignal(page, undefined, enterableNow(page))).click();
   await expect(page).toHaveURL(/\/signals\/[0-9a-f-]{36}$/);
   await expect(page).toHaveTitle('Signal · SYNODOS');
   await axe(page, '/signals/[id]');
@@ -163,7 +169,7 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
 test('keyboard only: skip link, sign-in, navigation, signal → paper entry → report, visible focus', async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const email = await register(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
@@ -218,8 +224,12 @@ test('keyboard only: skip link, sign-in, navigation, signal → paper entry → 
   await tab.focus();
   await page.keyboard.press('Enter');
   await page.getByRole('searchbox', { name: 'Search' }).focus();
-  await expect.poll(() => triggeredSignal(), { timeout: 45_000 }).not.toBeNull();
-  const signal = (await triggeredSignal())!;
+  let signal!: Awaited<ReturnType<typeof triggeredSignal>> & object;
+  await expect(async () => {
+    const s = await triggeredSignal(undefined, enterableNow(page));
+    expect(s).not.toBeNull();
+    signal = s!;
+  }).toPass({ timeout: 150_000 });
   await page.keyboard.type(signal.search);
   const link = signalLink(page, signal);
   await expect(link).toBeVisible();

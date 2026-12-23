@@ -112,7 +112,8 @@ export function markToExecutableBid(
     (acc, s) => acc.plus(totalFees(computeFees(fees, 'TAKER', s.price, s.quantity))),
     ZERO,
   );
-  const value = walk.notional.minus(exitFees);
+  // Rounded ONCE per position, so sums over positions and groups stay exact.
+  const value = roundTo(walk.notional.minus(exitFees), ACCOUNTING_SCALE, 'HALF_EVEN');
   return {
     liquidationValue: value,
     unrealizedPnl: value.minus(pos.costBasis),

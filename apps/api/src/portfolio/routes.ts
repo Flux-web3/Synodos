@@ -1,89 +1,115 @@
 import type { FastifyInstance } from 'fastify';
-import { dec, markToExecutableBid, toDecimalString, ZERO } from '@synodos/domain';
-import { withTimeout, type MarketDataProvider } from '@synodos/venues';
+import { z } from 'zod';
+import {
+  computePortfolio,
+  toDecimalString,
+  type BreakdownGroup,
+  type Decimal,
+  type FigureSet,
+} from '@synodos/domain';
+import type { MarketDataProvider } from '@synodos/venues';
 import type { Db } from '../db/pool';
 import { authOf, requireAuth } from '../http/security';
-import { getPortfolio } from '../trading/repository';
+import { readPortfolioFacts } from './facts';
+import { reconciled } from './reconciled';
+import { markView, valuePositions } from './valuation';
+
+const Query = z.object({ breakdown: z.enum(['true', 'false']).optional() });
+
+const orNull = (v: Decimal | null) => v && toDecimalString(v);
+const figures = (f: FigureSet) => ({
+  reports: f.reports,
+  openPositions: f.openPositions,
+  unpricedPositions: f.unpriced,
+  partiallyPricedPositions: f.partiallyPriced,
+  realizedPnl: toDecimalString(f.realized),
+  unrealizedPnl: orNull(f.unrealized),
+  netPnl: orNull(f.net),
+  feesPaid: toDecimalString(f.fees),
+  corrections: toDecimalString(f.corrections),
+  openCostBasis: toDecimalString(f.openCostBasis),
+});
+const group = (g: BreakdownGroup) => ({
+  key: g.key,
+  label: g.label,
+  executionModels: g.executionModels,
+  ...figures(g),
+});
 
 export function registerPortfolioRoutes(
   app: FastifyInstance,
   db: Db,
   provider: MarketDataProvider,
   timeoutMs: number,
+  now: () => Date,
 ): void {
   app.get('/portfolio', { preHandler: requireAuth }, async (req) => {
     const userId = authOf(req).user.id;
-    const p = await getPortfolio(db, userId);
-    const [{ rows: cashRows }, { rows: positions }, { rows: ledger }] = await Promise.all([
-      db.query<{ cash: string; realized: string; fees: string }>(
-        `SELECT COALESCE(SUM(amount), 0) AS cash, COALESCE(SUM(realized_pnl), 0) AS realized,
-                COALESCE(-SUM(amount) FILTER (WHERE entry_type = 'FEE'), 0) AS fees FROM ledger_entries WHERE portfolio_id = $1`,
-        [p.id],
-      ),
-      db.query(
-        `SELECT p.id, p.report_id, p.market_id, p.outcome_id, p.quantity, p.cost_basis, p.realized_pnl, p.fees_paid, p.opened_at, m.question, r.engine, r.trade_type
-           FROM positions p JOIN markets m ON m.market_id = p.market_id JOIN trade_reports r ON r.id = p.report_id
-          WHERE p.portfolio_id = $1 AND p.status = 'OPEN' ORDER BY p.opened_at DESC`,
-        [p.id],
-      ),
-      db.query(
-        `SELECT id, entry_type, fee_type, amount, realized_pnl, currency, report_id, memo, created_at FROM ledger_entries
-          WHERE portfolio_id = $1 ORDER BY id DESC LIMIT 50`,
-        [p.id],
-      ),
-    ]);
-    let unrealized = ZERO;
-    let marksComplete = true;
-    const items = [];
-    for (const pos of positions) {
-      let mark: Record<string, unknown> = { kind: 'UNAVAILABLE' };
-      try {
-        const [book, fees] = await Promise.all([
-          withTimeout(provider.venue, timeoutMs, () =>
-            provider.getOrderBook(pos.market_id, pos.outcome_id),
-          ),
-          withTimeout(provider.venue, timeoutMs, () => provider.getFeeSchedule(pos.market_id)),
-        ]);
-        const m = markToExecutableBid(
-          {
-            quantity: dec(pos.quantity),
-            costBasis: dec(pos.cost_basis),
-            realizedPnl: dec(pos.realized_pnl),
-            feesPaid: dec(pos.fees_paid),
-          },
-          book.bids,
-          fees,
-        );
-        unrealized = unrealized.plus(m.unrealizedPnl);
-        mark = {
-          kind: 'ESTIMATE',
-          asOf: book.provenance.receivedAt,
-          dataClass: book.provenance.dataClass,
-          liquidationValue: toDecimalString(m.liquidationValue),
-          unrealizedPnl: toDecimalString(m.unrealizedPnl),
-          fullyLiquidatable: m.fullyLiquidatable,
-        };
-      } catch {
-        marksComplete = false;
-      }
-      items.push({ ...pos, mark });
-    }
-    const c = cashRows[0]!;
+    const query = Query.parse(req.query);
+    // Prices are fetched after the snapshot closes: a slow provider never holds a database connection.
+    const facts = await reconciled(req.log, { userId }, () =>
+      readPortfolioFacts(db, userId, provider.venue),
+    );
+    const { portfolio, accounting, openPositions } = facts;
+    const valued = await valuePositions(
+      { provider, timeoutMs, now },
+      openPositions,
+      facts.takenBids,
+      facts.rights,
+      facts.riskPolicy,
+    );
+
+    const result = await reconciled(req.log, { portfolioId: portfolio.id }, () =>
+      computePortfolio({
+        ...accounting,
+        valuations: new Map([...valued].map(([id, v]) => [id, v.valuation])),
+      }),
+    );
+    const unattributedReports = accounting.reports.filter(
+      (r) => !r.venueId || !r.strategyId || !r.strategyVersion,
+    ).length;
+    if (accounting.unattributed.rows > 0 || unattributedReports > 0)
+      req.log.warn(
+        {
+          portfolioId: portfolio.id,
+          ledgerRows: accounting.unattributed.rows,
+          reports: unattributedReports,
+        },
+        'portfolio has unattributed amounts',
+      );
+
+    const { totals } = result;
+    const total = figures(totals);
     return {
       label: 'PAPER / SIMULATED',
-      portfolioId: p.id,
-      currency: p.base_currency,
-      startingCash: p.starting_cash,
-      cash: c.cash,
-      realizedPnl: c.realized,
-      feesPaid: c.fees,
+      portfolioId: portfolio.id,
+      currency: portfolio.base_currency,
+      snapshotAt: facts.snapshotAt.toISOString(),
+      startingCash: portfolio.starting_cash,
+      cash: toDecimalString(accounting.ledger.cash),
+      realizedPnl: total.realizedPnl,
+      feesPaid: total.feesPaid,
+      corrections: total.corrections,
+      netPnl: total.netPnl,
+      executionModels: result.executionModels,
       unrealizedPnl: {
-        value: toDecimalString(unrealized),
-        complete: marksComplete,
+        value: total.unrealizedPnl,
+        complete: totals.unpriced === 0,
+        openPositions: totals.openPositions,
+        unpricedPositions: totals.unpriced,
+        partiallyPricedPositions: totals.partiallyPriced,
         method: 'Executable-bid liquidation value net of exit fees (estimate)',
       },
-      positions: items,
-      recentLedger: ledger,
+      positions: openPositions.map((p) => ({ ...p, mark: markView(p, valued.get(p.report_id)) })),
+      recentLedger: facts.recentLedger,
+      ...(query.breakdown === 'true' && {
+        breakdown: {
+          venue: result.venue.map(group),
+          market: result.market.map(group),
+          strategy: result.strategy.map((s) => ({ ...group(s), versions: s.versions.map(group) })),
+          executionModel: result.executionModel.map(group),
+        },
+      }),
     };
   });
 }

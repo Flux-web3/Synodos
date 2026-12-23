@@ -28,5 +28,5 @@ with Supabase Pro. List prices, before tax and extra usage. *Assumption:* the cr
 
 ## C. Release decisions still open
 
-ADR-005 amendment, `paper:exec`, `paper:settlement`, proposition ceiling: [build6-owner-brief.md](build6-owner-brief.md). Merge
-and CI: [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+Decided on 22 Dec 2026: ADR-005, `paper:exec`, `paper:settlement`. Still open: the proposition ceiling and approval to merge
+([release handover](ops/build6-release-handover.md)). Merge and CI: [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).

@@ -215,7 +215,8 @@ Resolution of manual-review orders is an engineering task with owner sign-off. N
 3. release held jobs without consuming the attempt.
 
 **Crash:** a killed worker's jobs are reclaimed when their lease expires (`WORKER_LEASE_MS`). Its writes
-after expiry are fenced out.
+after expiry are fenced out. A **paper order** it held expires unfilled with the default lease, because the lease is as long
+as the order deadline ([paper-loop.md](paper-loop.md) §2). This needs no manual action.
 
 **Backpressure:** `eval-plan` checkpoint `details.backpressure=true` means `INTEL_MAX_QUEUED_EVALUATIONS`
 was reached. It clears as evaluations finish; raise the ceiling only with capacity.
@@ -237,8 +238,8 @@ Design: [paper-loop.md](paper-loop.md).
 - A 202 from `/paper/entries` or an exit means the order is AUTHORIZED and its `EXECUTE_PAPER_ORDER` job
   is queued.
 - With `INTEL_PIPELINE_MODE=worker`, check that a worker is running (`admin:jobs status`).
-- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided) and
-  how to undo: [build6-owner-brief.md](build6-owner-brief.md). What to watch, with a read-only health query:
+- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Approved values:
+  [ops/build6-release-handover.md](ops/build6-release-handover.md) §3. Measurements and how to undo: [build6-owner-brief.md](build6-owner-brief.md). What to watch, with a read-only health query:
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md) §4.
 - Past `ORDER_AUTHORIZED_TTL_MS` the job expires the order itself, never filling a stale book, and the
   reconciler does the same as a backstop. Nothing needs manual action.

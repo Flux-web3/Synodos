@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {
   EmptyState,
   ErrorNotice,
+  ExecutionModelsNotice,
   Kpi,
   Loading,
   StatusBadge,
@@ -11,6 +12,7 @@ import {
   TableScroll,
 } from '@/components/ui';
 import { dateTime, money, signClass } from '@/lib/format';
+import { coverageText, totalText } from '@/lib/portfolio';
 import type { DecisionItem, Portfolio, ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -49,33 +51,34 @@ export default function DashboardPage() {
       {portfolio.loading && !p ? (
         <Loading />
       ) : p ? (
-        <div className="grid grid-4">
-          <Kpi
-            label="Paper cash"
-            value={money(p.cash)}
-            hint={`Started with ${money(p.startingCash)} (simulated)`}
-          />
-          <Kpi
-            label="Realized P&L (net of fees)"
-            value={money(p.realizedPnl)}
-            tone={signClass(p.realizedPnl)}
-          />
-          <Kpi
-            label="Unrealized P&L (estimate)"
-            value={money(p.unrealizedPnl.value)}
-            tone={signClass(p.unrealizedPnl.value)}
-            hint={
-              p.unrealizedPnl.complete
-                ? 'Executable-bid mark, net of exit fees'
-                : 'Some marks unavailable'
-            }
-          />
-          <Kpi
-            label="Open positions"
-            value={String(p.positions.length)}
-            hint={`Fees paid ${money(p.feesPaid)}`}
-          />
-        </div>
+        <>
+          <ExecutionModelsNotice m={p.executionModels}>
+            The <Link href="/portfolio">portfolio</Link> shows each version on its own.
+          </ExecutionModelsNotice>
+          <div className="grid grid-4">
+            <Kpi
+              label="Paper cash"
+              value={money(p.cash)}
+              hint={`Started with ${money(p.startingCash)} (simulated)`}
+            />
+            <Kpi
+              label="Realized P&L (net of fees)"
+              value={money(p.realizedPnl)}
+              tone={signClass(p.realizedPnl)}
+            />
+            <Kpi
+              label="Unrealized P&L (estimate)"
+              value={totalText(p.unrealizedPnl.value)}
+              tone={signClass(p.unrealizedPnl.value)}
+              hint={coverageText(p.unrealizedPnl) ?? 'Executable-bid mark, net of exit fees'}
+            />
+            <Kpi
+              label="Open positions"
+              value={String(p.positions.length)}
+              hint={`Fees paid ${money(p.feesPaid)}`}
+            />
+          </div>
+        </>
       ) : null}
 
       <div className="grid grid-2">
@@ -135,7 +138,9 @@ export default function DashboardPage() {
                 <li key={d.decisionId} className="row">
                   <StatusBadge status={d.decision} />
                   <span>
-                    {d.purpose} · {d.engine} · {d.marketId}
+                    <Link href={`/decisions/${d.decisionId}`}>
+                      {d.purpose} · {d.engine} · {d.marketId}
+                    </Link>
                   </span>
                   {d.reasonCodes.length > 0 && (
                     <span className="small muted">{d.reasonCodes.join(', ')}</span>

@@ -466,10 +466,3 @@ async function correctOne(
   });
   return 'CORRECTED';
 }
-
-/**
- * A report's realized P&L: the position's realized P&L (frozen when it closed) plus every post-settlement
- * correction. Equals Σ ledger_entries.amount for the report once it is closed or settled.
- */
-export const REPORT_REALIZED_SQL = `(COALESCE(p.realized_pnl, 0) + COALESCE((SELECT SUM(s.realized_pnl_delta)
-  FROM market_settlements s WHERE s.report_id = r.id AND s.kind = 'CORRECTION'), 0))`;

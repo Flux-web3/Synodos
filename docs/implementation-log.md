@@ -582,8 +582,7 @@ Checked once, at `624ae0a` (migrations unchanged since):
 **Not done:**
 - **Hosted CI has not run.** GitHub refused to start the jobs for PR #11 (0 steps, no runner): "recent account payments
   have failed or your spending limit needs to be increased". The results above are local and do not replace it.
-- Not merged; not accepted by the owner. The ADR-005 amendment and the queue limits for `paper:exec` and
-  `paper:settlement` await decisions.
+- Not merged. Owner review of the build and approval to merge are pending.
 - The pipeline, scheduler and stress benchmarks ran at `5d27e18`, before the later fixes. Only the 2,500-proposition stress
   run was repeated, with latency added. Settlement itself was measured old against new
   ([perf/README.md](perf/README.md)).
@@ -592,8 +591,364 @@ Checked once, at `624ae0a` (migrations unchanged since):
   [ops/hosting-configuration.md](ops/hosting-configuration.md) §7.
 - Nothing has been measured on a hosted database: none exists. Plan:
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
-- Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
-  [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+- Merge and CI steps: [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+
+**Closed for development, 22 Dec 2026, at `4d73491`:**
+- Every local gate was rerun on that commit and passed, including both provider emulations and the 52 mutants.
+- Real workers were killed with SIGKILL during execution: no duplicate or lost fill. With the default lease the affected
+  orders expire unfilled; the documentation had implied that they are always executed ([paper-loop.md](paper-loop.md) §2).
+- The owner accepted ADR-005 and the queue limits.
+- Test matrix, decisions and release gates: [ops/build6-release-handover.md](ops/build6-release-handover.md).
+
+## Next build — portfolio breakdown and history (22–23 Dec 2026, local branch, not released)
+
+Specification and step status: [next-build-plan.md](next-build-plan.md) §9. Steps 1–7 are implemented.
+
+### Steps 1–4 (`ced4962`)
+
+- **Shared order book.** Several positions in one outcome were each valued against all of its bids: two positions of 10
+  with bids for 10 counted $10 instead of $5. The combined quantity is now sold once and split by quantity. Exit fees are
+  those of that one sale; separate exits can differ by fee rounding.
+- **History.** One SQL definition of a report's figures serves the portfolio, history and export. The export used to stop
+  at 1,000 rows, and the two history pages at 200 and 100, without saying so. An export that does not add up to its
+  totals is now an error.
+- **A slow query was found by the large tests.** With out-of-date statistics PostgreSQL read all ledger totals again for
+  every report, so time grew with the square of the history. Reports, ledger and corrections are now grouped in one pass.
+- **Deliberate faults:** 41 of 41 caught, 8 of them on shared liquidity. The snapshot fault for the export first failed by
+  timeout, which proves nothing; it was replaced by a weaker isolation level, which fails on the figures.
+- **Measured** in process on a local database with synthetic reports, median of 9 requests, statistics out of date. This
+  is not a supported capacity:
+
+| Reports | Portfolio with breakdown | History page of 50 | With two filters | Full export |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 79 ms | 21 ms | 54 ms | 144 ms (0.3 MB) |
+| 2,500 | 189 ms | 46 ms | 156 ms | 239 ms (0.8 MB) |
+| 10,008 | 649 ms | 146 ms | 538 ms | 1,009 ms (3.1 MB) |
+
+- The export is built in memory. A host that limits response size would refuse a larger one, not shorten it.
+
+### Steps 5–7 (from `488cdfe`)
+
+- **Decisions.** Every decision opens with its stored checks, inputs and reason codes. The log is paged. What is shown
+  follows the rights in force now, for venue prices and for signal content; a signal that cannot be found counts as not
+  permitted.
+- **Timeline.** Rows link to snapshot, evidence, estimate, intent, risk, decision, order, fill and settlement.
+- **Export audit: two leaks fixed.** The timeline of the JSON export named the internal user id as actor of a manual
+  exit. The note of an automated exit quoted the signal's target or stop after its rights were withdrawn. No password,
+  session, token or account value was found in any export.
+- **Report reads** used separate queries, so a settlement in between could mix two states. They now use one snapshot.
+- **Snapshot v2:** exit buffer, momentum and volatility, the other outcome, and the limits the trade passed with the
+  margin of each. The other outcome's book is read in parallel; a failure or delay leaves the field unavailable and never
+  blocks the trade. The extra wait is at most 250 ms. No signal records volatility for scalps today, so that field is
+  always "unavailable" with the reason.
+- **Old reports.** Three v1 reports written by `ced4962` are test fixtures: they verify, open and export with the same hash.
+- **Deliberate faults, steps 5–7:** 37, all caught in the end. One survived at first: momentum of a signal scalp stayed
+  visible after its rights were withdrawn and no test noticed. The product code was right; the test was missing and is added.
+- **Measured** like the table above, before (`ced4962`) and after (`488cdfe`), in one session. Not a supported capacity:
+
+| | 1,000 before | 1,000 after | 2,500 before | 2,500 after |
+| --- | ---: | ---: | ---: | ---: |
+| Portfolio with breakdown | 91 ms | 94 ms | 196 ms | 214 ms |
+| History page of 50 | 24 ms | 23 ms | 48 ms | 49 ms |
+| Full export | 137 ms | 142 ms | 330 ms | 370 ms |
+| One report | 3.5 ms | 6.9 ms | 3.3 ms | 4.7 ms |
+| One decision | — | 2.9 ms | — | 2.3 ms |
+
+A paper entry takes 30 ms before and after (median of 40). A stored snapshot grows from 5.0 to 6.0 kB on average.
+
+| # | Evidence for the acceptance criteria |
+| --- | --- |
+| A1 | `portfolio-breakdown.test.ts:126`; 1,000 generated portfolios in `packages/domain/test/portfolio-breakdown.test.ts:565`; v1 and v2 reports together: `report-details.test.ts`, "v1 and v2 reports together reconcile" |
+| A2 | The same tests, at version level; browser: `portfolio.spec.ts:78` |
+| A3 | `packages/domain/test/portfolio-breakdown.test.ts:96`; browser: `portfolio.spec.ts:78` |
+| A4 | `history.test.ts:320` |
+| A5 | `portfolio-breakdown.test.ts:189`; browser: `portfolio.spec.ts:103` |
+| A6 | `history.test.ts:376` |
+| A7 | `history.test.ts:256` |
+| A8 | `history.test.ts:558`, `:590`, `:602` |
+| A9 | `portfolio-breakdown.test.ts:359`, `:390`; `report-details.test.ts`, "a settlement during the read" |
+| A10 | `report-details.test.ts`, "decision details"; browser: `report-details.spec.ts:78`, `:106` |
+| A11 | `report-details.test.ts`, "snapshot version 2"; `packages/domain/test/alternatives.test.ts`; browser: `report-details.spec.ts:154` |
+| A12 | `report-details.test.ts`, "reports stored before version 2" and "is private"; `history.test.ts:642` |
+
+These are local results. Outcomes are synthetic: they show that the accounting is right, not that any forecast is good.
+
+## Scalp corrections after the product review (23 December 2026)
+
+The owner accepted the portfolio breakdown and the Probability report. The Scalp report was sent back for two defects.
+
+- **Stop already reached at entry.** All 15 tradable scalps in the review had `stop = bid`: v1 measured the stop from the
+  ask, but the exit monitor watches the bid. Rule, reasons and entry checks:
+  [signal-to-paper-mvp.md](signal-to-paper-mvp.md) §3.2. Strategy version `price-scalp-momentum-v2`; actions made by v1 fail the
+  entry check and cannot be opened.
+- **Exit text of another venue.** The words came from the signal's anchor venue. A position now gets the words of its own
+  plan, and the exit note names its venue. A scalp report also lists every exit and settlement from the records: venue,
+  reason, quantity, average price and planned level. Levels follow current data rights.
+- **Reports stored earlier are not rewritten.** They keep the text they were frozen with.
+- **Evidence.** The 15 original books are a fixture, captured from the code before the fix:
+  `packages/domain/test/protective-stop.test.ts`. End to end with the same clock: `apps/api/test/scalp-exits.test.ts`. There
+  12 of the 15 can be entered; the other three signals had already turned and are refused as before.
+- **Left open then, fixed next:** the Probability signal stop (see the next section).
+
+## Probability stop correction (23 December 2026)
+
+- **Defect.** v1 set the stop to `max(1 tick, average entry − 0.10)`. For entries under 0.11 that raised the stop to 0.01:
+  a different risk than planned, and with a bid of 0.01 a stop already reached. Reproduced on the unchanged code: 3 of 102
+  tradable plans had a raised stop, and one of them (bid 0.01, ask 0.05) had stop = bid.
+- **Second gap, same path.** The stop was not compared with the book the entry filled on. Of 140 plans, 5 had reached their
+  stop 15 minutes later. About a third could be entered at a price from which the fall to the stop was 0.11 or more.
+- **Rule and entry checks:** [signal-to-paper-mvp.md](signal-to-paper-mvp.md) §3.1. Strategy version `probability-value-v2`.
+  The other 99 of the 102 plans kept exactly the same stop.
+- **Shared buyers.** The depth check at entry (scalps too) now counts what the portfolio already holds or has ordered in
+  the outcome, and is repeated under the portfolio lock.
+- **Manual and signal scalps** keep their different distances (1 and 2 ticks); reason in §3.2.
+- **Stored reports are not rewritten.** Reports of v1 stay readable and keep their hash.
+- **Consequence.** The stop is frozen in the plan, and a plan is only replaced when the signal changes. After the first
+  minute about a quarter to a third of the entries are refused because the price has risen by a tick or more.
+- **Evidence.** `packages/domain/test/probability-stop.test.ts`, `apps/api/test/probability-stops.test.ts`. 19 deliberate
+  faults in the stop, entry, monitor, valuation and data-rights code were all caught. 11 reports written by `e0a1716`, 7 of
+  them Probability v1 trades, were opened by the new code on the same database: same content, hash check and page text.
+- **Tests that had to change.** `rights-current.test.ts` and three browser tests entered a plan after its price had risen;
+  the refusal is right. They now enter while the price is still the plan's. No check was loosened.
+- **Known limit then, fixed next (see the next section):** the paper simulator fills every order on the whole snapshot. Two positions sold on the same
+  snapshot can both be filled by the same bids, so realized exits can be too good when the bids are thin. Tried: two
+  positions of 10, bids for 10 in total; both exits filled 10, while the valuation gave each 5 and marked it partial. The portfolio
+  valuation does not do this: it sells all positions of an outcome once. Correcting the simulator is a change of the fill
+  model (`paper-book-walk-v1`) and is open for the owner.
+
+## 23 December 2026: one bid is sold to once (fill model v2, local)
+
+- **Defect.** Every simulated exit walked the whole order book. On the code before this change, two exits of 10 on bids for 10
+  sold 20, within one portfolio and between two. In the running application, `e01b16a` sold 272 contracts to a bid for 136.
+- **Fix.** Exits get their part of the bids when they are authorized, under a lock per snapshot, and are filled with that part
+  only. Rule, algorithm, release and limits: [ADR-007](adr/007-paper-fill-model.md). Tables and guards: [database](database.md)
+  (migration 0017, renamed to 0027 later that day). The portfolio valuation leaves out the bids that exits already used.
+- **Paths.** Manual, stop, target, time, invalidation and risk exits all use `PaperTradingService.exit` and the same job.
+  Settlement needs no buyers.
+- **Crash and retry.** A repeated request returns the first result. A repeated job, a killed worker or a cut connection sells
+  nothing twice. An exit that expires, fails or rolls back frees its bids with the status change, once.
+- **Unchanged.** Stop rules, the 0.10 loss limit, scalp distances, fees, limits and price order.
+- **Old records.** 13 reports and 17 v1 fills written by `e01b16a`, with Probability, Scalp, settled, corrected and void
+  trades: all rows were identical after the migration, all hashes verified, and report content and P&L were the same. Only the
+  current estimate of two open positions had moved with the market.
+- **Evidence.** `packages/domain/test/shared-bids.test.ts`, now `shared-book.test.ts` (three properties on 2,000 generated books each),
+  `apps/api/test/shared-buyers.test.ts`, `apps/api/test/probability-stops.test.ts` ("several stops reached on the same bids").
+  33 deliberate faults: the first run caught 31 of 32. Removing the lock survived, because exits of one market also meet
+  at its row. Two tests of the locks were added; with them that fault and one new fault (no lock in the database guard) are caught.
+- **Local checks:** format, lint, type check and build pass; 318 unit, 417 API, 26 script and 88 browser tests pass, none skipped;
+  `verify-lockdown.sql` and `verify-runtime-negative.sql` pass. Hosted CI has not run (GitHub billing).
+- **Open, not changed:**
+  - Entries on one snapshot can still be filled by the same *sellers*. The same defect exists on the buying side. Fixed next, see below.
+  - The capability profile of the mock venue still names `paper-book-walk-v1` in its source reference; it is a frozen version.
+  - Users share buyers within a snapshot (see ADR-007). The owner confirmed this scope afterwards, for buying and selling.
+
+## 23 December 2026: one offer is bought from once (fill model v3, local)
+
+Owner decision: all paper portfolios of all users share finite market liquidity, for buying and for selling.
+
+- **Defect**, reproduced on the unchanged `410089f`:
+
+| Entries | Offered | Bought before |
+| --- | ---: | ---: |
+| manual, one user, two entries | 10 | 20 |
+| manual, 12 users at once | 55 | 120 |
+| queued and executed by workers, NO outcome, 6 users | 15 | 60 |
+| Probability signal, two users | 10 | 20 |
+| Scalp signal, two users | 10 | 20 |
+
+- **Fix.** Entries are evaluated on the offers that are left and get their part in the transaction that authorizes them, under a lock per
+  snapshot. If the offers changed since the evaluation, the entry is evaluated again under the lock. Rule, algorithm, fairness and
+  comparability: [ADR-007](adr/007-paper-fill-model.md). Tables and guards: [database](database.md) (migration 0028).
+- **Paths.** Manual, Probability and Scalp entries all use `PaperTradingService.enter`. Immediate execution, workers, repeated jobs and
+  recovery all use `executeQueued`. Nothing else creates an order or a fill. The preview shows the same figures and stores nothing.
+- **Deadlock found by the new tests and fixed.** An entry locked its portfolio row with `FOR UPDATE`. A refusal of the same user in the same
+  market held the market row and had to refer to that portfolio: each waited for the other, and one request failed with 503. The lock is
+  now `FOR NO KEY UPDATE`, which still puts entries of a portfolio in order. No money was at risk; the failed request left nothing behind.
+- **Unchanged.** Signals, stop rules, the 0.10 loss limit, scalp distances, fees, limits, price order and the minimum fill ratio.
+
+**Both sides of the lifecycle compared**
+
+| Step | Entry | Exit | Same? |
+| --- | --- | --- | --- |
+| Reservation | cash, per portfolio | contracts: the report is CLOSING, one exit at a time | different asset, same effect |
+| Allocation | in Transaction A, lock `asks:` | in Transaction A, lock `bids:` | yes, one function |
+| Decision on what is left | evaluated again under the lock; can be refused | risk does not depend on price; an exit without buyers is CANCELLED | by design: leaving is never refused for price |
+| Database guard | depth, market, outcome, status **and limit price** | the same without the limit price | the entry guard is stricter; the exit limit is enforced in the application |
+| Execution | own allocation only | own allocation only | yes |
+| Partial, unfilled | CANCELLED with quantity and reason | the same; the position stays open | yes |
+| Expiry, failure | cash and offers free with the status | report open again and bids free with the status | yes |
+| Rollback | nothing remains | nothing remains | yes |
+| Repeated request | first result, also when simultaneous | first result; **409 when simultaneous** | one order in both; the answer differs |
+| Repeated job, crash, recovery | no-op, or executed once | the same | yes, same code |
+| Orders of the version before | EXPIRED `NO_ASKS_ALLOCATED` | EXPIRED `NO_BIDS_ALLOCATED` | yes |
+
+- **Tests.** `apps/api/test/shared-sellers.test.ts` (41), `packages/domain/test/shared-book.test.ts` (every case for both sides, 2,000 generated
+  books per property), and one test each in the Probability and Scalp files. At the end, over everything the file recorded: no offer
+  bought beyond its size, every purchase equal to its allocation, and the cash, contracts and cost of more than 60 portfolio pages equal to the liquidity
+  they consumed.
+- **Existing tests that changed.** `trading.test.ts`: the FOK entry now comes before the entry that empties the book.
+  `probability-stops.test.ts`: the second of two simultaneous entries is refused by the full evaluation, with another reason code; a second
+  case keeps the old path covered. No check was loosened.
+- **Deliberate faults:** 40, all caught in the end. One survived at first: entries using the lock of the exits. That is safe but makes
+  entries wait for exits; a test was added.
+- **Old records.** Databases written by `410089f` (v2) and `e01b16a` (v1), 22 reports and 50 fills each, with exits, settlements, a
+  correction, a void and five books on which 80 contracts had been bought from 25: after the upgrade every row was identical, all hashes
+  verified, and reports and portfolios read the same. Ledger, positions and fees reconcile. The unfinished entries expired and released
+  their cash.
+- **Migrations.** State of all branches, plan and tests of both merge orders: [next-build-plan](next-build-plan.md) section 7. The number 0017 is
+  used here and in PR #10. Renamed to 0027 the same day; see the next section.
+- **Local checks:** format, lint, type check and build pass; 330 unit, 463 API, 26 script and 88 browser tests pass, none skipped;
+  `verify-lockdown.sql` and `verify-runtime-negative.sql` (78 probes) pass. Hosted CI has not run (GitHub billing).
+
+## 23 December 2026 — migration 0017 renamed to 0027
+
+The owner approved the rename. `0017_shared_exit_bids.sql` is now `0027_shared_exit_bids.sql`, byte for byte the same; 0028 is unchanged. Only references
+changed: comments in `sharedBook.ts` and the two security scripts, and the documents. No application code or SQL statement changed.
+
+Checked: new installation, upgrade of a database written by PR #11's application at 0016, and both merge orders with PR #10, on empty and on
+filled databases. Results, and what remains for PR #10 (0029, 0030): [next-build-plan](next-build-plan.md) section 7.
+
+## 23 December 2026: paper execution integrity and release integration (local)
+
+Rules: [ADR-007](adr/007-paper-fill-model.md), last amendment. Migrations: [next-build-plan](next-build-plan.md) section 7 and
+[database](database.md), "Migration numbers". PR #10: [review](ops/pr10-migration-review.md), section 7.
+
+**Changed**
+- **Repeated requests.** Entries and exits return their first result in every case, also when both arrive at once. Before, simultaneous exits
+  got a 409, and a repetition could fail because the book was stale or the venue down by then.
+- **Database limits.** Exits are held to their limit price like entries. New on both sides: never more than the order's quantity, one snapshot
+  per order, and a simulator version on every order that its fills must match (0031).
+- **Results by simulator version** in the portfolio, history, exports, reports and performance page, with a notice wherever versions mix.
+- **Permissions.** 0030 here and 0029 on `fix/pr10-migrations` are the same complete list. A test compares every relation with its intended access.
+- **PR #10** is repaired on the local branch `fix/pr10-migrations`. PR #10 itself was not touched.
+- **Screens.** Net P&L comes first and a market names its venue; text that came from a signal says so; no page scrolls sideways at 390 or 320 px.
+  The last one was the dashboard at 320 px, found by opening every kind of page (180 views).
+
+**Old results.** 21 reports and 22 fills written by PR #11's application, and four databases written at migration 0028, are unchanged in every
+merge order, with the same hashes. Totals still contain old trades; the notice says why they are not comparable.
+
+**Defects in tests, corrected**
+- The test with dying workers never killed one: it looked for a job status that does not exist.
+- The generated entry books needed more than three expiring rounds, and how many there were depended on who won a race. One run got exactly three
+  and failed. Expiry is now drawn before the race. The requirement is unchanged.
+- A browser test expected a refusal for size, but the browser tests share one order book: when others had bought from it, the refusal came from
+  depth. It now asks for more than any book holds. Another one matched the new explanation in the timeline as well as the event.
+- No test showed what happens without any lock, because the market row orders the requests as well. A race on a stored book was added.
+
+- The two release scripts for access find append-only tables on their own since this batch. That first made both report false failures
+  (a column of `portfolios` that is meant to be updatable, and identity columns), noticed only in the final check. The API suite now runs both.
+
+**Deliberate faults**
+- This branch: 31, of which 30 caught. The other removes the first of three checks for a repeated request. This page said that nothing changes
+  for the user then. **That was wrong**: see the next section.
+- `fix/pr10-migrations`: 6, all caught. One survived at first (no lock when an event is written); its test was made stricter.
+
+**Measured** in process, synthetic, median of 9, two fills per report. Not a supported capacity. The time still grows in proportion to the reports:
+
+| Reports | Portfolio, before → after | History page | Export |
+| ---: | ---: | ---: | ---: |
+| 1,000 | 101 → 108 ms | 26 → 38 ms | 173 → 190 ms |
+| 2,500 | 205 → 232 ms | 49 → 68 ms | 539 → 627 ms |
+
+**Local checks:** format, lint, type check and build; 340 unit, 495 API, 26 script and 90 browser tests, none skipped; lockdown and runtime-role
+scripts (189 probes here, 242 on the merged schema). **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
+
+**Open**
+- PR #11 is not on `main`. PR #10 stays broken until `fix/pr10-migrations` is applied to it.
+- Merging leaves two trivial text conflicts (test database list, benchmark file).
+- A refused request is not bound to its key (ADR-007).
+- Cosmetic: long actor names in a report's timeline break inside a word (corrected in the next section). The mock venue's capability profile still names
+  `paper-book-walk-v1` as its source reference; it is a frozen version.
+
+## 23 December 2026: release candidate, hardening and certification (local)
+
+No change to prices, fees, risk rules, stops, limits or recorded data. The one change to the product is how a name wraps. How to release:
+[release candidate](ops/release-candidate.md). The commit of each result is in the evidence manifest delivered with the patches.
+
+**The deliberate fault that survived was a gap in the tests, not a redundant check.** A repeated request is looked up three times: first of all,
+again under the lock, and after a failure. The tests compared only the answers. Without the first check the answer is the same, but every
+repetition asks the venue again, waits for it and takes locks. The test now counts venue requests, new rows and locks.
+
+Trying each check alone, and older faults again on today's code, found four more gaps. The code was right in each case; no test would have noticed
+a mistake:
+
+| Fault | Without the check | New test |
+| --- | --- | --- |
+| Entry not looked up under the lock | the repetition runs into the unique key and writes a false alarm (`trade.report_persistence_failed`) | answered without a failure on the way |
+| Exit not looked up under the lock | same answer, but only if one more look at the database works | the same, with that look made to fail |
+| Database: exit allocation for a finished order, or of another outcome | accepted. The new rule on quantity refused the old test's case first and hid it | side, status, market and outcome, one by one, on both sides |
+| Decision page: the net-edge check stays readable without the right to show the venue's prices | one figure that follows from the price is shown | exactly the seven checks that quote a price are withheld |
+
+**Faults now: 254 on this branch and 6 on `fix/pr10-migrations`, all caught.** Besides those of the last change they are the lists of all earlier
+ones, moved to the code that is live today:
+
+| List | Faults |
+| --- | ---: |
+| Build 6 (`scripts/mutation/build6.py`). Its lock-order fault no longer matched the code, which stopped the whole list; corrected | 52 |
+| Portfolio, history, reports and decisions | 80 |
+| Shared bids and offers | 39 |
+| Stops, Scalp | 29 |
+| Execution integrity (the section above says 31; the list has 30) | 30 |
+| Repeated requests and allocation guards, one check at a time (new) | 22 |
+| Page layout (new) | 2 |
+
+Where an old list had the same fault twice, or a later list has it, it counts once. No fault is accepted as equivalent.
+
+**Hosted CI would have failed.** It also runs the API suite as a database owner without superuser rights, as Neon and Supabase give it, and on a
+server without TLS. The local runs since the portfolio work always used a superuser and TLS, which hid mistakes in the tests, not in the product:
+
+- Fixtures that write a record of an older version switched the guards off with a setting only a superuser has (10 tests in 4 files). They now switch
+  off the triggers of one table, in one transaction, as its owner may; foreign keys stay on.
+- The test of the access script counted its warning "no TLS" as a failure, here and on `fix/pr10-migrations`.
+- With both branches together the API suite uses 17 databases at once. The pooler test kept idle connections to all of them, 97 in all, and the server
+  allows 100: two tests got none. The pooler now closes idle ones after 5 seconds (21 at most).
+
+Both provider emulations and the pooler run now belong to the checks below.
+
+**Four unreliable browser tests.** Each failed once here, and the product was right each time:
+
+- The alert tests waited 300 ms for the page's first look at the alerts. On a busy machine the new alert then counts as an old one and is, correctly,
+  not announced. They now wait for the look itself, and also pass when it is delayed by a second.
+- Two trade journeys used the best offer as limit. The synthetic price changes every minute; if it rose before the preview, the entry was, correctly,
+  refused. They now set a limit above it.
+- The access page test found two alerts when Next.js had already added its own empty one. It now looks for the text.
+- Tests that need an open probability signal waited 45 seconds. All these signals end together at 00:00, 06:00, 12:00 and 18:00 UTC, so around those
+  times they now wait for the next ones.
+
+PR #11 still has the old versions; CI repeats a failed browser test once.
+
+**Old data.** The five databases behind the "579 fills and 429 reports" of the section above were deleted during clean-up, so those rows cannot be
+examined again. They were made again by running the complete test suites of the old commits (`4d73491`, `e766969`) and, with 23 databases that already
+existed, extended to 35 with 11,594 fills and 11,521 reports:
+- 11,507 report hashes verify. The other 14 were altered by a test on purpose, two in each main test database (a rewritten summary, an added field).
+  Each verifies again once exactly that change is undone. None is unexplained.
+- Every row of every earlier table is unchanged in every path: orders, fills, settlements, cash, fees, reports. Accounts add up, except for one
+  position whose fees a test raised by 1 on purpose. The application refuses to show that portfolio, as it should.
+- Counter-tests: an altered report, a fee changed by 0.0000000001 and a migration that touches one fill each make the check fail.
+
+**Simulator versions.** For every user of these databases who can sign in, the version shown in reports, history, export, breakdowns and performance
+page equals that of the raw fills, before and after a new trade. Wherever versions mix, or only an older one is present, the notice appears.
+
+**Versions of the processes.** Older API and worker processes left running during the migration answer 503 and record nothing
+([database](database.md), "Migration numbers").
+
+**Time of the history page.** 46 → 68 ms at 2,500 reports is real and repeatable, and grows with the number of reports. It is the lookup of the
+simulator version in the fills. Kept: [performance notes](perf/README.md).
+
+**Local checks:** format, lint, type check and build on each branch and on the merged code. Both merge orders give the same files.
+
+| Tests | This branch | `fix/pr10-migrations` | Merged code |
+| --- | ---: | ---: | ---: |
+| Unit | 340 | 195 | 340 |
+| API | 502 | 331 | 565 |
+| Scripts | 26 | 26 | 26 |
+| API, Neon- and Supabase-like owner | 502 each | 331 each | 565 each |
+| API, through a transaction pooler | | | 565 |
+| Browser | 91 | 79 (with PR #11's tests) | 91 |
+
+None is skipped. The browser tests of the merged code also ran with the API inside the web server (78, and 1 that does not apply there) and in the
+staging configuration (9). `fix/pr10-migrations` still has older browser tests that depend on the time of day:
+[review](ops/pr10-migration-review.md) section 7. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
 
 ## Kill switch correction (30 Dec 2026)
 
