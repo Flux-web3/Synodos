@@ -594,3 +594,9 @@ Checked once, at `624ae0a` (migrations unchanged since):
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
 - Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
   [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+
+## UI/UX redesign (23 Dec 2026)
+
+Every screen rebuilt on one token set with light and dark themes, a new information architecture and a new **Analyse**
+flow. No API, database or business-rule change. Research, decisions, status and QA evidence:
+[design/redesign/](design/redesign/). Built on the PR #11 branch, which is not merged. Not deployed.

@@ -38,13 +38,13 @@ and state coverage found the rest.
 | 3 | "Back to sign in" target was 15 px tall | 2.5.8 | A standalone link in a paragraph gets a ≥ 24 px target | `auth screens…` |
 | 4 | Scrollable tables (20 on the phone signal feed) could not be scrolled by keyboard | 2.1.1 | `TableScroll`: a labelled region that is focusable only when it overflows; labels are unique per card | `scrollable tables…`; MD2 |
 | 5 | Market detail jumped from h1 to h3. Detail pages had no h1 while loading or after an error | 1.3.1 / 2.4.6 | `OrderBook` heading level is configurable; loading and error states keep an h1 | `detail pages…` |
-| 6 | No way to bypass the 14-link navigation | 2.4.1 | "Skip to main content" is the first tab stop and focuses `main` | `keyboard only…`; MD1 |
+| 6 | No way to bypass the main navigation | 2.4.1 | "Skip to main content" is the first tab stop and focuses `main` | `keyboard only…`; MD1 |
 | 7 | Every page was titled "SYNODOS" | 2.4.2 | `RouteTitle` renders one descriptive `<title>` per route. Detail titles name the page type only, so no market or user text reaches history or tab lists | `auth screens…`, `every app route…`; MD4 |
 | 8 | After "Open paper position", the button was removed and focus fell to `<body>` | 2.4.3 | Focus moves to the result status | `detail pages…`, `keyboard only…`; MD5 |
 | 9 | Invalid quantity, probability and confirm-password fields were flagged `aria-invalid` with no text explaining why (or with text not tied to the field) | 3.3.1 / 1.3.1 | Error text is linked with `aria-describedby` | `auth screens…`, `detail pages…` |
 | 10 | The alert inbox "Mark read" button used the sidebar grey on white (about 1.4:1) | 1.4.3 | `.btn-link` uses accent ink, is underlined and is ≥ 24 px | `every app route…` (scanned with an alert present) |
 | 11 | Offline (stale) content was faded with `opacity: 0.6`, dropping all text to 2.4–2.9:1 | 1.4.3 | Stale content is marked by a dashed frame plus the existing text notice; text keeps full contrast | `detail pages…` (offline); MD3 |
-| 12 | On phones, the sticky navigation bar could cover the focused element when tabbing backwards | 2.4.11 | `scroll-padding-top: 64px` at ≤ 900 px | `sticky phone navigation…` |
+| 12 | On phones, the sticky navigation bar could cover the focused element when tabbing backwards | 2.4.11 | `scroll-padding` for the header and the bottom bar at ≤ 1023 px | `sticky phone navigation…` |
 
 Already correct, and now asserted:
 - one h1 per page;
