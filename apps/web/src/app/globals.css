@@ -100,6 +100,11 @@ th.num {
   font-size: 12px;
   word-break: break-all;
 }
+/* Names, not ids: they may break after a hyphen, and the column is at least as wide as the longest part. */
+.mono-words {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
 .sr-only {
   position: absolute;
   width: 1px;

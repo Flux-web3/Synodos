@@ -35,8 +35,11 @@ const synthetic = createSyntheticMarketData({ now, universeSeeds: universe.seeds
 const books = new Map<string, Partial<OrderBookSnapshot>>();
 /** The next read of this market's book waits here, or fails. */
 const gates = new Map<string, { reached: () => void; open: Promise<void> }>();
+/** Everything anybody has asked the venue for. */
+let venueReads = 0;
 const provider = new Proxy(synthetic, {
   get(target, prop) {
+    if (typeof prop === 'string' && prop.startsWith('get')) venueReads += 1;
     if (prop === 'getOrderBook')
       return async (m: string, o: string): Promise<OrderBookSnapshot> => {
         const gate = o === 'yes' ? gates.get(m) : undefined;
@@ -228,6 +231,40 @@ describe('a repeated request gets its first result', () => {
     spy.mockRestore();
     same(first, again);
   });
+
+  // The answer alone does not show this: later checks find the first order too, but only after the venue was
+  // asked again. Repeated requests must not use up its limits, wait for it, or lock anything.
+  it.each(['at once', 'by a worker'])(
+    'without asking the venue or writing anything, executed %s',
+    async (how) => {
+      const m = nextMarket();
+      const a = await trader();
+      const c = how === 'at once' ? a.c : a.queued;
+      const written = async () => {
+        const n: number[] = [];
+        for (const table of ['trade_decisions', 'orders', 'order_events', 'market_snapshots'])
+          n.push(await count(admin, `SELECT count(*) AS n FROM ${table}`));
+        const locks = `SELECT xmin::text || ' ' || xmax::text AS v FROM portfolios WHERE user_id = $1`;
+        return [n, (await admin.query(locks, [a.userId])).rows];
+      };
+      const repeat = async (url: string, body: unknown) => {
+        const first = await c.post(url, body);
+        expect([201, 202], first.body).toContain(first.statusCode);
+        const before = [venueReads, await written()];
+        for (let i = 0; i < 3; i += 1) same(first, await c.post(url, body));
+        const other = { ...(body as object), limitPrice: '0.13' };
+        expect((await c.post(url, other)).statusCode).toBe(409);
+        expect([venueReads, await written()]).toEqual(before);
+        await work();
+        return first.json().reportId as string;
+      };
+      setBook(m, [lv('0.40', '10')]);
+      const id = await repeat('/paper/entries', entryBody(m));
+      setBook(m, [lv('0.41', '10')], [lv('0.40', '10')]);
+      await repeat(`/paper/reports/${id}/exit`, exitRequest());
+      expect(await ordersOf(a.userId)).toBe(2);
+    },
+  );
 
   it('while the venue is down', async () => {
     const m = nextMarket();

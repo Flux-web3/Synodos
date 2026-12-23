@@ -1,4 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test", "build.mjs", "scripts/verify-merge-orders.ts"]
+  "include": [
+    "src",
+    "test",
+    "build.mjs",
+    "scripts/verify-merge-orders.ts",
+    "scripts/load/history-bench.ts"
+  ]
 }

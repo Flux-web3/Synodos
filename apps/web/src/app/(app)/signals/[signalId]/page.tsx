@@ -408,7 +408,7 @@ export default function SignalDetailPage() {
                     {e.from_state ? `${e.from_state.replaceAll('_', ' ')} → ` : 'Created as '}
                     {e.to_state.replaceAll('_', ' ')}
                   </td>
-                  <td className="mono small">{e.actor}</td>
+                  <td className="mono small mono-words">{e.actor}</td>
                 </tr>
               ))}
             </tbody>

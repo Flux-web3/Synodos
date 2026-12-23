@@ -1170,7 +1170,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                       </div>
                     )}
                   </td>
-                  <td className="small mono">{e.actor === 'user' ? 'you' : e.actor}</td>
+                  <td className="small mono mono-words">{e.actor === 'user' ? 'you' : e.actor}</td>
                   <td>
                     <TimelineLinks links={e.links} />
                   </td>
