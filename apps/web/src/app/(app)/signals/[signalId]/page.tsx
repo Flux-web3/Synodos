@@ -171,7 +171,8 @@ function PaperEntry({
         {valid && action.plan.entry?.limitPrice
           ? money(new Decimal(quantity).times(action.plan.entry.limitPrice).toFixed())
           : '—'}
-        . Risk controls re-check everything at submission; the simulator decides what fills.
+        . Risk controls re-check everything at submission; the simulator decides what fills. All
+        paper portfolios of all users share the offers in the order book, first come, first served.
       </p>
       <label className="row small">
         <input

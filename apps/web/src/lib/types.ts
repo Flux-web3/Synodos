@@ -109,6 +109,8 @@ export interface Preview {
     imbalanceTop5: string | null;
     bids: Level[];
     asks: Level[];
+    /** What earlier paper entries of all users took from this book. */
+    takenAsks: Level[];
   };
   probability: null | {
     requestedQuantity: string;
@@ -265,6 +267,7 @@ export interface DecisionDetail extends DecisionItem {
       spread: string | null;
       bids: Level[];
       asks: Level[];
+      takenAsks?: Level[];
     };
     probability?: null | {
       expectedFillQuantity: string;

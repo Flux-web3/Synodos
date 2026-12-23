@@ -170,6 +170,14 @@ describe('paper entry', () => {
       policyId: undefined,
       version: undefined,
     });
+    // First: it takes nothing, so everything on offer is still there for the next entry.
+    const fok = await client.post(
+      '/paper/entries',
+      probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }),
+    );
+    expect(fok.json().order.status).toBe('CANCELLED');
+    expect(fok.json().order.filledQuantity).toBe('0');
+    expect(fok.json().reportStatus).toBe('UNFILLED');
     const ioc = await client.post(
       '/paper/entries',
       probabilityEntry({ quantity: '5000', limitPrice: '0.45' }),
@@ -178,13 +186,6 @@ describe('paper entry', () => {
     expect(ioc.json().order.status).toBe('CANCELLED');
     expect(dec(ioc.json().order.filledQuantity).lessThan(dec('5000'))).toBe(true);
     expect(ioc.json().reportStatus).toBe('OPEN');
-    const fok = await client.post(
-      '/paper/entries',
-      probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }),
-    );
-    expect(fok.json().order.status).toBe('CANCELLED');
-    expect(fok.json().order.filledQuantity).toBe('0');
-    expect(fok.json().reportStatus).toBe('UNFILLED');
   });
 });
 

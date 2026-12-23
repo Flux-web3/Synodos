@@ -7,10 +7,10 @@ import { walkBook } from './book';
 import { computeFees, type FeeLine, type FeeSchedule } from './fees';
 
 /**
- * v2: a sell is filled only with the bids allocated to it (sharedBids.ts); v1 let every sell use the whole
- * book again. Buying is the same in both. Fills recorded by v1 keep their version.
+ * v3: every order is filled only with the part of the book allocated to it (sharedBook.ts). v2 did that for
+ * sells only, v1 let every order use the whole book again. Recorded fills keep their version.
  */
-export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v2';
+export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v3';
 
 export interface PaperAssumptions {
   /** Informational: recorded in reports. The snapshot is not advanced. */
@@ -56,27 +56,23 @@ export class CapabilityRejectedError extends Error {
  * Supports IOC (remainder cancelled) and FOK (all-or-nothing). Resting orders (GTC/GTD) are not
  * simulated and are rejected by the paper capability profile.
  *
- * A BUY walks the asks of the book. A SELL walks `allocatedBids`, its own part of the shared bids with the
- * depth haircut already applied; without an allocation it is refused. The book is then only the reference
- * for slippage and for the reason why less was sold.
+ * The order walks `allocated`, its own part of the shared asks (BUY) or bids (SELL), with the depth haircut
+ * already applied. The book is only the reference for slippage and for the reason why less was filled.
  */
 export function simulateTakerOrder(args: {
   order: OrderRequest;
   book: OrderBookSnapshot;
-  /** null for a BUY. */
-  allocatedBids: readonly BookLevel[] | null;
+  allocated: readonly BookLevel[];
   profile: OrderCapabilityProfile;
   feeSchedule: FeeSchedule;
   assumptions: PaperAssumptions;
 }): SimulationResult {
-  const { order, book, allocatedBids, profile, feeSchedule, assumptions } = args;
+  const { order, book, allocated, profile, feeSchedule, assumptions } = args;
   const check = validateOrderAgainstProfile(order, profile);
   if (!check.ok) throw new CapabilityRejectedError(check.violations);
   if (order.timeInForce !== 'IOC' && order.timeInForce !== 'FOK') {
     throw new CapabilityRejectedError(['TIME_IN_FORCE_NOT_SIMULATED']);
   }
-  if (order.side === 'SELL' && !allocatedBids)
-    throw new Error('a sell can only be filled with the bids allocated to it');
   const displayed = walkBook(
     order.side === 'BUY' ? book.asks : book.bids,
     order.side,
@@ -84,10 +80,7 @@ export function simulateTakerOrder(args: {
     order.limitPrice,
     assumptions.depthHaircut ?? ONE,
   );
-  const walk =
-    order.side === 'BUY'
-      ? displayed
-      : walkBook(allocatedBids!, 'SELL', order.quantity, order.limitPrice);
+  const walk = walkBook(allocated, order.side, order.quantity, order.limitPrice);
   const fullyFillable = walk.filledQuantity.equals(order.quantity);
   const base = {
     modelVersion: PAPER_FILL_MODEL_VERSION,
@@ -109,7 +102,9 @@ export function simulateTakerOrder(args: {
         ? 'NO_LIQUIDITY_WITHIN_LIMIT'
         : order.timeInForce === 'FOK' && displayed.filledQuantity.lessThan(order.quantity)
           ? 'FOK_NOT_FULLY_FILLABLE'
-          : 'BIDS_TAKEN_BY_OTHER_EXITS',
+          : order.side === 'BUY'
+            ? 'ASKS_TAKEN_BY_OTHER_ENTRIES'
+            : 'BIDS_TAKEN_BY_OTHER_EXITS',
     };
   }
 

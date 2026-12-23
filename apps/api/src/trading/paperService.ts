@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type SignalSnapshotRef,
   ACCOUNTING_SCALE,
@@ -8,6 +9,7 @@ import {
   applyFill,
   assertAccountingScale,
   canonicalJson,
+  allocateLevels,
   dec,
   DEFAULT_SCALP_PARAMS,
   exitDepthRatio,
@@ -34,12 +36,14 @@ import {
 import type { MarketDataProvider } from '@synodos/venues';
 import { z } from 'zod';
 import { audit } from '../audit';
-import type { Db, Tx } from '../db/pool';
+import type { Db, Queryable, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
 import { AppError } from '../errors';
 import {
   evaluateEntry,
+  evaluateOnBook,
   type EntryEvaluation,
+  type EntryInput,
   type MonitoredStop,
   loadMarketContext,
   ser,
@@ -59,7 +63,7 @@ import {
   type TradeReportRepository,
   quantityInOutcome,
 } from './repository';
-import { insertAllocation, loadAllocation, lockAndAllocateBids } from './sharedBids';
+import { insertAllocation, loadAllocation, loadTaken, lockRemaining } from './sharedBook';
 import { buildDecisionSnapshot } from './snapshot';
 import {
   JOB_LEASE_MS,
@@ -139,8 +143,12 @@ const ExecutionPayload = z.object({
   feeSchedule: FeeSchedule,
   authorizedAt: z.iso.datetime({ offset: true }),
   deadlineMs: z.number().int().positive(),
-  /** On every EXIT since fill model v2. An exit without it was authorized without a share of the bids. */
+  /**
+   * On every EXIT since fill model v2, and on every ENTRY since v3. An order without it was authorized
+   * without a share of the book of its own.
+   */
   bidsAllocated: z.literal(true).optional(),
+  asksAllocated: z.literal(true).optional(),
 });
 type ExecutionPayload = z.infer<typeof ExecutionPayload>;
 
@@ -164,6 +172,12 @@ function monitoredStop(signal: SignalSnapshotRef): MonitoredStop {
     ? { price, minTicksBelowBid: DEFAULT_SCALP_PARAMS.stopTicks, lossDistance: null }
     : { price, minTicksBelowBid: VALUE_STOP.minTicksBelowBid, lossDistance: VALUE_STOP.distance };
 }
+
+const signalAlreadyEntered = () =>
+  new AppError('CONFLICT', 409, 'You already have a paper position for this signal venue action');
+
+/** Rolls back an authorization whose evaluation no longer passes on the asks that are left. */
+class RejectedUnderLock extends Error {}
 
 type Collected =
   { kind: 'DONE'; sim: SimulationResult; reportStatus: string } | { kind: 'SIMULATION_ERROR' };
@@ -202,8 +216,9 @@ export class PaperTradingService {
     idempotencyKey: string,
     request: unknown,
     reportId?: string,
+    q: Queryable = this.d.db,
   ): Promise<TradeResult | null> {
-    const { rows } = await this.d.db.query<{
+    const { rows } = await q.query<{
       order_id: string;
       report_id: string;
       decision_id: string;
@@ -248,10 +263,32 @@ export class PaperTradingService {
     };
   }
 
+  /** The first result of a repeated request; refuses a second position on one signal action. */
+  private async alreadyEntered(
+    q: Queryable,
+    userId: string,
+    req: PaperEntryRequest,
+    signal: SignalSnapshotRef | undefined,
+  ): Promise<TradeResult | null> {
+    const replay = await this.findReplay(userId, req.idempotencyKey, req, undefined, q);
+    if (replay || !signal) return replay;
+    const { rowCount } = await q.query(
+      'SELECT 1 FROM signal_paper_links WHERE user_id = $1 AND action_id = $2',
+      [userId, signal.actionId],
+    );
+    if (rowCount) throw signalAlreadyEntered();
+    return null;
+  }
+
   /**
    * Paper entry. Invariant: the Trade Decision Report (skeleton + frozen snapshot) and the AUTHORIZED
    * order are committed together BEFORE the execution port is called. If that commit fails, nothing is
    * submitted.
+   *
+   * All entries on one snapshot share its asks (ADR-007). The entry is evaluated on what earlier ones left
+   * over, and gets its part under a lock in the same transaction. If the asks changed in between, it is
+   * evaluated again there, so the report, the reservation and the risk decision always describe exactly
+   * the asks the order can be filled with.
    */
   async enter(
     userId: string,
@@ -265,7 +302,7 @@ export class PaperTradingService {
     authorize?: (tx: Tx) => Promise<void>,
   ): Promise<TradeResult> {
     const req = PaperEntryRequest.parse(raw);
-    const replay = await this.findReplay(userId, req.idempotencyKey, req);
+    const replay = await this.alreadyEntered(this.d.db, userId, req, signal);
     if (replay) return replay;
     // A referenced forecast must be the caller's, for this market/outcome, unexpired, and carry the same
     // probability as the request (re-checked under lock inside Transaction A).
@@ -287,32 +324,15 @@ export class PaperTradingService {
         );
     }
 
-    const e = await evaluateEntry(
-      this.evalDeps(),
-      userId,
-      {
-        ...req,
-        probability: req.probability ? { value: req.probability.value } : null,
-        exitConditions: req.rationale.exitConditions,
-      },
-      {
-        otherSide: true,
-        ...(signal && { monitoredStop: monitoredStop(signal) }),
-      },
-    );
-    const evaluationJson = {
-      ...serializeEvaluation(e),
-      // Which signal the inputs come from: the decision page applies the current rights of its sources.
-      ...(signal && {
-        signal: {
-          signalId: signal.signalId,
-          signalVersion: signal.signalVersion,
-          actionId: signal.actionId,
-        },
-      }),
+    const input: EntryInput = {
+      ...req,
+      probability: req.probability ? { value: req.probability.value } : null,
+      exitConditions: req.rationale.exitConditions,
     };
+    const opts = { otherSide: true, ...(signal && { monitoredStop: monitoredStop(signal) }) };
+    let e = await evaluateEntry(this.evalDeps(), userId, input, opts);
     const decisionId = randomUUID();
-    const base = {
+    const decision = () => ({
       id: decisionId,
       userId,
       portfolioId: e.portfolio.id,
@@ -321,18 +341,28 @@ export class PaperTradingService {
       tradeType: req.tradeType,
       marketId: e.ctx.market.marketId,
       outcomeId: e.ctx.outcome.outcomeId,
+      decision: e.risk.decision,
       reasonCodes: e.risk.reasonCodes,
       riskPolicyId: e.risk.policyId,
       riskPolicyVersion: e.risk.policyVersion,
-      evaluation: evaluationJson,
+      evaluation: {
+        ...serializeEvaluation(e),
+        // Which signal the inputs come from: the decision page applies the current rights of its sources.
+        ...(signal && {
+          signal: {
+            signalId: signal.signalId,
+            signalVersion: signal.signalVersion,
+            actionId: signal.actionId,
+          },
+        }),
+      },
       request: req,
-    };
-
-    if (e.risk.decision === 'REJECT') {
+    });
+    const reject = async (): Promise<never> => {
       await withTransaction(this.d.db, async (tx) => {
         await upsertMarket(tx, e.ctx.market);
         await insertSnapshot(tx, e.ctx.book);
-        await insertDecision(tx, { ...base, decision: 'REJECT' });
+        await insertDecision(tx, decision());
         await audit(tx, {
           actorType: 'USER',
           actorId: userId,
@@ -354,46 +384,71 @@ export class PaperTradingService {
           checks: e.risk.checks,
         },
       );
-    }
+    };
+    if (e.risk.decision === 'REJECT') return reject();
 
     const reportId = randomUUID();
     const orderId = randomUUID();
-    const snapshot = buildDecisionSnapshot({
-      e,
-      req,
-      ids: { reportId, decisionId, userId },
-      assumptions: this.d.assumptions,
-      signal,
-      otherBook: await within(e.ctx.otherBook, OTHER_SIDE_GRACE_MS),
-    });
-    const hash = snapshotHash(snapshot);
-    const reserved = e.expectedCost!;
+    const otherBook = await within(e.ctx.otherBook, OTHER_SIDE_GRACE_MS);
+    const otherTaken = otherBook ? await loadTaken(this.d.db, 'BUY', otherBook.snapshotId) : [];
 
-    const authorizedAt = this.d.now();
+    let authorizedAt = this.d.now();
     let jobId = '';
     let forecastId: string | null = null;
     // ---- Transaction A: report + frozen snapshot + forecast + authorized order + durable execution job.
     // All commit together, BEFORE anything can reach the execution port. ----
     try {
-      await withTransaction(this.d.db, async (tx) => {
+      const earlier = await withTransaction(this.d.db, async (tx) => {
         // No entry on a market whose resolution chain has started (shared lock vs. resolution appends).
         // Taken BEFORE any trading row lock: see the lock order on lockMarketResolution.
         await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
         await assertMarketUnresolved(tx, e.ctx.market.marketId);
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
-        await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
+        // NO KEY: an exit or a rejection of the same user holds the market row while it refers to the
+        // portfolio. A plain FOR UPDATE would make it wait here, and this entry for the market: a deadlock.
+        await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR NO KEY UPDATE', [
+          e.portfolio.id,
+        ]);
+        // The same request may have been here first. It must not compete with itself for the asks.
+        const again = await this.alreadyEntered(tx, userId, req, signal);
+        if (again) return again;
         if (authorize) await authorize(tx);
+        await upsertMarket(tx, e.ctx.market);
+        await insertSnapshot(tx, e.ctx.book);
+        const { book, left } = await lockRemaining(
+          tx,
+          'BUY',
+          e.ctx.book,
+          dec(this.d.assumptions.depthHaircut),
+        );
+        if (!isDeepStrictEqual(left, e.asksLeft)) {
+          const { bids, asks } = book;
+          const ctx = { ...e.ctx, book: { ...e.ctx.book, bids, asks } };
+          e = await evaluateOnBook(this.evalDeps(), tx, input, { ...e, ctx }, opts);
+          if (e.risk.decision === 'REJECT') throw new RejectedUnderLock();
+          authorizedAt = e.now;
+        }
+        const allocated = allocateLevels(left, e.order);
+        const reserved = assertAccountingScale(e.expectedCost!);
         await this.recheckReservation(
           tx,
           e.portfolio.id,
           e.ctx.market.marketId,
-          assertAccountingScale(reserved),
+          reserved,
           e.policy.maxMarketExposure,
         );
         if (signal) await this.recheckExitDepth(tx, e);
-        await upsertMarket(tx, e.ctx.market);
-        await insertSnapshot(tx, e.ctx.book);
-        await insertDecision(tx, { ...base, decision: 'ALLOW' });
+        const snapshot = buildDecisionSnapshot({
+          e,
+          allocated,
+          req,
+          ids: { reportId, decisionId, userId },
+          assumptions: this.d.assumptions,
+          signal,
+          otherBook,
+          otherTaken,
+        });
+        await insertDecision(tx, decision());
         forecastId = await this.entryForecast(tx, userId, req, e, signal, authorizedAt);
         await this.d.reports.createEntryReport(tx, {
           forecastId,
@@ -407,7 +462,7 @@ export class PaperTradingService {
           outcomeId: e.ctx.outcome.outcomeId,
           schemaVersion: REPORT_SCHEMA_VERSION,
           snapshot,
-          snapshotHash: hash,
+          snapshotHash: snapshotHash(snapshot),
           evidence: req.rationale.evidence.map((ev) => ({
             ...ev,
             contentHash: sha256Hex(canonicalJson(ev)),
@@ -429,7 +484,7 @@ export class PaperTradingService {
             req.timeInForce,
             req.limitPrice,
             req.quantity,
-            assertAccountingScale(reserved),
+            reserved,
             e.ctx.profile.profileId,
             e.ctx.profile.version,
             e.ctx.feeSchedule.scheduleId,
@@ -452,6 +507,7 @@ export class PaperTradingService {
           'risk ALLOW',
           correlationId,
         );
+        await insertAllocation(tx, 'BUY', orderId, e.ctx.book.snapshotId, allocated);
         jobId = await this.enqueueExecution(tx, {
           orderId,
           reportId,
@@ -477,8 +533,11 @@ export class PaperTradingService {
           entityId: reportId,
           correlationId,
         });
+        return null;
       });
+      if (earlier) return earlier;
     } catch (err) {
+      if (err instanceof RejectedUnderLock) return reject();
       if (err instanceof AppError) throw err;
       if (
         (err as { code?: string }).code === '23505' &&
@@ -491,11 +550,7 @@ export class PaperTradingService {
         (err as { code?: string }).code === '23505' &&
         String((err as { constraint?: string }).constraint).startsWith('signal_paper_links')
       )
-        throw new AppError(
-          'CONFLICT',
-          409,
-          'You already have a paper position for this signal venue action',
-        );
+        throw signalAlreadyEntered();
       await audit(this.d.db, {
         actorType: 'SYSTEM',
         actorId: null,
@@ -621,7 +676,7 @@ export class PaperTradingService {
       feeSchedule: a.feeSchedule,
       authorizedAt: a.authorizedAt.toISOString(),
       deadlineMs: this.d.executionDeadlineMs ?? 60_000,
-      ...(a.purpose === 'EXIT' && { bidsAllocated: true }),
+      ...(a.purpose === 'EXIT' ? { bidsAllocated: true } : { asksAllocated: true }),
     };
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO jobs (kind, payload, dedupe_key, run_after, max_attempts, queue, priority, correlation_id)
@@ -732,8 +787,8 @@ export class PaperTradingService {
    *  - past the execution deadline, or once the market has a resolution event: EXPIRE (never fill a
    *    stale decision-time book). The resolution is checked again inside the fill transaction, under the
    *    shared resolution lock, so no fill can commit after a resolution event;
-   *  - an exit is filled with the bids it was allocated when it was authorized, however often and in
-   *    whatever order the jobs run; one without an allocation (authorized by an older version) EXPIRES;
+   *  - an order is filled with the part of the book it was allocated when it was authorized, however often
+   *    and in whatever order the jobs run; one authorized by an older version, without one, EXPIRES;
    *  - otherwise simulate deterministically from the FROZEN inputs and record fills, ledger, position,
    *    report events AND the job acknowledgement in ONE fenced transaction. A crash before that commit
    *    leaves the order AUTHORIZED and the job reclaimable; the re-run recomputes the same result.
@@ -794,10 +849,12 @@ export class PaperTradingService {
         this.failOrder(tx, a, 'EXECUTION_INPUT_MISMATCH', 'frozen inputs mismatch', actor),
       );
     }
-    if (p.purpose === 'EXIT' && !p.bidsAllocated)
-      return this.inTx(ctx, (tx) => this.expireOrder(tx, a, 'NO_BIDS_ALLOCATED', actor));
-    const allocatedBids =
-      p.purpose === 'EXIT' ? await loadAllocation(this.d.db, p.orderId, p.bookSnapshotId) : null;
+    const { side } = p.order;
+    if (!(side === 'BUY' ? p.asksAllocated : p.bidsAllocated)) {
+      const reason = side === 'BUY' ? 'NO_ASKS_ALLOCATED' : 'NO_BIDS_ALLOCATED';
+      return this.inTx(ctx, (tx) => this.expireOrder(tx, a, reason, actor));
+    }
+    const allocated = await loadAllocation(this.d.db, side, p.orderId, p.bookSnapshotId);
     let sim: SimulationResult;
     try {
       sim = await this.d.execution.execute({
@@ -808,7 +865,7 @@ export class PaperTradingService {
           instrumentFamily: p.order.instrumentFamily as OrderRequest['instrumentFamily'],
         },
         book: book.data,
-        allocatedBids,
+        allocated,
         profile: p.profile,
         feeSchedule: p.feeSchedule,
       });
@@ -853,7 +910,8 @@ export class PaperTradingService {
   private async expireOrder(
     tx: Tx,
     a: { reportId: string; orderId: string; correlationId: string; purpose: 'ENTRY' | 'EXIT' },
-    reason: 'EXECUTION_DEADLINE_PASSED' | 'MARKET_RESOLVED' | 'NO_BIDS_ALLOCATED',
+    reason:
+      'EXECUTION_DEADLINE_PASSED' | 'MARKET_RESOLVED' | 'NO_BIDS_ALLOCATED' | 'NO_ASKS_ALLOCATED',
     actor: string,
   ): Promise<void> {
     const { rows } = await tx.query<{ status: string; user_id: string }>(
@@ -890,7 +948,9 @@ export class PaperTradingService {
             ? 'The market has a resolution event; the order was not executed and its reservation was released.'
             : reason === 'NO_BIDS_ALLOCATED'
               ? 'The exit was authorized by an earlier version, without a share of the bids of its own; it was not executed.'
-              : 'The order was not executed within its execution deadline (stale decision-time book); reservation released.',
+              : reason === 'NO_ASKS_ALLOCATED'
+                ? 'The entry was authorized by an earlier version, without a share of the offers of its own; it was not executed, and its reservation was released.'
+                : 'The order was not executed within its execution deadline (stale decision-time book); reservation released.',
       },
       ACTOR_SIM,
     );
@@ -1340,18 +1400,15 @@ export class PaperTradingService {
     const shareOfBids = async (tx: Tx) => {
       await insertSnapshot(tx, ctx.book);
       if (!exitQty.greaterThan(0)) return null;
-      const { book, allocated } = await lockAndAllocateBids(
-        tx,
-        ctx.book.snapshotId,
-        order,
-        dec(this.d.assumptions.depthHaircut),
-      );
-      const walk = (bids: BookLevel[], haircut?: Decimal) =>
-        walkBook(bids, 'SELL', exitQty, order.limitPrice, haircut);
+      const haircut = dec(this.d.assumptions.depthHaircut);
+      const { book, left } = await lockRemaining(tx, 'SELL', ctx.book, haircut);
+      const allocated = allocateLevels(left, order);
+      const walk = (bids: BookLevel[], share?: Decimal) =>
+        walkBook(bids, 'SELL', exitQty, order.limitPrice, share);
       return {
         allocated,
         expected: walk(allocated),
-        displayed: walk(book.bids, dec(this.d.assumptions.depthHaircut)),
+        displayed: walk(book.bids, haircut),
       };
     };
     const decisionId = randomUUID();
@@ -1452,7 +1509,7 @@ export class PaperTradingService {
           'exit risk ALLOW',
           correlationId,
         );
-        await insertAllocation(tx, orderId, ctx.book.snapshotId, share.allocated);
+        await insertAllocation(tx, 'SELL', orderId, ctx.book.snapshotId, share.allocated);
         jobId = await this.enqueueExecution(tx, {
           orderId,
           reportId,

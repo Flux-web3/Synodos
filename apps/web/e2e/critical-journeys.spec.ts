@@ -111,6 +111,10 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   await page.getByRole('button', { name: /^Preview/ }).click();
   await expect(page.getByRole('heading', { name: 'Risk decision' })).toBeVisible();
   await expect(page.getByText('Net EV', { exact: true })).toBeVisible();
+  const shared = page.getByText(
+    /^All paper portfolios of all users share these offers, first come, first served\./,
+  );
+  await expect(shared).toContainText('Another entry can still come before yours');
   const submit = page.getByRole('button', { name: 'Submit paper trade' });
   await expect(submit).toBeDisabled(); // rationale incomplete
 
@@ -129,6 +133,7 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   await expect(page.getByText('Snapshot integrity: VERIFIED')).toBeVisible();
   await expect(page.getByText('OPEN', { exact: true })).toBeVisible();
   await expect(page.getByText('USER_ESTIMATE')).toBeVisible();
+  await expect(shared).toBeVisible();
   await expect(page.getByRole('cell', { name: 'TradeReportEntrySnapshotFrozen' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'TradeReportFirstFill' })).toBeVisible();
   await expect(page.getByText('Fictional gazette report')).toBeVisible();
@@ -159,6 +164,9 @@ test('scalp entries are blocked by default and the reason is explained', async (
   await page.getByLabel('Entry limit price').fill('0.10');
   await page.getByRole('button', { name: /Preview round trip/ }).click();
   await expect(page.getByText('Round-trip economics (pre-trade estimate)')).toBeVisible();
+  await expect(
+    page.getByText(/All paper portfolios of all users share these offers/),
+  ).toBeVisible();
   await expect(page.getByText('REJECT', { exact: true })).toBeVisible();
   await expect(
     page.getByText('Scalp entries are off by default. Enable them in Settings → Risk policy.'),

@@ -41,6 +41,7 @@ const side = (over: Partial<Parameters<typeof evaluateAlternativeSide>[0]> = {})
     market,
     selectedOutcomeId: 'yes',
     book: book(),
+    takenAsks: [],
     quantity: dec('100'),
     probability: null,
     feeSchedule: noFees,
@@ -82,7 +83,16 @@ describe('the other outcome', () => {
       executableQuantity: '160',
     });
   });
+  it('leaves out what earlier entries already bought of it', () => {
+    const r = side({ takenAsks: [{ price: '0.54', quantity: '50' }] });
+    expect(r.side).toMatchObject({
+      bestAsk: '0.54',
+      executableQuantity: '100',
+      executableAveragePrice: '0.549', // 10 × 0.54 + 90 × 0.55
+    });
+  });
   it.each<[string, Parameters<typeof side>[0], RegExp]>([
+    ['bought up by earlier entries', { takenAsks: book().asks }, /already taken every offer/],
     ['not read', { book: null }, /could not be read/],
     ['of another outcome', { book: book({ outcomeId: 'yes' }) }, /different outcome/],
     ['of another market', { book: book({ marketId: 'x' }) }, /different outcome/],

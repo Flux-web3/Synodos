@@ -28,8 +28,8 @@ export interface ExecutionPort {
   execute(args: {
     order: OrderRequest;
     book: OrderBookSnapshot;
-    /** For a SELL: the part of the shared bids it was allocated when it was authorized. */
-    allocatedBids: readonly BookLevel[] | null;
+    /** The part of the shared book the order was allocated when it was authorized. */
+    allocated: readonly BookLevel[];
     profile: OrderCapabilityProfile;
     feeSchedule: FeeSchedule;
   }): Promise<SimulationResult>;
@@ -41,7 +41,7 @@ export class PaperExecutionEngine implements ExecutionPort {
   async execute(args: {
     order: OrderRequest;
     book: OrderBookSnapshot;
-    allocatedBids: readonly BookLevel[] | null;
+    allocated: readonly BookLevel[];
     profile: OrderCapabilityProfile;
     feeSchedule: FeeSchedule;
   }): Promise<SimulationResult> {

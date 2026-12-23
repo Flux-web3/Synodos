@@ -8,11 +8,13 @@ import {
   evaluateScalpRoundTrip,
   exitDepthRatio,
   maxQuantityWithinLimits,
+  remainingLevels,
   serializeFeeLines,
   SUPPORTED_INSTRUMENT_FAMILIES,
   toDecimalString,
   UnknownFeeScheduleError,
   validateOrderAgainstProfile,
+  type BookLevel,
   type CanonicalMarket,
   type Decimal,
   type FeeSchedule,
@@ -35,7 +37,7 @@ import {
   withTimeout,
   type MarketDataProvider,
 } from '@synodos/venues';
-import type { Db } from '../db/pool';
+import type { Db, Queryable } from '../db/pool';
 import { AppError } from '../errors';
 import { loadDataRightsPolicy } from './referenceData';
 import {
@@ -45,6 +47,7 @@ import {
   quantityInOutcome,
   type PortfolioRow,
 } from './repository';
+import { loadTaken } from './sharedBook';
 
 export const ser = (d: Decimal | null | undefined): string | null =>
   d == null ? null : toDecimalString(d);
@@ -129,6 +132,9 @@ export async function tradeDataRights(
 
 export interface EntryEvaluation {
   now: Date;
+  /** Asks of the book that earlier entries already have, and what that leaves for this one. */
+  takenAsks: BookLevel[];
+  asksLeft: BookLevel[];
   ctx: MarketContext;
   order: OrderRequest;
   rights: RightsDecision;
@@ -154,7 +160,7 @@ export interface MonitoredStop {
   lossDistance: string | null;
 }
 
-type EntryInput = Pick<
+export type EntryInput = Pick<
   PaperPreviewRequest,
   'engine' | 'marketId' | 'outcomeId' | 'quantity' | 'limitPrice' | 'timeInForce'
 > & {
@@ -169,18 +175,20 @@ type EntryInput = Pick<
   exitConditions: string | null;
 };
 
+interface EvaluationDeps {
+  db: Db;
+  provider: MarketDataProvider;
+  providerTimeoutMs: number;
+  now: () => Date;
+  depthHaircut: string;
+}
+
 /**
  * The single evaluation path shared by preview and submission: identical inputs produce identical
  * numbers in the preview and in the frozen report snapshot.
  */
 export async function evaluateEntry(
-  deps: {
-    db: Db;
-    provider: MarketDataProvider;
-    providerTimeoutMs: number;
-    now: () => Date;
-    depthHaircut: string;
-  },
+  deps: EvaluationDeps,
   userId: string,
   input: EntryInput,
   opts: {
@@ -206,6 +214,30 @@ export async function evaluateEntry(
     input.outcomeId,
     opts,
   );
+  const [rights, portfolio, policy] = await Promise.all([
+    tradeDataRights(deps.db, ctx.market, deps.now()),
+    getPortfolio(deps.db, userId),
+    loadRiskPolicy(deps.db, userId),
+  ]);
+  return evaluateOnBook(deps, deps.db, input, { ctx, rights, portfolio, policy }, opts);
+}
+
+/**
+ * The part of the evaluation that depends on what other orders have done: the asks that are left, the
+ * account and what is already held. `enter` repeats it inside its transaction when the asks have changed.
+ */
+export async function evaluateOnBook(
+  deps: Pick<EvaluationDeps, 'now' | 'depthHaircut'>,
+  q: Queryable,
+  input: EntryInput,
+  base: Pick<EntryEvaluation, 'ctx' | 'rights' | 'portfolio' | 'policy'>,
+  opts: { monitoredStop?: MonitoredStop } = {},
+): Promise<EntryEvaluation> {
+  const { ctx, rights, portfolio, policy } = base;
+  const { snapshotId } = ctx.book;
+  const { monitoredStop } = opts;
+  const quantity = dec(input.quantity);
+  const limitPrice = dec(input.limitPrice);
   const now = deps.now();
   const order: OrderRequest = {
     side: 'BUY',
@@ -215,18 +247,13 @@ export async function evaluateEntry(
     quantity,
     instrumentFamily: ctx.market.instrumentFamily,
   };
-  const [rights, portfolio, policy] = await Promise.all([
-    tradeDataRights(deps.db, ctx.market, now),
-    getPortfolio(deps.db, userId),
-    loadRiskPolicy(deps.db, userId),
-  ]);
-  const { monitoredStop } = opts;
-  const [account, alreadyHeld] = await Promise.all([
-    accountMetrics(deps.db, portfolio.id, ctx.market.marketId),
-    monitoredStop
-      ? quantityInOutcome(deps.db, portfolio.id, ctx.market.marketId, ctx.outcome.outcomeId)
-      : dec('0'),
-  ]);
+  // One after the other: `q` may be a single connection.
+  const account = await accountMetrics(q, portfolio.id, ctx.market.marketId);
+  const alreadyHeld = monitoredStop
+    ? await quantityInOutcome(q, portfolio.id, ctx.market.marketId, ctx.outcome.outcomeId)
+    : dec('0');
+  const takenAsks = await loadTaken(q, 'BUY', snapshotId);
+  const takenBids = input.scalp ? await loadTaken(q, 'SELL', snapshotId) : [];
   const capability = validateOrderAgainstProfile(order, ctx.profile);
 
   let feeScheduleKnown = ctx.feeSchedule.status === 'KNOWN';
@@ -243,6 +270,7 @@ export async function evaluateEntry(
           limitPrice,
           asks: ctx.book.asks,
           bids: ctx.book.bids,
+          takenAsks,
           feeSchedule: ctx.feeSchedule,
           depthHaircut: dec(deps.depthHaircut),
         });
@@ -253,6 +281,8 @@ export async function evaluateEntry(
           limitPrice,
           asks: ctx.book.asks,
           bids: ctx.book.bids,
+          takenAsks,
+          takenBids,
           targetExitPrice: dec(s.targetExitPrice),
           stopExitPrice: dec(s.stopExitPrice),
           assumedTargetProbability: s.assumedTargetProbability
@@ -349,6 +379,8 @@ export async function evaluateEntry(
 
   return {
     now,
+    takenAsks,
+    asksLeft: remainingLevels(ctx.book.asks, takenAsks, dec(deps.depthHaircut)),
     ctx,
     order,
     rights,
@@ -392,6 +424,7 @@ export function serializeEvaluation(e: EntryEvaluation) {
       imbalanceTop5: m.imbalance ? m.imbalance.toFixed(4) : null,
       bids: e.ctx.book.bids,
       asks: e.ctx.book.asks,
+      takenAsks: e.takenAsks,
     },
     probability: p && {
       requestedQuantity: ser(p.requestedQuantity),

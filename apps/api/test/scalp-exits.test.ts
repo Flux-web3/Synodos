@@ -269,6 +269,25 @@ describe('the stop when a position opens', () => {
   });
 });
 
+describe('sellers shared with other users', () => {
+  it('one scalp signal, three users: its offers are bought once, at the price of the plan', async () => {
+    const o = ready[0]!;
+    const quantity = Number(o.plan.liquidity.plannedQuantity);
+    const users = await Promise.all([trader(), trader(), trader()]);
+    setBook(o, [lv(bidOf(o))]);
+    const key = keyOf(o);
+    const change = books.get(key)!;
+    const ask = o.plan.entry.bestAskAtGeneration!;
+    books.set(key, (b) => ({ ...change(b), asks: [lv(ask, String(quantity * 1.6))] }));
+    const answers = await Promise.all(users.map((c) => enter(c, o)));
+    const filled = answers.map((r) => Number(r.json().order?.filledQuantity ?? 0));
+    expect(filled.sort((a, b) => b - a)).toEqual([quantity, quantity * 0.6, 0]);
+    const refused = answers.find((r) => r.statusCode === 422)!;
+    expect(refused.json().error.details.reasonCodes).toContain('DEPTH_SUFFICIENT');
+    books.clear();
+  });
+});
+
 describe('leaving a position', () => {
   it('ignores a wider spread and a one-tick dip, sells two ticks down, and says so', async () => {
     const o = ready[0]!;

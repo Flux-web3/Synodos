@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  allocateLevels,
   dec,
   type BookLevel,
   type OrderBookSnapshot,
@@ -11,7 +12,7 @@ import { createPool, type Db } from '../src/db/pool';
 import { claimJobs, runClaimedJob, runWorkerOnce, type JobContext } from '../src/intel/jobs';
 import { PaperExecutionEngine, type ExecutionPort } from '../src/trading/execution';
 import { reconcileStaleOrders } from '../src/trading/reconciler';
-import { insertAllocation, lockAndAllocateBids } from '../src/trading/sharedBids';
+import { insertAllocation, lockRemaining } from '../src/trading/sharedBook';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
 import {
   Client,
@@ -609,11 +610,12 @@ describe('below the application', () => {
     const snapshot = setBids(m, [lv('0.23', '10')]);
     const x = await sell(a.queued, a.id, { limitPrice: '0.24' });
     const y = await sell(b.queued, b.id, { limitPrice: '0.24' });
-    return { snapshot, orders: [x.orderId as string, y.orderId as string] as const };
+    return { m, snapshot, orders: [x.orderId as string, y.orderId as string] as const };
   };
   /** The exits of one market also meet at its row; these two tests are about the snapshot's own lock. */
   it('an allocation waits for the one before it, and then sees it', async () => {
-    const { snapshot, orders } = await twoWithout();
+    const { m, snapshot, orders } = await twoWithout();
+    const book = { snapshotId: snapshot, marketId: m, outcomeId: 'yes' };
     const order = {
       side: 'SELL',
       orderType: 'LIMIT',
@@ -626,15 +628,14 @@ describe('below the application', () => {
     try {
       await first.query('BEGIN');
       await second.query('BEGIN');
-      const one = await lockAndAllocateBids(first, snapshot, order, dec('1'));
-      const two = lockAndAllocateBids(second, snapshot, order, dec('1'));
+      const allocate = async (tx: typeof first) =>
+        allocateLevels((await lockRemaining(tx, 'SELL', book, dec('1'))).left, order);
+      const one = await allocate(first);
+      const two = allocate(second);
       await waitingForLocks(1);
-      await insertAllocation(first, orders[0], snapshot, one.allocated);
+      await insertAllocation(first, 'SELL', orders[0], snapshot, one);
       await first.query('COMMIT');
-      expect([one.allocated, (await two).allocated]).toEqual([
-        [lv('0.23', '8')],
-        [lv('0.23', '2')],
-      ]);
+      expect([one, await two]).toEqual([[lv('0.23', '8')], [lv('0.23', '2')]]);
     } finally {
       for (const c of [first, second]) {
         await c.query('ROLLBACK');
@@ -649,8 +650,8 @@ describe('below the application', () => {
     const [first, second] = [await t.db.connect(), await t.db.connect()];
     try {
       await first.query('BEGIN');
-      await insertAllocation(first, orders[0], snapshot, [lv('0.23', '8')]);
-      const two = insertAllocation(second, orders[1], snapshot, [lv('0.23', '8')]).catch(
+      await insertAllocation(first, 'SELL', orders[0], snapshot, [lv('0.23', '8')]);
+      const two = insertAllocation(second, 'SELL', orders[1], snapshot, [lv('0.23', '8')]).catch(
         (e: { code: string }) => e.code,
       );
       await waitingForLocks(1);

@@ -1,9 +1,10 @@
-import { OrderBookSnapshot, type CanonicalMarket } from '../contracts/market';
+import { OrderBookSnapshot, type BookLevel, type CanonicalMarket } from '../contracts/market';
 import type { DecisionSnapshotV2 } from '../contracts/report';
 import { ACCOUNTING_SCALE, dec, roundTo, toDecimalString, type Decimal } from '../decimal';
 import { walkBook } from '../execution/book';
 import { evaluateProbabilityEntry, feesForSlices } from '../execution/ev';
 import { totalFees, type FeeSchedule } from '../execution/fees';
+import { remainingLevels } from '../execution/sharedBook';
 import type { RiskInput, RiskPolicy } from '../risk/riskService';
 
 type Threshold = DecisionSnapshotV2['noTrade']['thresholds'][number];
@@ -176,6 +177,8 @@ export function evaluateAlternativeSide(a: {
   market: CanonicalMarket;
   selectedOutcomeId: string;
   book: OrderBookSnapshot | null;
+  /** Asks of this book that earlier paper entries already have. */
+  takenAsks: readonly BookLevel[];
   quantity: Decimal;
   /** Probability of the OTHER outcome, with how it was derived; null when none was recorded. */
   probability: { value: Decimal; basis: string } | null;
@@ -202,7 +205,10 @@ export function evaluateAlternativeSide(a: {
   if (book.asks.length === 0) return none('Nobody was offering the other outcome.');
   try {
     const payout = dec(outcome.payoutIfTrue);
-    const walk = walkBook(book.asks, 'BUY', a.quantity, payout, a.depthHaircut);
+    const left = remainingLevels(book.asks, a.takenAsks, a.depthHaircut);
+    if (left.length === 0)
+      return none('Earlier simulated entries had already taken every offer of the other outcome.');
+    const walk = walkBook(left, 'BUY', a.quantity, payout);
     if (!walk.averagePrice) return none('The other outcome had no executable offers.');
     const ev = a.probability
       ? evaluateProbabilityEntry({
@@ -212,6 +218,7 @@ export function evaluateAlternativeSide(a: {
           limitPrice: payout,
           asks: book.asks,
           bids: book.bids,
+          takenAsks: a.takenAsks,
           feeSchedule: a.feeSchedule,
           depthHaircut: a.depthHaircut,
         })

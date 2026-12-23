@@ -68,6 +68,11 @@ immutably.
 
 ## 2. Durable paper execution (SYN-56 outbox dependency, ADR-005 amendment)
 
+**All paper portfolios of all users share one finite market.** An offer is bought from once and a bid is sold to once per order book,
+first come, first served. Another user's trade can therefore make yours dearer, smaller or impossible until the next book.
+What is not available is never recorded as filled. Rule, fairness and comparability with older results:
+[ADR-007](adr/007-paper-fill-model.md).
+
 There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on the existing `jobs` outbox
 (leases, fencing tokens, bounded backoff, DEAD, per-queue fairness).
 
@@ -78,8 +83,8 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
    - An order no longer AUTHORIZED is acknowledged as a no-op (idempotent).
    - If the execution deadline has passed (`ORDER_AUTHORIZED_TTL_MS`, default 60 s), or the market has a
      resolution event, the order is **EXPIRED**: it is never filled on a stale book.
-   - An exit is filled with the bids allocated to it in Transaction A ([ADR-007](adr/007-paper-fill-model.md), fill
-     model v2). Repeating or reordering jobs changes nothing.
+   - An entry is filled with the offers, an exit with the bids, allocated to it in Transaction A
+     ([ADR-007](adr/007-paper-fill-model.md), fill model v3). Repeating or reordering jobs changes nothing.
    - Otherwise it re-checks the frozen inputs against the order (any mismatch fails closed), then simulates
      deterministically.
    - In **one fenced transaction** it writes the fills, ledger, position, report events **and the job
@@ -101,7 +106,7 @@ There is no second scheduler: execution is a job kind (`EXECUTE_PAPER_ORDER`) on
 | stale worker | fence/ack refused (`STALE`); no second write | B |
 | retries exhausted | job `DEAD` and visible; reconciler expires the order, reservation released | B |
 | reconciler expired it first | `OrderStateConflictError` → acknowledged no-op | `audit-regressions.test.ts` D5 |
-| an exit ends without a fill (expired, failed, rolled back) | its allocated bids are free again with the same commit; they cannot be freed twice or stay held | `shared-buyers.test.ts` |
+| an order ends without a fill (expired, failed, rolled back) | its allocated offers or bids are free again with the same commit; they cannot be freed twice or stay held | `shared-sellers.test.ts`, `shared-buyers.test.ts` |
 | queue at capacity | expedite does not claim; 202; claimed later within the limit | B |
 | market resolves between the first check and the fill | order `EXPIRED` (`MARKET_RESOLVED`), no fill, reservation released | C2 |
 

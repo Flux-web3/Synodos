@@ -143,7 +143,7 @@ export default function PortfolioPage() {
             )}
             <p className="small muted">
               * Estimate: what selling into current executable bids would return after exit fees.
-              Not a fill. Positions in the same outcome share the same buyers, so each bid is
+              Not a fill. All paper portfolios of all users share the same buyers, so each bid is
               counted once. When buyers want less than you hold, the rest is counted as $0 and
               marked as a partial valuation. As of {dateTime(p.snapshotAt)}.
             </p>

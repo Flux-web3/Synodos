@@ -731,13 +731,71 @@ The owner accepted the portfolio breakdown and the Probability report. The Scalp
 - **Old records.** 13 reports and 17 v1 fills written by `e01b16a`, with Probability, Scalp, settled, corrected and void
   trades: all rows were identical after the migration, all hashes verified, and report content and P&L were the same. Only the
   current estimate of two open positions had moved with the market.
-- **Evidence.** `packages/domain/test/shared-bids.test.ts` (three properties on 2,000 generated books each),
+- **Evidence.** `packages/domain/test/shared-bids.test.ts`, now `shared-book.test.ts` (three properties on 2,000 generated books each),
   `apps/api/test/shared-buyers.test.ts`, `apps/api/test/probability-stops.test.ts` ("several stops reached on the same bids").
   33 deliberate faults: the first run caught 31 of 32. Removing the lock survived, because exits of one market also meet
   at its row. Two tests of the locks were added; with them that fault and one new fault (no lock in the database guard) are caught.
 - **Local checks:** format, lint, type check and build pass; 318 unit, 417 API, 26 script and 88 browser tests pass, none skipped;
   `verify-lockdown.sql` and `verify-runtime-negative.sql` pass. Hosted CI has not run (GitHub billing).
 - **Open, not changed:**
-  - Entries on one snapshot can still be filled by the same *sellers*. The same defect exists on the buying side.
+  - Entries on one snapshot can still be filled by the same *sellers*. The same defect exists on the buying side. Fixed next, see below.
   - The capability profile of the mock venue still names `paper-book-walk-v1` in its source reference; it is a frozen version.
-  - Users share buyers within a snapshot (see ADR-007). The owner has not confirmed this scope.
+  - Users share buyers within a snapshot (see ADR-007). The owner confirmed this scope afterwards, for buying and selling.
+
+## 23 December 2026: one offer is bought from once (fill model v3, local)
+
+Owner decision: all paper portfolios of all users share finite market liquidity, for buying and for selling.
+
+- **Defect**, reproduced on the unchanged `410089f`:
+
+| Entries | Offered | Bought before |
+| --- | ---: | ---: |
+| manual, one user, two entries | 10 | 20 |
+| manual, 12 users at once | 55 | 120 |
+| queued and executed by workers, NO outcome, 6 users | 15 | 60 |
+| Probability signal, two users | 10 | 20 |
+| Scalp signal, two users | 10 | 20 |
+
+- **Fix.** Entries are evaluated on the offers that are left and get their part in the transaction that authorizes them, under a lock per
+  snapshot. If the offers changed since the evaluation, the entry is evaluated again under the lock. Rule, algorithm, fairness and
+  comparability: [ADR-007](adr/007-paper-fill-model.md). Tables and guards: [database](database.md) (migration 0028).
+- **Paths.** Manual, Probability and Scalp entries all use `PaperTradingService.enter`. Immediate execution, workers, repeated jobs and
+  recovery all use `executeQueued`. Nothing else creates an order or a fill. The preview shows the same figures and stores nothing.
+- **Deadlock found by the new tests and fixed.** An entry locked its portfolio row with `FOR UPDATE`. A refusal of the same user in the same
+  market held the market row and had to refer to that portfolio: each waited for the other, and one request failed with 503. The lock is
+  now `FOR NO KEY UPDATE`, which still puts entries of a portfolio in order. No money was at risk; the failed request left nothing behind.
+- **Unchanged.** Signals, stop rules, the 0.10 loss limit, scalp distances, fees, limits, price order and the minimum fill ratio.
+
+**Both sides of the lifecycle compared**
+
+| Step | Entry | Exit | Same? |
+| --- | --- | --- | --- |
+| Reservation | cash, per portfolio | contracts: the report is CLOSING, one exit at a time | different asset, same effect |
+| Allocation | in Transaction A, lock `asks:` | in Transaction A, lock `bids:` | yes, one function |
+| Decision on what is left | evaluated again under the lock; can be refused | risk does not depend on price; an exit without buyers is CANCELLED | by design: leaving is never refused for price |
+| Database guard | depth, market, outcome, status **and limit price** | the same without the limit price | the entry guard is stricter; the exit limit is enforced in the application |
+| Execution | own allocation only | own allocation only | yes |
+| Partial, unfilled | CANCELLED with quantity and reason | the same; the position stays open | yes |
+| Expiry, failure | cash and offers free with the status | report open again and bids free with the status | yes |
+| Rollback | nothing remains | nothing remains | yes |
+| Repeated request | first result, also when simultaneous | first result; **409 when simultaneous** | one order in both; the answer differs |
+| Repeated job, crash, recovery | no-op, or executed once | the same | yes, same code |
+| Orders of the version before | EXPIRED `NO_ASKS_ALLOCATED` | EXPIRED `NO_BIDS_ALLOCATED` | yes |
+
+- **Tests.** `apps/api/test/shared-sellers.test.ts` (41), `packages/domain/test/shared-book.test.ts` (every case for both sides, 2,000 generated
+  books per property), and one test each in the Probability and Scalp files. At the end, over everything the file recorded: no offer
+  bought beyond its size, every purchase equal to its allocation, and the cash, contracts and cost of more than 60 portfolio pages equal to the liquidity
+  they consumed.
+- **Existing tests that changed.** `trading.test.ts`: the FOK entry now comes before the entry that empties the book.
+  `probability-stops.test.ts`: the second of two simultaneous entries is refused by the full evaluation, with another reason code; a second
+  case keeps the old path covered. No check was loosened.
+- **Deliberate faults:** 40, all caught in the end. One survived at first: entries using the lock of the exits. That is safe but makes
+  entries wait for exits; a test was added.
+- **Old records.** Databases written by `410089f` (v2) and `e01b16a` (v1), 22 reports and 50 fills each, with exits, settlements, a
+  correction, a void and five books on which 80 contracts had been bought from 25: after the upgrade every row was identical, all hashes
+  verified, and reports and portfolios read the same. Ledger, positions and fees reconcile. The unfinished entries expired and released
+  their cash.
+- **Migrations.** State of all branches, plan and tests of both merge orders: [next-build-plan](next-build-plan.md) section 7. The number 0017 is
+  used here and in PR #10. Nothing has been renamed; that needs the owner's approval before this branch is pushed.
+- **Local checks:** format, lint, type check and build pass; 330 unit, 463 API, 26 script and 88 browser tests pass, none skipped;
+  `verify-lockdown.sql` and `verify-runtime-negative.sql` (79 probes) pass. Hosted CI has not run (GitHub billing).

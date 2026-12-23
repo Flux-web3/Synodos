@@ -144,6 +144,17 @@ export const DecisionSnapshotV1 = z.object({
     expectedImpactPerUnit: Nullable(DecimalString),
     expectedFillRatio: DecimalString,
     imbalanceTop5: Nullable(DecimalString),
+    /**
+     * Since fill model v3. The book above is what the venue displayed; all paper entries share it. What
+     * this order would have got of the whole book, what it was given, and what others already had.
+     */
+    sharedAsks: z
+      .object({
+        displayedQuantity: DecimalString,
+        allocatedQuantity: DecimalString,
+        taken: z.array(BookLevel),
+      })
+      .optional(),
   }),
   // 18. fees & estimated costs
   costs: z.object({

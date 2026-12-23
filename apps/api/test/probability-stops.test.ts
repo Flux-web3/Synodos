@@ -58,8 +58,11 @@ const add = (price: string, by: string) => dec(price).plus(by).toFixed();
 const stopOf = (o: Offer) => o.plan.stop.price!;
 const askOf = (o: Offer) => o.plan.entry.bestAskAtGeneration!;
 const bidOf = (o: Offer) => o.plan.exit.bestBidAtGeneration!;
-const setBook = (o: Offer, bids: BookLevel[], ask = askOf(o)) =>
-  books.set(`${o.plan.listing.marketId}:${o.plan.listing.outcomeId}`, { bids, asks: [lv(ask)] });
+const setBook = (o: Offer, bids: BookLevel[], ask: string | BookLevel[] = askOf(o)) =>
+  books.set(`${o.plan.listing.marketId}:${o.plan.listing.outcomeId}`, {
+    bids,
+    asks: typeof ask === 'string' ? [lv(ask)] : ask,
+  });
 const enter = (c: Client, o: Offer) =>
   c.post(`/signals/${o.signal_id}/actions/${o.action_id}/paper-entry`, {
     idempotencyKey: randomUUID(),
@@ -307,7 +310,11 @@ describe('buyers shared with other positions', () => {
     await opened(await trader(), o); // 8 buyers for 10
   });
 
-  it('are counted again under the lock when two entries arrive together', async () => {
+  it.each([
+    // The first entry took some of the offers, so the second is evaluated again in full.
+    ['one order book', 'EXIT_DEPTH_SUFFICIENT'],
+    ['two order books', 'EXIT_DEPTH_AFTER_RESERVATIONS'],
+  ])('are counted again under the lock when two entries arrive together (%s)', async (on, code) => {
     const o = plain('yes');
     const { client, userId } = await registeredClient(t.app);
     setBook(o, [lv(bidOf(o), '8')]);
@@ -329,15 +336,13 @@ describe('buyers shared with other positions', () => {
       await lock.query('SELECT id FROM portfolios WHERE user_id = $1 FOR UPDATE', [userId]);
       const first = buy(client, o.plan.listing.marketId);
       await waiting(1);
+      if (on === 'two order books') setBook(o, [lv(bidOf(o), '8'), lv('0.01')]);
       const second = enter(client, o); // evaluated while nothing is held yet
       await waiting(2);
       await lock.query('COMMIT');
       await first;
       const r = await second;
-      expect([r.statusCode, r.json().error.details.reasonCodes]).toEqual([
-        422,
-        ['EXIT_DEPTH_AFTER_RESERVATIONS'],
-      ]);
+      expect([r.statusCode, r.json().error.details.reasonCodes]).toEqual([422, [code]]);
     } finally {
       await lock.query('ROLLBACK').catch(() => undefined);
       lock.release();
@@ -345,6 +350,45 @@ describe('buyers shared with other positions', () => {
     expect(
       await count(admin, 'SELECT count(*) AS n FROM orders WHERE user_id = $1', [userId]),
     ).toBe(1);
+  });
+});
+
+describe.each(['yes', 'no'] as const)('sellers shared with other users (%s)', (outcome) => {
+  let api: TestContext; // of its own: the signal route allows 30 requests a minute per address
+  beforeAll(async () => {
+    const env = { DATABASE_URL: isolatedUrl(TEST_DATABASE_URL, DB), INTEL_UNIVERSE: 'medium' };
+    api = await makeApp({ now, provider, universe, env });
+  });
+  afterAll(() => api.close());
+
+  it('one signal, four users: its offers are bought once, and the loss limit counts the real price', async () => {
+    const o = plain(outcome);
+    const users = await Promise.all(
+      [1, 2, 3, 4].map(async () => (await registeredClient(api.app)).client),
+    );
+    // The plan is for 10. The next price is one tick higher: within the entry limit.
+    const next = add(askOf(o), '0.01');
+    setBook(o, [lv(bidOf(o))], [lv(askOf(o), '27'), lv(next, '1000')]);
+    const answers = await Promise.all(users.map((c) => enter(c, o)));
+    const opened = answers.filter((r) => r.statusCode === 201).map((r) => r.json());
+    const { rows } = await admin.query<{ price: string; quantity: string }>(
+      `SELECT price, SUM(quantity) AS quantity FROM fills
+        WHERE side = 'BUY' AND report_id = ANY ($1) GROUP BY 1 ORDER BY 1`,
+      [opened.map((x) => x.reportId)],
+    );
+    // The third gets 7 and 3, on average 0.003 dearer. The fourth would pay the next price for all
+    // 10, which would be 0.11 per contract above the stop: the plan allows less than 0.10 plus one tick.
+    const aboveStop = (price: string) => dec(price).minus(stopOf(o)).toFixed();
+    expect([aboveStop(add(askOf(o), '0.003')), aboveStop(next)]).toEqual(['0.103', '0.11']);
+    expect(rows.map((x) => [dec(x.price).toFixed(), dec(x.quantity).toFixed()])).toEqual([
+      [askOf(o), '27'],
+      [next, '3'],
+    ]);
+    const refused = answers.filter((r) => r.statusCode !== 201).map((r) => r.json());
+    expect(refused.map((x) => x.error.details.reasonCodes)).toEqual([['STOP_LOSS_WITHIN_PLAN']]);
+    // The same user cannot take a second share for the same signal action.
+    const first = users[answers.findIndex((r) => r.statusCode === 201)]!;
+    expect((await enter(first, o)).statusCode).toBe(409);
   });
 });
 

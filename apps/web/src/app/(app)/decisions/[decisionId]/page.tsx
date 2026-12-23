@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { use, type ReactNode } from 'react';
 import { OrderBook } from '@/components/OrderBook';
+import { SharedOffers } from '@/components/SharedOffers';
 import { ErrorNotice, KV, Loading, PaperBadge, RiskChecks, StatusBadge } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
@@ -137,6 +138,7 @@ function Evaluation({ d }: { d: DecisionDetail }) {
           caption={`Snapshot ${e.book.snapshotId} · ${dateTime(e.book.receivedAt)}`}
         />
       )}
+      <SharedOffers taken={e.book?.takenAsks} past />
     </section>
   );
 }

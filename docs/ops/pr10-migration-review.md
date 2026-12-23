@@ -102,6 +102,7 @@ All changes are listed here. Changes 1–8 were tried in the scratch copy. PR #1
 
 Order: merge PR #11 first, then update PR #10. The only text conflict with PR #11 is
 `docs/perf/results/small.json`. Then apply 1–10 and pass all gates
-locally and in CI, on a new and on an upgraded database. If a later migration number is already used, renumber 0027.
+locally and in CI, on a new and on an upgraded database. The number of the grants fix is now 0029, and it must
+also contain the tables of `feat/portfolio-breakdown` if that is merged first: [next-build-plan](../next-build-plan.md) section 7.
 
 Local databases that already ran 0017–0024 can continue. No hosted database exists.

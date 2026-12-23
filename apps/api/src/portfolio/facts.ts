@@ -9,7 +9,7 @@ import {
 import { withSnapshot, type Db } from '../db/pool';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { getPortfolio, loadRiskPolicy, type PortfolioRow } from '../trading/repository';
-import { recentlyTakenBids } from '../trading/sharedBids';
+import { recentlyTakenBids } from '../trading/sharedBook';
 import {
   REPORT_FACTS_COLUMNS,
   REPORT_FACTS_SQL,

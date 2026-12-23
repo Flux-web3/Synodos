@@ -267,7 +267,7 @@ the current-rights redaction on screen and in exports.
 
 ## 7. Migrations and PR #10
 
-**This build needs no migration.** Confirmed as follows:
+**The portfolio and history work needs no migration.** Confirmed as follows:
 
 | Need | Why existing tables are enough |
 | --- | --- |
@@ -278,17 +278,39 @@ the current-rights redaction on screen and in exports.
 
 The one possible reason is an index, if step 7 shows that a large portfolio is too slow. That would be a separate owner decision.
 
-**Allocation, if a migration ever becomes necessary**
+**State on 23 December 2026** (read from the branches):
 
-| Situation at merge time | This build uses | PR #10 |
+| Branch | Files | Own files |
 | --- | --- | --- |
-| PR #10 not merged | **0017** | moves its files to follow this build |
-| PR #10 merged, with its grants fix as 0027 | **0028** | unchanged |
+| `main` | 0001–0011 | |
+| PR #11 | 0001–0016 | 0012–0016 |
+| PR #10 (draft) | 0001–0026 | 0017–0026; its 0001–0016 are identical to PR #11's |
+| `feat/portfolio-breakdown`, local, never pushed | 0001–0017, 0028 | `0017_shared_exit_bids.sql`, `0028_shared_entry_asks.sql` |
 
-- **Never reserve a later number and merge first.** Tested: with a trial 0027 applied before PR #10's 0017–0026, 0017 replaced the
-  grants function and the application lost access to the 0027 table.
-- Migration 0017 of PR #10 and any other file that replaces `apply_app_grants()` or `jobs_kind_check` must carry the full current list.
-- `main` ends at 0011 and PR #11 at 0016. PR #10 has 0017–0026; its 0001–0016 are identical to PR #11's.
+**The conflict.** 0017 exists twice: here and in PR #10, with different content. The runner tells files apart by their full name, so both
+would be applied. But a number would no longer identify a migration. 0028 was chosen for the new file because no branch uses it or 0027.
+
+**Plan.** Step 1 needs the owner's approval; nothing has been renamed.
+
+| Step | Change |
+| --- | --- |
+| 1 | Before this branch is pushed: `0017_shared_exit_bids.sql` becomes `0027_shared_exit_bids.sql`. Its content stays the same. It was only ever applied to local test databases, which are recreated |
+| 2 | PR #10 keeps 0017–0026. Its planned grants fix takes **0029**, not 0027 |
+| 3 | Whichever is merged second ends with one more file that replaces `apply_app_grants()` with the tables of **both**: 0029 in PR #10 if this branch is first, 0030 here if PR #10 is first |
+| 4 | A test refuses two files with one number (`db.test.ts`). It fails if both 0017 files ever meet in one branch |
+
+**Tested in scratch databases** with PR #10's own files (0025 repaired as in the review):
+
+| Order | Without step 3 | With step 3 |
+| --- | --- | --- |
+| This branch, then PR #10 | the application cannot read the allocation tables | full access |
+| PR #10, then this branch | the application cannot read PR #10's tables | full access |
+| New database, all at once | — | full access |
+
+With step 3 all orders end with the same schema and the same privileges. Each file is still applied once, and a second run changes nothing.
+
+- **Step 3 is not optional.** Every file that replaces `apply_app_grants()` or `jobs_kind_check` sets the whole list, and the last one applied wins.
+- If the owner prefers to keep 0017 here, PR #10 has to renumber its ten files instead. That order was not tested with new numbers.
 
 **PR #10 cannot be merged as it is.** Its migrations stop at 0025, and even when repaired the application cannot use the new tables. Defects,
 evidence and fixes: [PR #10 migration review](ops/pr10-migration-review.md). This build does not depend on them.

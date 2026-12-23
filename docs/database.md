@@ -194,9 +194,19 @@ Design and accounting equations: [paper-loop.md](paper-loop.md).
 - Positions stay final once CLOSED (`positions_guard`): a settlement correction never edits a position; it
   posts a compensating ledger entry and a `CORRECTION` record.
 
-## Shared buyers of simulated exits (migration 0017)
+## Shared liquidity of simulated trades (migrations 0017 and 0028)
 
-Rule and algorithm: [ADR-007](adr/007-paper-fill-model.md), fill model v2.
+Rule and algorithm: [ADR-007](adr/007-paper-fill-model.md), fill models v2 and v3. All users and portfolios share it.
+
+| | Entries (0028) | Exits (0017) |
+| --- | --- | --- |
+| Allocations | `entry_ask_allocations` | `exit_bid_allocations` |
+| Taken | view `taken_asks` | view `taken_bids` |
+| Guard on allocations | `entry_ask_allocations_guard`; also checks the order's limit price | `exit_bid_allocations_guard` |
+| Guard on fills | `fills_ask_allocation_guard` | `fills_allocation_guard` |
+| Lock | `asks:<snapshotId>` | `bids:<snapshotId>` |
+
+The exit side in detail; the entry side is its mirror image:
 
 **`exit_bid_allocations`**
 - Which bids an exit was given: one row per order, snapshot and price. Append-only (row trigger, TRUNCATE guard, no
@@ -208,11 +218,12 @@ Rule and algorithm: [ADR-007](adr/007-paper-fill-model.md), fill model v2.
 leaves the view with its status; nothing has to be released.
 
 **`fills_allocation_guard`**: a sell fill must be covered by the order's allocation. Fills from before 0017 are not
-touched. An application version from before 0017 can therefore no longer record exits: replace all API and worker
+touched. An application version from before 0017 can therefore no longer record exits, and one from before 0028 no entries: replace all API and worker
 processes together with the migration.
 
-**Number.** 0017 follows the rule in [next-build-plan](next-build-plan.md) section 7: this build merges first, and PR #10 moves its
-own 0017–0026. The file replaces `apply_app_grants()` with the full list of 0015 plus the new table and view.
+**Numbers.** 0017 is also used by PR #10, for another file; see [next-build-plan](next-build-plan.md) section 7 for the state of all
+branches and the plan. Both files replace `apply_app_grants()` with the full list of 0015 plus their tables and views. The comment in
+0017 names `trading/sharedBids.ts`; that file is now `trading/sharedBook.ts`.
 
 ## Not yet implemented (deliberately)
 

@@ -15,7 +15,7 @@ import { AppError } from '../errors';
 import { markView, valuePositions, type OpenPositionRow } from '../portfolio/valuation';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { loadRiskPolicy } from '../trading/repository';
-import { recentlyTakenBids } from '../trading/sharedBids';
+import { recentlyTakenBids } from '../trading/sharedBook';
 import { toCsv } from './csv';
 import { readHistoryExport, type HistoryFilter, type HistoryItem } from './history';
 import {

@@ -131,7 +131,8 @@ to 0.05 a stop 2 ticks under the bid would sell on noise and change the planned 
   - `STOP_LOSS_WITHIN_PLAN`: `average entry price − stop ≥ 0.10 + 1 tick`. The entry limit follows from the edge and can
     be far above the ask, so without this check the loss down to the frozen stop could be several times the planned one.
   These checks read the bids the book displays, also if exits already used some of them on this snapshot: the stop would
-  be sold on a later book. Only the execution of an exit allocates bids.
+  be sold on a later book. Only the execution of an exit allocates bids. The average entry price is that of the offers earlier
+  entries left over (ADR-007, fill model v3), so a late entry can be refused here although the book displays the plan's price.
 - A plan made by v1 is refused (`SUPERSEDED_STRATEGY`) until the next pass replaces it.
 - A manual Probability trade has no stop price. Nothing is checked or claimed about one.
 
@@ -346,7 +347,9 @@ rights at all. A policy that expired or was restricted after generation therefor
    - value: the decision probability is the conservative bound, source `SIGNAL_MODEL_EXPERIMENTAL`;
    - scalp: the plan's target, stop and max hold;
    - limit: the plan's entry limit, IOC.
-3. `PaperTradingService.enter` runs risk, then **Transaction A** in one transaction:
+   A signal is the same for all users, and they share its offers: first come, first served
+   ([ADR-007](adr/007-paper-fill-model.md), fill model v3).
+3. `PaperTradingService.enter` runs risk on the offers that are left, then **Transaction A** in one transaction:
    - Trade Decision Report;
    - frozen snapshot, including the `signal` reference (version, content hash, plan, plan hash,
      listing, match grade);

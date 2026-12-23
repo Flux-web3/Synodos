@@ -2,7 +2,7 @@ import {
   combineRightsDecisions,
   dec,
   evaluateDataRights,
-  remainingBids,
+  remainingLevels,
   toDecimalString,
   valueSharedPositions,
   type BookLevel,
@@ -113,7 +113,7 @@ export async function valuePositions(
         valuations = valueSharedPositions(
           held.map((p) => ({ id: p.report_id, quantity: dec(p.quantity) })),
           {
-            bids: remainingBids(q.book.bids, taken.get(q.book.snapshotId) ?? []),
+            bids: remainingLevels(q.book.bids, taken.get(q.book.snapshotId) ?? []),
             receivedAt: q.book.provenance.receivedAt,
           },
           q.fees,

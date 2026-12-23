@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { use, useEffect } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
+import { SharedOffers } from '@/components/SharedOffers';
 import {
   ErrorNotice,
   KV,
@@ -120,6 +121,7 @@ interface Snapshot {
     expectedImpactPerUnit: string | null;
     expectedFillRatio: string;
     imbalanceTop5: string | null;
+    sharedAsks?: { taken: Level[] };
     bookProvenance: { dataClass: string; receivedAt: string };
   };
   costs: {
@@ -809,6 +811,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               <dd>{pct(s.liquidity.expectedFillRatio)}</dd>
             </div>
           </dl>
+          <SharedOffers taken={s.liquidity.sharedAsks?.taken} past />
           <h3>Sizing</h3>
           <p className="small">{s.sizing.method}</p>
           <p className="small mono">{s.sizing.formula}</p>

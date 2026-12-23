@@ -44,7 +44,7 @@ describe('paper simulator', () => {
     const r = simulateTakerOrder({
       order: order({}),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -58,13 +58,13 @@ describe('paper simulator', () => {
       ['0.42', '50', '0.21'],
     ]);
     expect(r.slippagePerUnit!.toFixed(6)).toBe('0.006667');
-    expect(r.modelVersion).toBe('paper-book-walk-v2');
+    expect(r.modelVersion).toBe('paper-book-walk-v3');
   });
   it('IOC cancels the unfillable remainder (partial fill)', () => {
     const r = simulateTakerOrder({
       order: order({ quantity: dec('300') }),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -78,7 +78,7 @@ describe('paper simulator', () => {
     const r = simulateTakerOrder({
       order: order({ quantity: dec('300'), timeInForce: 'FOK' }),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -91,7 +91,7 @@ describe('paper simulator', () => {
     const r = simulateTakerOrder({
       order: order({ limitPrice: dec('0.39') }),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -103,7 +103,7 @@ describe('paper simulator', () => {
     const r = simulateTakerOrder({
       order: order({ side: 'SELL', limitPrice: dec('0.37'), quantity: dec('100') }),
       book,
-      allocatedBids: book.bids,
+      allocated: book.bids,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -115,7 +115,7 @@ describe('paper simulator', () => {
     const a = simulateTakerOrder({
       order: order({}),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -123,7 +123,7 @@ describe('paper simulator', () => {
     const b = simulateTakerOrder({
       order: order({}),
       book,
-      allocatedBids: null,
+      allocated: book.asks,
       profile: paperProfile,
       feeSchedule: feeBps100,
       assumptions,
@@ -135,7 +135,7 @@ describe('paper simulator', () => {
       simulateTakerOrder({
         order: order({ timeInForce: 'GTC' }),
         book,
-        allocatedBids: null,
+        allocated: book.asks,
         profile: paperProfile,
         feeSchedule: feeBps100,
         assumptions,
