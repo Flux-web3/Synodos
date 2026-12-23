@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resolveMigrationsDir } from '../src/db/migrate';
 import { createPool, type Db } from '../src/db/pool';
-import { TEST_ADMIN_DATABASE_URL, testConfig } from './env';
+import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 
 /**
  * The intended access of the runtime role to every relation, written down independently of the migration
@@ -125,6 +126,28 @@ describe('runtime grants', () => {
         WHERE x.grantee <> acl.owner AND (r.rolname IS DISTINCT FROM 'synodos_app' OR what = 'apply_app_grants()')`,
     );
     expect(rows).toEqual([]);
+  });
+
+  // The release checks themselves. They find append-only tables on their own, so a new one can break them.
+  it.each([
+    ['verify-lockdown.sql', TEST_ADMIN_DATABASE_URL],
+    ['verify-runtime-negative.sql', TEST_DATABASE_URL],
+  ])('scripts/db/%s passes on this schema', (script, url) => {
+    const out = execFileSync(
+      'psql',
+      [
+        url,
+        '-X',
+        '-q',
+        '-v',
+        'runtime_role=synodos_app',
+        '-f',
+        join(dir, '../../../scripts/db', script),
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(out.split('\n').filter((l) => /^ *(FAIL|WARN|UNEXPECTED) /.test(l))).toEqual([]);
+    expect(out).toContain('OVERALL: PASS');
   });
 
   it('0029 and 0030 end with the same function, the one checked here', () => {

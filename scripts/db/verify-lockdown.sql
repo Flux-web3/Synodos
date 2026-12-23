@@ -199,10 +199,12 @@ FROM unnest(ARRAY['audit_events', 'trade_decisions', 'trade_report_versions', 't
                   -- 0015
                   'user_forecasts', 'market_resolution_events', 'market_settlements']
             -- Every table whose own trigger forbids UPDATE, so a new append-only table needs no entry here.
+            -- Except portfolios: a row lock needs an UPDATE right on some column. R5 limits it to created_at.
             || ARRAY(SELECT c.relname::text
                        FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
                       WHERE c.relnamespace = 'public'::regnamespace AND NOT g.tgisinternal
-                        AND g.tgfoid = 'forbid_mutation'::regproc AND g.tgtype & 16 > 0)) t
+                        AND g.tgfoid = 'forbid_mutation'::regproc AND g.tgtype & 16 > 0
+                        AND c.relname <> 'portfolios')) t
 WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));
