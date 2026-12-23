@@ -7,6 +7,7 @@ import { syncIntelCatalog } from './catalog';
 import { schedulePipeline, type JobHandlers, type WorkerResult } from './jobs';
 import { KeyedLimiter } from './limit';
 import { processingHandlers, type ProcessingConfig } from './processing';
+import type { FundamentalEventAdapter } from './eventIngestion';
 import type { IntelUniverse } from './universe';
 import { drainInline } from './worker';
 
@@ -20,6 +21,7 @@ export interface PipelineDeps {
   log: Pick<FastifyBaseLogger, 'warn' | 'error' | 'info'>;
   universe: IntelUniverse;
   mode: 'inline' | 'worker' | 'off';
+  fundamentalEventAdapters?: readonly FundamentalEventAdapter[];
   cfg: ProcessingConfig & {
     concurrency: number;
     batchSize: number;

@@ -39,7 +39,8 @@ export type JobKind =
   // Build 6 (0015): durable paper execution, market settlement and the SYNTHETIC resolver.
   | 'EXECUTE_PAPER_ORDER'
   | 'SETTLE_MARKET'
-  | 'RESOLVE_MARKETS';
+  | 'RESOLVE_MARKETS'
+  | 'INGEST_FUNDAMENTAL_EVENTS';
 
 /** Lower runs first. Upstream data work precedes evaluation; housekeeping last. */
 export const JOB_PRIORITY: Record<JobKind, number> = {
@@ -57,6 +58,7 @@ export const JOB_PRIORITY: Record<JobKind, number> = {
   EVALUATE_SIGNALS: 40,
   MONITOR_PAPER_EXITS: 45,
   RESOLVE_MARKETS: 48,
+  INGEST_FUNDAMENTAL_EVENTS: 12,
   SETTLE_PROPOSITIONS: 50,
   SETTLE_MARKET: 50,
   SCORE_SIGNALS: 60,
@@ -74,6 +76,8 @@ export interface JobRow {
   priority: number;
   correlation_id: string | null;
   defer_count: number;
+  /** How often the job was started again after it had ended DEAD (by an operator or by `requeueFailedScans`). */
+  requeue_count?: number;
 }
 
 export class PermanentJobError extends Error {
@@ -309,7 +313,7 @@ export async function claimJobsDetailed(
           WHERE j.id IN (SELECT id FROM jobs WHERE queue = $3 AND ${claimable(7)}
                           ORDER BY priority, run_after, id LIMIT $6 FOR UPDATE SKIP LOCKED)
          RETURNING j.id::text, j.kind, j.payload, j.attempts, j.max_attempts, j.lease_token::text, j.queue, j.priority,
-                   j.correlation_id, j.defer_count`,
+                   j.correlation_id, j.defer_count, j.requeue_count`,
         [iso(now), kinds, q, workerId, leaseMs, n, ids],
       );
       jobs.push(...rows);
@@ -391,7 +395,7 @@ export function errorCategory(err: unknown): string {
   return name || 'ERROR';
 }
 
-const isPermanent = (err: unknown) =>
+export const isPermanent = (err: unknown) =>
   (err as Error)?.name === 'PermanentJobError' ||
   (err as Error)?.name === 'ZodError' ||
   (err as Error)?.name === 'NoHandler';
@@ -671,6 +675,40 @@ export interface ScheduleOptions {
   evalIntervalMs?: number;
 }
 
+/** Waiting time of a failed scan before it starts again: 5 min, 10 min, 20 min … at most 1 hour. */
+export const SCAN_RECOVERY = { firstSeconds: 300, maxSeconds: 3_600 } as const;
+
+/**
+ * An official source is polled by a chain of jobs: each scan enqueues the next one. A scan that used up its
+ * attempts would end the chain, so a short outage would silence the source until an operator noticed. Every
+ * scheduler tick therefore starts such a scan again, in the same row and with a growing pause:
+ *  - at most one job per source: only its latest failed scan, and only while no other job of it is waiting
+ *    or running. Two schedulers cannot start it twice (the row is locked and its status checked again);
+ *  - never work that failed PERMANENTLY (wrong payload, unknown source), and never a source that is
+ *    switched off: these stay DEAD for an operator;
+ *  - `requeue_count` and the last error stay in the row, so a source that keeps failing stays visible.
+ */
+export async function requeueFailedScans(q: Queryable, now: Date): Promise<number> {
+  const { rowCount } = await q.query(
+    `UPDATE jobs j SET status = 'QUEUED', attempts = 0, run_after = $1, lease_token = NULL, locked_until = NULL,
+            completed_at = NULL, requeue_count = j.requeue_count + 1, updated_at = now()
+      WHERE j.status = 'DEAD'
+        AND j.id IN (SELECT DISTINCT ON (payload->>'sourceId') id FROM jobs
+                      WHERE kind = 'INGEST_FUNDAMENTAL_EVENTS' AND status = 'DEAD'
+                        AND error_class IN ('RETRYABLE', 'LEASE_EXPIRED')
+                      ORDER BY payload->>'sourceId', id DESC)
+        AND GREATEST(j.run_after, j.locked_until)
+            + make_interval(secs => LEAST($3::int, $2::int * 2 ^ LEAST(j.requeue_count, 10))) <= $1
+        AND EXISTS (SELECT 1 FROM intel_content_sources s
+                     WHERE s.source_id = j.payload->>'sourceId' AND s.enabled)
+        AND NOT EXISTS (SELECT 1 FROM jobs live
+                         WHERE live.kind = 'INGEST_FUNDAMENTAL_EVENTS' AND live.status IN ('QUEUED', 'RUNNING')
+                           AND live.payload->>'sourceId' = j.payload->>'sourceId')`,
+    [iso(now), SCAN_RECOVERY.firstSeconds, SCAN_RECOVERY.maxSeconds],
+  );
+  return rowCount ?? 0;
+}
+
 /** Periodic pipeline jobs, deduplicated per time bucket so several schedulers cannot double-enqueue. */
 export async function schedulePipeline(
   q: Queryable,
@@ -710,6 +748,7 @@ export async function schedulePipeline(
     { ...at, dedupeKey: `score:${b(15 * 60_000)}` },
   );
   await enqueueJob(q, 'PURGE_JOBS', {}, { ...at, dedupeKey: `purge:${b(3_600_000)}` });
+  await requeueFailedScans(q, now);
 }
 
 /** Retention for operational rows: only SUCCEEDED jobs past `retentionHours` (DB trigger enforces ≥ 1 h). */
