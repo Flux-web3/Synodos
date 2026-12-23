@@ -9,7 +9,7 @@ import type { Queryable, Tx } from '../db/pool';
 
 /**
  * All paper orders on one book snapshot share it (ADR-007): entries its asks (migration 0028), exits its
- * bids (0017). Who comes first is decided when an order is authorized, one at a time per snapshot and
+ * bids (0027). Who comes first is decided when an order is authorized, one at a time per snapshot and
  * side, not by when a worker happens to execute it.
  */
 type Side = OrderRequest['side'];

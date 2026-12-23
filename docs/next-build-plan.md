@@ -285,32 +285,44 @@ The one possible reason is an index, if step 7 shows that a large portfolio is t
 | `main` | 0001–0011 | |
 | PR #11 | 0001–0016 | 0012–0016 |
 | PR #10 (draft) | 0001–0026 | 0017–0026; its 0001–0016 are identical to PR #11's |
-| `feat/portfolio-breakdown`, local, never pushed | 0001–0017, 0028 | `0017_shared_exit_bids.sql`, `0028_shared_entry_asks.sql` |
+| `feat/portfolio-breakdown`, local, never pushed | 0001–0016, 0027, 0028 | `0027_shared_exit_bids.sql` (until 23 December: 0017), `0028_shared_entry_asks.sql` |
 
-**The conflict.** 0017 exists twice: here and in PR #10, with different content. The runner tells files apart by their full name, so both
-would be applied. But a number would no longer identify a migration. 0028 was chosen for the new file because no branch uses it or 0027.
+**The conflict, solved.** 0017 existed twice: here and in PR #10, with different content. The runner tells files apart by their full name, so
+both would have been applied, but a number would no longer have identified a migration. With the owner's approval the file here became 0027
+on 23 December, before this branch was ever pushed. No number now has two names, and no name has two contents, on any of the four branches.
 
-**Plan.** Step 1 needs the owner's approval; nothing has been renamed.
+**Plan**
 
-| Step | Change |
-| --- | --- |
-| 1 | Before this branch is pushed: `0017_shared_exit_bids.sql` becomes `0027_shared_exit_bids.sql`. Its content stays the same. It was only ever applied to local test databases, which are recreated |
-| 2 | PR #10 keeps 0017–0026. Its planned grants fix takes **0029**, not 0027 |
-| 3 | Whichever is merged second ends with one more file that replaces `apply_app_grants()` with the tables of **both**: 0029 in PR #10 if this branch is first, 0030 here if PR #10 is first |
-| 4 | A test refuses two files with one number (`db.test.ts`). It fails if both 0017 files ever meet in one branch |
-
-**Tested in scratch databases** with PR #10's own files (0025 repaired as in the review):
-
-| Order | Without step 3 | With step 3 |
+| Step | Change | State |
 | --- | --- | --- |
-| This branch, then PR #10 | the application cannot read the allocation tables | full access |
-| PR #10, then this branch | the application cannot read PR #10's tables | full access |
-| New database, all at once | — | full access |
+| 1 | `0017_shared_exit_bids.sql` becomes `0027_shared_exit_bids.sql`, content byte for byte the same (SHA-256 `1bb5588a…6172d`) | Done |
+| 2 | PR #10 keeps 0017–0026. Its planned grants fix takes **0029**, not 0027 | Open, in PR #10 |
+| 3 | Whichever is merged second ends with one more file that replaces `apply_app_grants()` with the tables of **both**: 0029 in PR #10 if this branch is first, 0030 here if PR #10 is first | Open, at the second merge |
+| 4 | A test refuses two files with one number (`db.test.ts`) | Done |
 
-With step 3 all orders end with the same schema and the same privileges. Each file is still applied once, and a second run changes nothing.
+**Tested after the rename**, in scratch databases, with the migration files of the branches themselves. PR #10's 0025 was repaired as in the review
+(as it is, it still stops with a syntax error), and trial files were used for 0029 and 0030:
+
+| Order | Empty database | Database written by PR #11's application at 0016 |
+| --- | --- | --- |
+| This branch alone | 18 files | 0027 and 0028 are added |
+| This branch, then PR #10 | same result as below | same result as below |
+| PR #10, then this branch | same result as above | same result as above |
+| All at once | same result | — |
+
+- **Schema and privileges:** the dumps (`pg_dump --schema-only`, with grants) of the orders are byte for byte equal.
+- **Access:** `synodos_app` can read all 68 relations of this branch and all 86 with PR #10. Only reference data, `schema_migrations` and the two
+  views are read-only. `anon`, `authenticated` and `service_role` have no access. Both security scripts pass on all seven databases.
+- **Data:** 13 reports, 16 fills and their ledger are unchanged by the upgrade in every order, and all report hashes verify. The application opens them,
+  expires the one unfinished order without a fill, and records new entries with fill model v3.
+- **Runner:** each file is applied once, a second run applies nothing, and no checksum differs.
+- **Without step 3** the application loses access to tables: 12 when this branch is first (also some of PR #10's own), all 18 of PR #10 when it is
+  first. Tested again after the rename.
 
 - **Step 3 is not optional.** Every file that replaces `apply_app_grants()` or `jobs_kind_check` sets the whole list, and the last one applied wins.
-- If the owner prefers to keep 0017 here, PR #10 has to renumber its ten files instead. That order was not tested with new numbers.
+- **A local database that ran the old name** is refused: "Applied migration 0017_shared_exit_bids.sql is missing". Create it again. Only local test
+  databases were affected; no hosted database exists.
+- The comments inside 0027 and 0028 still say 0017, because the content was not to change.
 
 **PR #10 cannot be merged as it is.** Its migrations stop at 0025, and even when repaired the application cannot use the new tables. Defects,
 evidence and fixes: [PR #10 migration review](ops/pr10-migration-review.md). This build does not depend on them.

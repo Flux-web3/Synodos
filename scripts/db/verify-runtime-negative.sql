@@ -79,7 +79,7 @@ DECLARE
     'TRUNCATE market_settlements',
     'UPDATE trade_reports SET forecast_id = forecast_id WHERE false',
     'UPDATE positions SET report_id = report_id WHERE false',
-    -- 0017: which bids an exit was given is append-only.
+    -- 0027, 0028: which bids an exit and which asks an entry was given is append-only.
     'UPDATE exit_bid_allocations SET quantity = quantity WHERE false',
     'UPDATE entry_ask_allocations SET quantity = quantity WHERE false',
     'DELETE FROM exit_bid_allocations WHERE false',

@@ -722,7 +722,7 @@ The owner accepted the portfolio breakdown and the Probability report. The Scalp
   sold 20, within one portfolio and between two. In the running application, `e01b16a` sold 272 contracts to a bid for 136.
 - **Fix.** Exits get their part of the bids when they are authorized, under a lock per snapshot, and are filled with that part
   only. Rule, algorithm, release and limits: [ADR-007](adr/007-paper-fill-model.md). Tables and guards: [database](database.md)
-  (migration 0017). The portfolio valuation leaves out the bids that exits already used.
+  (migration 0017, renamed to 0027 later that day). The portfolio valuation leaves out the bids that exits already used.
 - **Paths.** Manual, stop, target, time, invalidation and risk exits all use `PaperTradingService.exit` and the same job.
   Settlement needs no buyers.
 - **Crash and retry.** A repeated request returns the first result. A repeated job, a killed worker or a cut connection sells
@@ -796,6 +796,14 @@ Owner decision: all paper portfolios of all users share finite market liquidity,
   verified, and reports and portfolios read the same. Ledger, positions and fees reconcile. The unfinished entries expired and released
   their cash.
 - **Migrations.** State of all branches, plan and tests of both merge orders: [next-build-plan](next-build-plan.md) section 7. The number 0017 is
-  used here and in PR #10. Nothing has been renamed; that needs the owner's approval before this branch is pushed.
+  used here and in PR #10. Renamed to 0027 the same day; see the next section.
 - **Local checks:** format, lint, type check and build pass; 330 unit, 463 API, 26 script and 88 browser tests pass, none skipped;
   `verify-lockdown.sql` and `verify-runtime-negative.sql` (79 probes) pass. Hosted CI has not run (GitHub billing).
+
+## 23 December 2026 — migration 0017 renamed to 0027
+
+The owner approved the rename. `0017_shared_exit_bids.sql` is now `0027_shared_exit_bids.sql`, byte for byte the same; 0028 is unchanged. Only references
+changed: comments in `sharedBook.ts` and the two security scripts, and the documents. No application code or SQL statement changed.
+
+Checked: new installation, upgrade of a database written by PR #11's application at 0016, and both merge orders with PR #10, on empty and on
+filled databases. Results, and what remains for PR #10 (0029, 0030): [next-build-plan](next-build-plan.md) section 7.

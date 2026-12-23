@@ -90,7 +90,7 @@ All changes are listed here. Changes 1–8 were tried in the scratch copy. PR #1
 | # | File | Change |
 | --- | --- | --- |
 | 1 | `migrations/0025_…attribution.sql` | Delete lines 59–91 |
-| 2 | `migrations/0027_grants.sql` (new) | Replace `apply_app_grants()` with the full list of section 2. Also restore 0016's comments (not in the trial) |
+| 2 | `migrations/0029_grants.sql` (new; planned as 0027 before that number was taken) | Replace `apply_app_grants()` with the full list of section 2. Also restore 0016's comments (not in the trial) |
 | 3 | `src/intel/fundamentalEvents.ts:321`, `:695` | Remove `FOR SHARE` and `FOR UPDATE`; the advisory locks stay |
 | 4 | `src/intel/vieSurgeAttribution.ts:370` | Compare length, `sourceId` and `version` of each entry instead of the text |
 | 5 | `test/event-study.integration.test.ts:13` | Make `hash()` return a real SHA-256 value |

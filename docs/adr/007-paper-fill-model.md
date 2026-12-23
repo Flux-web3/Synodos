@@ -39,7 +39,7 @@ any order of requests; who is served does. (With limits or FOK the total can dep
 allocation is held; once it is executed its fills count instead, in the same commit; if it expires or fails, nothing
 counts. Bids that become free are offered to later exits, not to exits that were already authorized.
 
-**Also enforced by the database** (migration 0017): an allocation beyond what is left of a bid is refused, and so is a
+**Also enforced by the database** (migration 0027): an allocation beyond what is left of a bid is refused, and so is a
 sell fill without an allocation, whichever version of the application writes it.
 
 **What the user sees.** An exit that got nothing is CANCELLED with `BIDS_TAKEN_BY_OTHER_EXITS`; the position stays
