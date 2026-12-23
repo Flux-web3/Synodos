@@ -1,6 +1,6 @@
 # Next build — reports and portfolio completion (specification)
 
-**22 Dec 2026. Specification; steps 1–3 are implemented on the local branch `feat/portfolio-breakdown`.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
+**22 Dec 2026. Specification; steps 1–4 are implemented on the local branch `feat/portfolio-breakdown`. The build is not complete: status in section 9.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
 SYN-53, SYN-54, SYN-57. Working name: Build 7, unrelated to the "Build 7" label inside draft PR #10.
 
 **Goal:** a trader can see where simulated profit and loss comes from, and why each trade was made, without gaps.
@@ -107,7 +107,7 @@ Tests are in `apps/api/test/` unless a path is given.
 | **Realized P&L** | Sum of `ledger_entries.realized_pnl`: sale proceeds and settlement payouts, less exit fees, less the released cost including its entry fees, plus corrections. Net of fees |
 | **Open position** | A position with quantity above zero, whatever the report status. A disputed market or a partial exit leaves it open |
 | **Open cost basis** | Sum of `cost_basis` over open positions. Includes their entry fees |
-| **Sale value** | What an open position would bring now: sold into the current bids, less exit fees, rounded once per position to 10 decimals, half-even |
+| **Sale value** | What an open position would bring now: sold into the current bids, less exit fees, to 10 decimals, half-even. **Positions in the same market outcome share its bids:** their combined quantity is sold once and the proceeds are split by quantity, exactly and independent of order |
 | **Unrealized P&L** | Sale value − open cost basis. Always an estimate |
 | **Net P&L** | Realized + unrealized. **Nothing else is added or subtracted** |
 
@@ -133,7 +133,8 @@ A required price is **missing** when, for any open position:
 Realized P&L, fees, corrections, cost basis and cash never depend on prices and stay available. Zero, the last known price and partial
 sums are never used. With no open positions, unrealized is exactly zero.
 
-**Thin bids** are not missing: the part that cannot be sold counts as zero, as today, and the valuation is labelled partial (D8).
+**Thin bids** are not missing: the part that cannot be sold counts as zero, as today, and the valuation is labelled partial (D8). If the bids cannot take
+the combined quantity of all positions in that outcome, all of them are partial.
 
 ### 3.3 Result (D3)
 
@@ -331,6 +332,17 @@ Each step ends with all local gates passing. No step starts on a failing one.
 | 5 | Journal and export gaps (C) | T16 and T17 pass; 33.1, 33.3, 33.4 and 33.5 have tests |
 | 6 | Snapshot v2 (D) and missing tests (E) | T18 passes; every v2 field, 53.1 and 53.5 have tests |
 | 7 | Deliberate faults, measurement, evidence | Sections 10 and 11 are complete |
+
+**Status, 23 Dec 2026**
+
+| Step | Status | Open |
+| --- | --- | --- |
+| 0 | Partial | PR #11 is not on `main`; the branch starts from its head |
+| 1, 2, 3 | Complete | — |
+| 4 | Complete | — |
+| 5 | Outstanding | `GET /decisions/:id`, timeline links, secret scan of exports (T17). The export's source columns and T16 for history are done |
+| 6 | Outstanding | Snapshot v2, T18, tests for 53.1 and 53.5 |
+| 7 | Partial | Faults and measurements are done for steps 1–4 ([implementation log](implementation-log.md)); A10 and A11 need steps 5 and 6 |
 
 Snapshot v2 comes last because it changes a permanent record format. If it is delayed, steps 1–5 can be released, but SYN-53 stays open.
 

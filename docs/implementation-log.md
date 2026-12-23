@@ -599,3 +599,29 @@ Checked once, at `624ae0a` (migrations unchanged since):
   orders expire unfilled; the documentation had implied that they are always executed ([paper-loop.md](paper-loop.md) §2).
 - The owner accepted ADR-005 and the queue limits.
 - Test matrix, decisions and release gates: [ops/build6-release-handover.md](ops/build6-release-handover.md).
+
+## Next build — portfolio breakdown and history (22–23 Dec 2026, local branch, not complete)
+
+Specification and step status: [next-build-plan.md](next-build-plan.md) §9. Steps 1–4 are implemented; 5 and 6 are not.
+
+- **Shared order book.** Several positions in one outcome were each valued against all of its bids: two positions of 10
+  with bids for 10 counted $10 instead of $5. The combined quantity is now sold once and split by quantity. Exit fees are
+  those of that one sale; separate exits can differ by fee rounding.
+- **History.** One SQL definition of a report's figures serves the portfolio, history and export. The export used to stop
+  at 1,000 rows, and the two history pages at 200 and 100, without saying so. An export that does not add up to its
+  totals is now an error.
+- **A slow query was found by the large tests.** With out-of-date statistics PostgreSQL read all ledger totals again for
+  every report, so time grew with the square of the history. Reports, ledger and corrections are now grouped in one pass.
+- **Deliberate faults:** 41 of 41 caught, 8 of them on shared liquidity. The snapshot fault for the export first failed by
+  timeout, which proves nothing; it was replaced by a weaker isolation level, which fails on the figures.
+- **Measured** in process on a local database with synthetic reports, median of 9 requests, statistics out of date. This
+  is not a supported capacity:
+
+| Reports | Portfolio with breakdown | History page of 50 | With two filters | Full export |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 79 ms | 21 ms | 54 ms | 144 ms (0.3 MB) |
+| 2,500 | 189 ms | 46 ms | 156 ms | 239 ms (0.8 MB) |
+| 10,008 | 649 ms | 146 ms | 538 ms | 1,009 ms (3.1 MB) |
+
+- The export is built in memory. A host that limits response size would refuse a larger one, not shorten it.
+- The decision log still shows the latest 100 decisions and now says so.

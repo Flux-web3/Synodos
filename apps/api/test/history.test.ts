@@ -325,13 +325,38 @@ describe('history figures', () => {
     let head: string | null = null;
     const steps = [
       ['RESOLVED', 'yes', 'WIN', dec('10').minus(cost), '0'],
+      // Disputed after settlement, then confirmed: a correction of zero.
+      ['DISPUTED', null, 'WIN', dec('10').minus(cost), '0'],
+      ['RESOLVED', 'yes', 'WIN', dec('10').minus(cost), '0'],
       ['RESOLVED', 'no', 'LOSS', cost.negated(), '-10'],
       ['RESOLVED', 'yes', 'WIN', dec('10').minus(cost), '0'],
       ['VOID', null, 'BREAK_EVEN', ZERO, toDecimalString(cost.minus(dec('10')))],
     ] as const;
+    const stored = async () => ({
+      ledger: (
+        await admin.query<{ row: string }>(
+          'SELECT to_jsonb(l)::text AS row FROM ledger_entries l WHERE report_id = $1 ORDER BY row',
+          [reportId],
+        )
+      ).rows.map((r) => r.row),
+      position: (
+        await admin.query(
+          'SELECT quantity, cost_basis, realized_pnl, fees_paid FROM positions WHERE report_id = $1',
+          [reportId],
+        )
+      ).rows[0],
+    });
+    let earlier: Awaited<ReturnType<typeof stored>> | null = null;
     for (const [status, outcome, result, realized, corrections] of steps) {
       head = await resolve(t, m, status, outcome, head);
       await settle(t);
+      // A correction only adds rows: earlier ledger rows and the closed position stay as they were.
+      const current = await stored();
+      if (earlier) {
+        expect(current.ledger).toEqual(expect.arrayContaining(earlier.ledger));
+        expect(current.position).toEqual(earlier.position);
+      }
+      earlier = current;
       const hit = await list(client, { result });
       expect(hit.items.map((i) => i.reportId)).toEqual([reportId]);
       expect(hit.totals).toMatchObject({ realizedPnl: toDecimalString(realized), corrections });
