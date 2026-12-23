@@ -949,3 +949,14 @@ simulator version in the fills. Kept: [performance notes](perf/README.md).
 None is skipped. The browser tests of the merged code also ran with the API inside the web server (78, and 1 that does not apply there) and in the
 staging configuration (9). `fix/pr10-migrations` still has older browser tests that depend on the time of day:
 [review](ops/pr10-migration-review.md) section 7. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
+
+## 23 December 2026: final audit of the release candidate (local, documentation only)
+
+No code changed; the commits stay `29523c7`, `07ee3ab` and `1acb029`. Results: [release candidate](ops/release-candidate.md) sections 6 to 8 and
+[evidence manifest](ops/release-evidence.md).
+
+- The first archive could not be used without GitHub. A complete one exists, and exports of the 35 test databases.
+- The rows of the five deleted databases cannot be recovered. The two different sets of counts are explained report by report.
+- Gitleaks 8.24.2 ran on the full history and found nothing. The section above was written before that.
+- Correction to "254 and 6, all caught": 259 are caught by a test. The other, 0025 as pushed, stops the migration before a test can start.
+- New gap, in PR #10: no test notices if the job for fundamental events is no longer wired in. It is wired in, and works.

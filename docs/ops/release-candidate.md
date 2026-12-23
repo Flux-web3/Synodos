@@ -2,18 +2,20 @@
 
 **23 Dec 2026. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
-Results and the exact commit of each result are in the evidence manifest delivered with the patches. A result counts only for the commit it was
-measured on: if a commit changes, run the checks again.
+Results, with command, exit code and exact commit: [evidence manifest](release-evidence.md). A result counts only for the commit it was measured on:
+if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, one documentation commit after
+the portfolio branch, so that the commits below stay exactly the ones that were tested.
 
 ## 1. What is released
 
 | Part | Commit | Where | State |
 | --- | --- | --- | --- |
-| `main` | `ffc99cf` | GitHub | live base |
-| PR #11, contains #4, #5, #7, #8, #9 | `4d73491` | GitHub, open | frozen; its base is still PR #9's branch |
-| `feat/portfolio-breakdown` | head of the branch | **local only** | built directly on `4d73491` |
-| PR #10 | `1edfd34` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
-| `fix/pr10-migrations` | `07ee3ab` | **local only** | five commits on top of `1edfd34` |
+| `main` | `ffc99cf0f444cf1930bb2470ceeb27bf3f165241` | GitHub | live base |
+| PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | frozen; its base is still PR #9's branch |
+| `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | **local only** | 36 commits on top of `4d73491` |
+| PR #10 | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
+| `fix/pr10-migrations` | `07ee3ab204dee3e338c4550ab036cde11715aad6` | **local only** | five commits on top of `1edfd34` |
+| Merged candidate | `1acb029864100801d23d64eb45124cc6cb762dad` | **local only** | for testing; the merges on GitHub get other ids and must have the same files |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
@@ -26,6 +28,13 @@ main ── #4 ── #5 ── #7 ── #8 ── #9 ── … dc99ffd ──
 
 **PR #11, then the portfolio branch, then PR #10 with its corrections.** The portfolio branch follows PR #11 without a conflict, so the only
 conflicts are solved once, in the draft. The other order (PR #10 second) gives exactly the same files and database, and is tested too.
+
+| Step | PR #10 last | PR #10 second |
+| --- | --- | --- |
+| Merge PR #11 into `main` | `24f9f1a4f5323fa9698bdc783f578b3389f7e9a0` | the same |
+| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `d02470e48c036d51ce9a3101cd46180c076f1ccc` |
+| Third | PR #10: `1acb029864100801d23d64eb45124cc6cb762dad` | portfolio: `ca7838c5542bd0c1bbaf45194d21c5d0fdaf7aea` |
+| Files (tree) | `ca94f2cbc9a279dfd77e9a8f7c5eb06df0a99ee5` | the same |
 
 Rebuild the candidate, in either order (the same commits always give the same ids):
 
@@ -62,6 +71,9 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | Migrations: new databases, upgrades, both orders, access rights, historical data | local check | passed, see the manifest |
 | API and two workers on every upgraded schema | local check | passed, see the manifest |
 | API suite as an owner without superuser rights (Neon- and Supabase-like, as in CI) and through a transaction pooler | local check | passed, see the manifest |
+| Secret scan, Gitleaks 8.24.2 as in CI: full history, files of the three commits, archives | local check | passed, see section 7. Hosted run still open |
+| Dependency audit | local check | passed on the portfolio branch and the merged code; **fails on `fix/pr10-migrations` alone**, see section 7 |
+| PR #10: wiring of the job `INGEST_FUNDAMENTAL_EVENTS`; page `/fundamentals` | gap in the tests | **open.** The job works, but no test notices if its wiring is removed. The page is only tested for its width: [manifest](release-evidence.md) section 4. Decide before step C |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
 | Pushing the two local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
@@ -98,3 +110,67 @@ version. Then `/health/ready` must answer 200.
 
 **If something is wrong:** stop at that step; `main` stays usable after each one. Undo with a revert through a new pull request. There are no down
 migrations: a migrated database needs a correction in a new migration, or the backup.
+
+## 6. Archives
+
+| File | Bytes | SHA-256 | Content |
+| --- | ---: | --- | --- |
+| `synodos-release-candidate-complete.tar.gz` | 13,104,128 | `ec0b29755d78f7e198ee8121c9424c44b63c5476e030ebdf8faacc12e19577a6` | complete Git history (needs nothing from GitHub), raw results, audit, first archive |
+| `synodos-test-history.tar.gz` | 31,354,954 | `1f7bb57877246e3ef10d7f951cea84eb7df24ddc7cb05ec14f842b0e7e955124` | exports of the 35 test databases |
+| `synodos-release-candidate.tar.gz` (first, kept unchanged) | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | the two branches as bundle and patches, manifest, fault lists |
+
+- **The first archive alone is not enough.** Its bundle needs `main` from GitHub, and has neither the merged candidate nor the raw results. Together
+  with `main` it gives both branches and both merge orders with the exact ids above.
+- Checked in a new directory: all checksums; both branches and both candidates cloned from the complete archive without network, exact ids, clean trees,
+  `git fsck` without errors.
+- **Where they are:** in the working container, which is temporary, and handed over in the session. A durable second copy is **not confirmed**. Until
+  the owner has one, the two local branches exist nowhere else.
+- This page and the manifest were written after the archives, because they quote their checksums. They come as a separate bundle.
+
+| In the archive | Files | Migrations | API test files | Unit test files | Browser test files | `docs/` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `feat/portfolio-breakdown` | 508 | 20 | 28 | 22 | 13 | 154 |
+| `fix/pr10-migrations` | 464 | 27 | 26 | 16 | 9 | 130 |
+| `candidate` | 550 | 31 | 34 | 22 | 13 | 163 |
+
+## 7. Security
+
+- **Secrets:** no finding in the history of all branches and both candidates (238 commits, merges included), in the files of the three commits, or in the
+  complete archive. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
+  test repository was found, also after its deletion. The database exports give 11,613 findings of one rule, all on `idempotencyKey`: random request
+  numbers, not credentials.
+- **`cross-spawn` 7.0.6** on `fix/pr10-migrations`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high). Path: `eslint` 9.39.5 →
+  `cross-spawn`, development only; the audit of production dependencies is empty on all three commits. The branch did not bring it: `main` and
+  PR #10 have the same version, and PR #11 updated it to 7.1.2 (`8866f31`). It is a real advisory on the machines of developers and CI, not in the product,
+  and it ends when `main` is merged into PR #10 (step C2).
+- `minimatch` 11.0.9 on all three: GHSA-3924-r96c-gp9w (low), development only.
+
+## 8. Historical test data
+
+**Five databases with evidence were deleted by mistake** on 23 December 2026, 13:27:35 UTC, by a clean-up that matched names. Their rows are lost: there
+was no dump, backup, snapshot or archived log. From 13:33 UTC the test suites of the old commits filled new databases under the same names.
+These are new data, not the old. All of it was and is synthetic.
+
+| Database | Written by the tests of | Lost: fills / reports | Same name today |
+| --- | --- | ---: | ---: |
+| `synodos_se_test` | `4d73491` | 22 / 21 | 34 / 31 |
+| `synodos_sc_test` | `e766969` | 11 / 11 | 36 / 31 |
+| `synodos_sc_buyers_test` | `e766969` | 319 / 177 | 317 / 177 |
+| `synodos_sc_sellers_test` | `e766969` | 185 / 168 | 185 / 165 |
+| `synodos_sc_loop_test` | `e766969` | 42 / 52 | 42 / 52 |
+| **Total** | | **579 / 429** | 614 / 456 |
+
+The 35 databases behind the present figures:
+
+| Group | Databases | Fills | Reports |
+| --- | ---: | ---: | ---: |
+| Original, written on 22 December, never deleted | 23 | 10,665 | 10,808 |
+| Recreated on 23 December (the five names above and seven more) | 12 | 929 | 713 |
+| **All** | **35** | **11,594** | **11,521** |
+
+The check of simulator versions gives 11,593 fills and 11,513 reports, because it signs in as each user:
+
+- **1 fill and 1 report:** `72b98198-bbdb-430a-a68d-2aaa626c224b` in `synodos_sc_portfolio_test`. A test raised its fees by 1, so the application refuses to show that portfolio.
+- **7 reports without a fill:** one cancelled report in each of seven main test databases. Its user does not have the shared test password, so the check cannot sign in.
+
+Scripts and output are in the complete archive under `evidence/audit/`: `reconcile-counts.sh` and `users-without-login.mts`. The exports give the same result.
