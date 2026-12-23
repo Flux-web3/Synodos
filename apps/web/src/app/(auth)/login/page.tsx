@@ -6,6 +6,7 @@ import { Suspense, useState, type FormEvent } from 'react';
 import { ErrorNotice } from '@/components/ui';
 import { api } from '@/lib/api';
 import { safeNext } from '@/lib/safeNext';
+import { clearClientCaches } from '@/lib/pwa';
 
 function LoginForm() {
   const params = useSearchParams();
@@ -22,6 +23,7 @@ function LoginForm() {
         method: 'POST',
         body: { email: form.get('email'), password: form.get('password') },
       });
+      await clearClientCaches(); // a new session never inherits another account's client state
       window.location.assign(safeNext(params.get('next')));
     } catch (err) {
       setError(err);

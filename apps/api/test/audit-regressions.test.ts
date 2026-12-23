@@ -129,23 +129,30 @@ describe('D4: partial exits reconcile exactly between position and ledger', () =
 });
 
 describe('D5: stranded orders are reconciled instead of waiting forever', () => {
+  // Build 6: the API can no longer produce UNKNOWN (a failed recording is retried by the durable job), but
+  // the reconciler still resolves legacy UNKNOWN rows (pre-Build-6 or operator-marked). The fixture
+  // reproduces exactly that legacy state: an authorized order whose execution outcome was never recorded.
   it('UNKNOWN (execution not recorded) → FAILED, reservation released, report FAILED, cash untouched', async () => {
-    const corrupt: ExecutionPort = {
-      mode: 'PAPER',
-      execute: async (args) => {
-        const r = await new PaperExecutionEngine().execute(args);
-        return { ...r, fills: r.fills.map((f) => ({ ...f, sequence: 0 })) };
-      },
-    };
-    const app = await makeApp({ execution: corrupt });
+    const app = await makeApp({ env: { INTEL_PIPELINE_MODE: 'worker' } }); // the API only enqueues
     try {
       const { client, userId } = await registeredClient(app.app);
       const res = await client.post('/paper/entries', probabilityEntry());
-      expect(res.statusCode).toBe(500);
-      const reportId = res.json().error.details.reportId as string;
+      expect(res.statusCode).toBe(202);
+      const reportId = res.json().reportId as string;
       const { rows: mine } = await app.db.query<{ id: string }>(
         'SELECT id FROM orders WHERE user_id = $1',
         [userId],
+      );
+      // Legacy stranded state: AUTHORIZED → SUBMITTING → UNKNOWN, report RECONCILIATION_REQUIRED.
+      await app.db.query(
+        `INSERT INTO order_events (order_id, from_status, to_status, reason, actor) VALUES
+           ($1, 'AUTHORIZED', 'SUBMITTING', 'legacy fixture', 'test'), ($1, 'SUBMITTING', 'UNKNOWN', 'legacy fixture', 'test')`,
+        [mine[0]!.id],
+      );
+      await app.db.query(`UPDATE orders SET status = 'UNKNOWN' WHERE id = $1`, [mine[0]!.id]);
+      await app.db.query(
+        `UPDATE trade_reports SET status = 'RECONCILIATION_REQUIRED' WHERE id = $1`,
+        [reportId],
       );
       // Within the TTL this order is not touched.
       expect(
@@ -219,7 +226,11 @@ describe('D5: stranded orders are reconciled instead of waiting forever', () => 
       expect(r.expired).toContain(mine[0]!.id);
       release();
       const res = await inflight;
-      expect(res.statusCode).toBe(500); // the late recording is refused, not silently applied
+      // The late recording is refused, not silently applied: the response reports the persisted truth
+      // (Build 6 durable execution; the Build 1 synchronous path answered 500 here).
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ execution: 'COMPLETED', reportStatus: 'CANCELLED' });
+      expect(res.json().order.status).toBe('EXPIRED');
       const { rows } = await app.db.query(
         `SELECT o.status, o.reserved_amount, r.status AS report_status FROM orders o JOIN trade_reports r ON r.id = o.report_id WHERE o.user_id = $1`,
         [userId],

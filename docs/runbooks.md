@@ -158,6 +158,116 @@ SELECT o.id, o.report_id, o.status, o.updated_at, count(f.id) AS fills
 Resolution of manual-review orders is an engineering task with owner sign-off. No tool for it exists yet
 (next milestone).
 
+## 9a. Signal pipeline and kill switch
+
+- **Pipeline:** runs in the API process (startup + `INTEL_PIPELINE_INTERVAL_MS`, default 60 s). On
+  serverless it runs throttled on requests, with `GET|POST /internal/pipeline` (CRON_SECRET bearer)
+  for idle periods.
+- **State:** `admin:jobs status` or `/internal/ops/status` show job counts (§9b); `GET /intel/status` shows users
+  only whether the kill switch is engaged.
+  - Failed jobs retry with backoff.
+  - A job is dead-lettered after 5 attempts, or after a crashed final attempt (`LEASE_EXPIRED`).
+- **Kill switch:** `pnpm --filter @synodos/api admin:kill-switch on|off "<reason>"` (after build).
+  - No new paper entry is accepted, manual or signal. Entries already queued are expired, not filled.
+  - Live signals are CANCELLED on the next pass.
+  - Open signal positions are closed with RISK_CONTROL by the exit monitor (every minute, so the worker
+    must be running), whatever state their signal is in. A position needs a bid: without one it stays open,
+    the worker logs `NO_BID` or `PROVIDER_UNAVAILABLE`, and the next minute tries again.
+  - Releasing the switch does not cancel this: positions open at the activation are still closed.
+  - Manual positions are **not** closed. The command prints how many are open; their owners can exit them.
+  - Engaging twice is safe: the repeat is recorded and changes nothing.
+  - Record the printed correlation id with your name.
+- **What an activation did:** in `audit_events`, with `<id>` the printed correlation id of the first `on`:
+  - `ops.kill_switch_engaged` (correlation id `<id>`): reason, `activatedAt`, `affectedReportIds`;
+  - `ops.kill_switch_position_affected` (`kill-switch:<id>`): one per position, as it was at activation;
+  - `ops.kill_switch_position_outcome` (`kill-switch:<id>`): one per position once it ended (exit or
+    settlement, realized P&L at that time; later corrections are in `market_settlements`);
+  - `ops.kill_switch_completed` (`<id>`): written when every affected position has an outcome. If it is
+    missing, some are still open.
+- **Replay:** `pnpm --filter @synodos/api intel:replay <fromDay> <days> [runId]`. It is synthetic,
+  refuses production and writes REPLAY rows only.
+- **Details:** `docs/signal-to-paper-mvp.md` §13.
+
+## 9b. Background worker and job queue (Build 3, ADR-016)
+
+**Run modes**
+- `INTEL_PIPELINE_MODE=inline`: the API process drains jobs (single service or serverless).
+- `worker`:
+  - the API only schedules, and `pnpm --filter @synodos/api worker` runs `dist/worker.js`;
+  - several workers are safe;
+  - health is served on loopback at `WORKER_HEALTH_PORT` (`/live`, `/ready`).
+
+**Status**
+- `pnpm --filter @synodos/api admin:jobs status` shows queue depth, kinds, error categories, workers,
+  checkpoints and freshness.
+- `/internal/ops/status` gives the same with a `CRON_SECRET` bearer token.
+
+**Dead letters**
+1. Inspect: `admin:jobs dead [--kind K]` (error category and a redacted message; no payloads).
+2. Fix the cause.
+3. Retry: `admin:jobs retry <id…>` or `admin:jobs retry-dead --kind K`.
+- Retries are idempotent and audited (`ops.jobs_requeued`). Record the printed correlation id with your
+  name.
+
+**Shutdown:** SIGTERM drains:
+1. stop claiming;
+2. wait up to `WORKER_SHUTDOWN_GRACE_MS`;
+3. release held jobs without consuming the attempt.
+
+**Crash:** a killed worker's jobs are reclaimed when their lease expires (`WORKER_LEASE_MS`). Its writes
+after expiry are fenced out.
+
+**Backpressure:** `eval-plan` checkpoint `details.backpressure=true` means `INTEL_MAX_QUEUED_EVALUATIONS`
+was reached. It clears as evaluations finish; raise the ceiling only with capacity.
+
+**Retention:** `PURGE_JOBS` deletes SUCCEEDED jobs older than `JOB_RETENTION_HOURS`. Nothing else is
+deleted.
+
+**Load test:** see docs/perf/README.md (local only, disposable `*_load_test` database).
+
+**One-shot drain (Build 6):** `node dist/worker.js --once [KIND,KIND]` runs due jobs through the normal claim
+path (leases, fences, queue limits) until none are due, prints counts as JSON, and exits. Use it for an
+operational backstop, not as a scheduler.
+
+## 9c. Paper execution, synthetic resolution and settlement (Build 6)
+
+Design: [paper-loop.md](paper-loop.md).
+
+**Queued paper orders (`paper:exec`)**
+- A 202 from `/paper/entries` or an exit means the order is AUTHORIZED and its `EXECUTE_PAPER_ORDER` job
+  is queued.
+- With `INTEL_PIPELINE_MODE=worker`, check that a worker is running (`admin:jobs status`).
+- Limits are set with `admin:jobs set-limit <queue> <n>`; 0 pauses a queue. Recommended values (not yet decided) and
+  how to undo: [build6-owner-brief.md](build6-owner-brief.md). What to watch, with a read-only health query:
+  [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md) §4.
+- Past `ORDER_AUTHORIZED_TTL_MS` the job expires the order itself, never filling a stale book, and the
+  reconciler does the same as a backstop. Nothing needs manual action.
+- A DEAD execution job leaves the order AUTHORIZED until the reconciler expires it. Inspect it with
+  `admin:jobs dead --kind EXECUTE_PAPER_ORDER`. **Do not** retry a DEAD execution job after its deadline:
+  it would only expire the order.
+
+**Recording a SYNTHETIC resolution (fixture, correction, dispute)**
+```bash
+pnpm --filter @synodos/api admin:resolve-market --market <marketId> --status RESOLVED --outcome yes \
+  --evidence "fixture: <reference>"
+# correction / dispute / determination: name the CURRENT head explicitly
+pnpm --filter @synodos/api admin:resolve-market --market <marketId> --status DISPUTED \
+  --evidence "<why>" --supersedes <current head eventId>
+```
+- Only SYNTHETIC markets are accepted; there is no external resolution provider.
+- The event and its `SETTLE_MARKET` job are one transaction; the worker (or inline pipeline) settles.
+- A stale `--supersedes` is refused (409); read the head with `GET /markets/:id/resolution`.
+- Record the printed event id with your name in the operations log. The audit event is
+  operator-initiated, not individually authenticated.
+
+**Settlement checks**
+- `market_settlements` holds one `SETTLEMENT` per report, then `CORRECTION` / `REVIEW` records.
+- Ledger reconciliation per report: `Σ ledger_entries.amount = positions.realized_pnl + Σ CORRECTION
+  realized_pnl_delta`.
+- A `SETTLE_MARKET` job deferred with `DEFERRED:EXECUTION_IN_FLIGHT` waits for an order in the market to
+  finish or expire. This is normal. After 50 deferrals (about 12 minutes) it becomes DEAD: find out why the order is stuck,
+  then `admin:jobs retry <id>`.
+
 ## 10. Secret rotation
 
 | Secret | Procedure | Impact |

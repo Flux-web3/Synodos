@@ -150,6 +150,9 @@ export interface Preview {
 
 export interface TradeResult {
   replayed: boolean;
+  /** COMPLETED (201) or QUEUED (202: durable, executed by the worker). */
+  execution?: 'COMPLETED' | 'QUEUED';
+  forecastId?: string | null;
   reportId: string;
   reportStatus: string;
   order: {
@@ -246,4 +249,96 @@ export interface RiskPolicy {
   scalpEntriesEnabled: boolean;
   scalpMaxHoldSeconds: number;
   scalpResolutionBufferSeconds: number;
+}
+
+/** Immutable user forecast (SYN-22). Probabilities are decimal strings. */
+export interface Forecast {
+  id: string;
+  marketId: string;
+  outcomeId: string;
+  probabilityYes: string;
+  probabilityNo: string;
+  uncertaintyLow: string | null;
+  uncertaintyHigh: string | null;
+  marketProbability: string | null;
+  forecastType: 'USER_ESTIMATE' | 'SIGNAL_MODEL_EXPERIMENTAL';
+  source: 'PROBABILITY_WORKSPACE' | 'PAPER_ENTRY' | 'SIGNAL_ENTRY';
+  modelId: string;
+  modelVersion: string;
+  category: string;
+  horizonSeconds: number;
+  dataClass: 'SYNTHETIC' | 'VENUE_API';
+  createdAt: string;
+  expiresAt: string;
+  active: boolean;
+}
+
+export interface ScoreSummary {
+  segment?: string;
+  scored: number;
+  excludedVoid: number;
+  brier: string | null;
+  logLoss: string | null;
+  baseRate: string | null;
+  climatologyBrier: string | null;
+  brierSkillScore: string | null;
+  smallSample: boolean;
+  reliability: {
+    lowerBound: string;
+    upperBound: string;
+    count: number;
+    meanForecast: string | null;
+    observedFrequency: string | null;
+    smallSample: boolean;
+  }[];
+}
+
+export interface ForecastAnalytics {
+  label: 'SIMULATED OUTCOMES';
+  outcomesDataClass: 'SYNTHETIC';
+  marketDataClasses: string[];
+  methodology: Record<string, string>;
+  counts: {
+    total: number;
+    scored: number;
+    void: number;
+    disputed: number;
+    unresolved: number;
+    traded: number;
+  };
+  summary: ScoreSummary;
+  baseline: {
+    marketImplied: {
+      description: string;
+      scored: number;
+      yourBrier: string | null;
+      marketBrier: string | null;
+      skillVsMarket: string | null;
+      smallSample: boolean;
+    };
+  };
+  segments: Record<
+    'category' | 'horizon' | 'model' | 'modelVersion' | 'source' | 'forecastType',
+    (ScoreSummary & { segment: string })[]
+  >;
+  warnings: { code: string; message: string }[];
+  items: {
+    id: string;
+    marketId: string;
+    outcomeId: string;
+    probabilityYes: string;
+    marketProbability: string | null;
+    modelId: string;
+    modelVersion: string;
+    source: string;
+    forecastType: string;
+    category: string;
+    horizon: string;
+    createdAt: string;
+    expiresAt: string;
+    traded: boolean;
+    resolution: 'YES' | 'NO' | 'VOID' | 'DISPUTED' | 'UNRESOLVED';
+    brier: string | null;
+  }[];
+  nextCursor: string | null;
 }

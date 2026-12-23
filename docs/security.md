@@ -45,10 +45,136 @@ The intended future authority is necessary venue-account/trading reads plus perm
   Fixed by generating keys with `randomUUID()` and fingerprint-scoped entries in `.gitleaksignore` (historic
   commits only, justified inline). A local pattern grep is **not** equivalent and is not relied on.
 
+## Signal-to-Paper MVP (stacked on PR #4)
+
+- **No live path:** no live route, signer, venue credential, wallet or key, dormant or otherwise.
+  - The identity-separation route guard still forbids `sign`. The single exact exemption is the product
+    noun `signals`; `signer`, `signature` and `signing` are asserted to still fail.
+  - Entries from signals go through the same risk and Transaction A as manual entries.
+- **Fail closed:**
+  - Unknown source rights mean no ingestion, no computation, withheld API content and no alerts.
+  - **Current** rights are re-evaluated at every use (R1). Display, alert delivery and paper entry
+    never trust the generation-time decision. Policy writes and actions serialise through advisory
+    locks. See `docs/signal-to-paper-mvp.md` §5.1.
+  - A missing kill-switch row reads as engaged.
+  - Unresolvable outcomes are never guessed.
+- **Tenancy:**
+  - Signals and forecasts are shared research.
+  - Paper links, watchlists, alert preferences, alerts and performance P&L are user-scoped.
+  - Another user's alert or report returns 404.
+  - Integration tests cover cross-tenant reads.
+- **Attribution:**
+  - Automated exits are SYSTEM (`system:exit-monitor`), never the user.
+  - Kill-switch changes are SYSTEM and operator-initiated, explicitly not individually authenticated.
+  - The change and its audit event are one transaction.
+- **Abuse limits:**
+  - paper entry from a signal: 30/min per client;
+  - alerts: 20/hour per user;
+  - `/internal/pipeline` requires the CRON_SECRET bearer, is rate-limited and returns counts only.
+
+## Build 3 — multi-market platform (PR #7, stacked on #5)
+
+Full table: [multi-market-platform.md §7](multi-market-platform.md).
+
+**Frozen reports:**
+- A Trade Decision Report made from a signal shows and exports its signal-derived fields only under
+  CURRENT rights:
+  - view: DISPLAY;
+  - export: DISPLAY + EXPORT;
+  - evaluation fails closed.
+- The stored snapshot is immutable and its hash still verifies.
+- Export redaction is audited.
+
+**Jobs:**
+- Runtime DELETE on `jobs` is limited by trigger to SUCCEEDED rows past retention.
+- TRUNCATE is refused.
+- Lockdown R4 accepts only this guarded grant.
+- Runtime-negative proves the guard with four real-row probes.
+
+**Operator surface:**
+- `admin:jobs` CLI only: validated input, idempotent, audited, no payloads printed.
+- No HTTP retry endpoint.
+- `/internal/ops/status` requires `CRON_SECRET`; user routes carry no job, lease or worker data.
+
+**Cursors:** opaque, bound to the filter hash; forged or replayed cursors return 400. Every user-owned
+list is scoped by `user_id`, with cross-tenant tests.
+
+**PWA ([ADR-017](adr/017-pwa-and-offline-policy.md); inactive unless `PWA_ENABLED=true`, default off since Build 4):**
+- The service worker caches static build assets only and never intercepts `/api`, pages, non-GET or
+  cross-origin requests.
+- Caches are cleared on sign-in and sign-out.
+- Offline paper actions are refused before any request exists, and nothing is queued.
+- CSP adds `worker-src 'self'` and `manifest-src 'self'`.
+
+**Alerts:**
+- Deep links accept only `/signals/<uuid>?v=<n>`.
+- Browser notifications only, with permission. No email, SMS or push.
+
+## Build 4 — hardening (stacked on PR #7)
+
+Full matrix and mutation log: [build4-hardening.md](build4-hardening.md) §F–G.
+
+**New guarantees:**
+- **No hidden or dormant live path** is now a structural test (`no-live-path.test.ts`). It checks:
+  - the 17 state-changing routes are pinned;
+  - no route names live trading, brokers, wallets, signing, custody, transfers or credentials;
+  - the paper simulator is the only `ExecutionPort`;
+  - no signing or exchange library is a dependency;
+  - there is no live configuration key.
+- **Fail closed:** every entry and exit risk gate now has a test that detects it being disabled (28/28
+  mutants killed; 8 gates, plus unknown fees, were undetected before).
+- **Append-only history:** the owner-binding trigger layer is tested on its own for listing and signal
+  versions, not only the runtime-role privilege layer.
+- **Database loss:** a terminated connection or PostgreSQL restart no longer crashes the API or worker
+  process (`db-resilience.test.ts`).
+- **Browser alerts:** a server-granted, forward-only attempt per alert. The rights, expiry, opt-out,
+  quiet-hours and superseded checks re-run at display; `API_INVOKED` never means "seen".
+- **PWA:** inactive unless `PWA_ENABLED=true`. When off, a kill switch retires old workers. When on, the
+  PWA security suite covers sign-in clearing, multiple tabs, Back after sign-out, upgrade, interrupted
+  update and offline manipulation.
+
+## Build 6 — closed paper loop (PR #11, stacked on PR #9)
+
+Design and evidence: [paper-loop.md](paper-loop.md).
+
+**Boundary preserved:**
+- No live adapter, configuration or route.
+- The only caller of the execution port is the paper job handler (structural test in `no-live-path.test.ts`).
+- New job kinds contain no live/venue vocabulary.
+- One new mutating route, `POST /forecasts`, records an immutable forecast: no order, no money.
+
+**SYNTHETIC-only outcomes:**
+- `market_resolution_events.data_class` has `CHECK (= 'SYNTHETIC')`; the sources are fixtures or the
+  synthetic adapter.
+- The resolver refuses a non-SYNTHETIC provider. There is no external resolution provider and no
+  data-rights approval is implied.
+
+**Tenant isolation:**
+- forecasts, analytics and forecast-authorized entries are scoped by `user_id`;
+- another user's forecast is a 404;
+- cross-tenant tests in `paper-loop.test.ts` A and D.
+
+**Least privilege:**
+- the runtime role gets SELECT/INSERT on the three new append-only tables and no UPDATE (lockdown R6);
+- `trade_reports.forecast_id` is immutable;
+- 14 new runtime-negative probes (72 in total).
+
+**Append-only:** corrections are new events, new settlement records and compensating ledger entries. Closed
+positions and settled reports stay final (database guards). Mutation-checked: see `implementation-log.md`
+(Build 6) and `scripts/mutation/build6-results.json`.
+
+**Exact arithmetic:**
+- payouts, corrections and refunds are decimal domain code with seeded property tests;
+- probabilities are decimal strings;
+- NaN and Infinity are rejected by the API and the database.
+
+**Fairness:** the expedited execution path claims through the same advisory-lock and capacity check. It is
+tested to return 202 rather than exceed a queue's limit.
+
 ## Known gaps / follow-ups
 
 1. Email verification (readiness A-5) and MFA.
-2. ~~Distributed rate-limit store~~ done (migration 0011). The staging-gate attempt limiter is still per instance (the key is high-entropy).
+2. ~~Distributed rate-limit store~~ done (migration 0011). ~~The staging-gate attempt limiter is still per instance~~ shared since 23 Nov 2026 (Phase 2, S1); `/api/internal/*` is refused by the web proxy (S2). Revision 2: one client can no longer drain the global gate budget (S12); slot collisions can only extend a window (S11); operator reset (`admin:staging-gate-reset`) and a once-per-window alert log; embedded-mode gate E2E. Revision 3: the reset is staging-only (S14) and atomic with its audit event (S15); the in-memory first layer no longer lets one client drain the instance's global allowance (S16). The audit event is system-recorded and operator-initiated, **not individually authenticated** (S17): record the printed correlation id in the ops log. See [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-compliance-assessment.md) §12.
 3. RLS defence in depth once DEC-011 is decided; verify the Supabase `anon`/`authenticated` revocation on a real project.
 4. Production mail transport with DPA review (deferred by the $0 constraint; operator-assisted recovery meanwhile).
 5. Dependency pinning of GitHub Actions to commit SHAs.

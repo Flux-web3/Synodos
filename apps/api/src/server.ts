@@ -45,12 +45,21 @@ if (config.RECONCILE_INTERVAL_MS > 0) {
   reconcileTimer.unref();
 }
 
+// Signal pipeline over SYNTHETIC data: durable jobs in PostgreSQL, safe from several processes.
+void app.intel.runNow();
+let intelTimer: NodeJS.Timeout | undefined;
+if (config.INTEL_PIPELINE_INTERVAL_MS > 0) {
+  intelTimer = setInterval(() => void app.intel.runNow(), config.INTEL_PIPELINE_INTERVAL_MS);
+  intelTimer.unref();
+}
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   app.log.info({ signal }, 'shutting down');
   if (reconcileTimer) clearInterval(reconcileTimer);
+  if (intelTimer) clearInterval(intelTimer);
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   try {

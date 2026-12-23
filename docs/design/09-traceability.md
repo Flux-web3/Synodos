@@ -30,7 +30,7 @@ Columns:
 | FR-087 | Match grades; Related/Unverified never actionable | 07 venue rows | MatchGradeBadge | venue matches | Planned (SYN-81) | — |
 | FR-088 | Listing found ≠ eligible ≠ executable | 07 AccessTriad, 22 | AccessTriad | — | Design complete; planned | — |
 | FR-089 / FR-091 | Underlying data separate by product; volume = evidence | 09 | Underlying charts (one axis each) | `/signals/:id/underlying` | Planned (SYN-79) | — |
-| FR-093 | Mobile-first responsive / PWA | All mobile screens, 07 doc | Tab bar, bottom sheet | — | Responsive today; PWA planned | Mobile E2E project (WP4) |
+| FR-093 | Mobile-first responsive web; PWA install/offline deferred | All mobile screens, 07 doc | Tab bar, bottom sheet | — | Mobile-first responsive web implemented; PWA install/offline outside current MVP (Build 4: code behind `PWA_ENABLED`, default off) | Mobile E2E 390 px; `staging-gate.spec.ts` PWA-off and kill-switch tests |
 | FR-094 | Paper entry frozen to signal version | 12, J3 | EntrySheet frozen notice | entry v2 | Planned (SYN-85) | — |
 | FR-097 | Per-venue action plans, never copied | 07, 12 | VenueActionRow per venue | venue-actions | Planned (SYN-89) | — |
 | owner identity direction (22 Nov, unnumbered) | Custom sessions + email verification + Resend | 01–03, 20 | — | verify-email | Sessions implemented; verification planned | — |

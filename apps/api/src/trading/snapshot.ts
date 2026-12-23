@@ -7,6 +7,7 @@ import {
   RISK_SERVICE_VERSION,
   serializeFeeLines,
   type PaperEntryRequest,
+  type SignalSnapshotRef,
 } from '@synodos/domain';
 import { ser, type EntryEvaluation } from './evaluation';
 import type { PaperAssumptionsConfig } from './execution';
@@ -20,12 +21,22 @@ export function buildDecisionSnapshot(args: {
   req: PaperEntryRequest;
   ids: { reportId: string; decisionId: string; userId: string };
   assumptions: PaperAssumptionsConfig;
+  /** Set when the entry is against a published signal version (frozen into the report). */
+  signal?: SignalSnapshotRef;
 }): DecisionSnapshot {
-  const { e, req, ids, assumptions } = args;
+  const { e, req, ids, assumptions, signal } = args;
   const m = bookMetrics(e.ctx.book.bids, e.ctx.book.asks);
   const p = e.probability;
   const s = e.scalp;
-  const strategy = MANUAL_STRATEGIES[req.engine];
+  const strategy = signal
+    ? {
+        strategyId:
+          signal.strategy === 'PROBABILITY_VALUE'
+            ? 'synodos-probability-value'
+            : 'synodos-price-scalp',
+        version: signal.strategyVersion,
+      }
+    : MANUAL_STRATEGIES[req.engine];
   const expectedFees = p ? p.expectedFees : s ? s.entryFees : [];
   const expectedFeesTotal = expectedFees.reduce(
     (a, f) => a.plus(f.amount),
@@ -65,6 +76,7 @@ export function buildDecisionSnapshot(args: {
 
   const snapshot: DecisionSnapshot = {
     schemaVersion: REPORT_SCHEMA_VERSION,
+    ...(signal ? { signal } : {}),
     identification: {
       reportId: ids.reportId,
       decisionId: ids.decisionId,
@@ -99,10 +111,13 @@ export function buildDecisionSnapshot(args: {
     estimatedProbability: req.probability
       ? {
           value: req.probability.value,
-          source: 'USER_ESTIMATE',
+          source: req.probability.source,
           uncertaintyLow: req.probability.uncertaintyLow,
           uncertaintyHigh: req.probability.uncertaintyHigh,
-          note: 'User-entered estimate; not produced or validated by a SYNODOS model.',
+          note:
+            req.probability.source === 'SIGNAL_MODEL_EXPERIMENTAL'
+              ? 'Conservative bound of the EXPERIMENTAL, uncalibrated SYNODOS signal model (frozen signal version below). Not a calibrated forecast.'
+              : 'User-entered estimate; not produced or validated by a SYNODOS model.',
         }
       : {
           value: req.scalp?.finalOutcomeProbability ?? null,
@@ -214,7 +229,7 @@ export function buildDecisionSnapshot(args: {
       fillModel: PAPER_FILL_MODEL_VERSION,
       riskService: RISK_SERVICE_VERSION,
       snapshotSchema: REPORT_SCHEMA_VERSION,
-      probabilityModel: null,
+      probabilityModel: signal ? signal.modelVersion : null,
     },
     simulation: {
       fillModel: PAPER_FILL_MODEL_VERSION,

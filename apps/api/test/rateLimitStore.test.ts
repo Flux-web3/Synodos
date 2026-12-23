@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRateLimitStore } from '@fastify/rate-limit';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPgRateLimitStore } from '../src/db/rateLimitStore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createPgRateLimitStore, hitBucket } from '../src/db/rateLimitStore';
 import { adminPool, count, makeApp, type TestContext } from './helpers';
 
 const login = (app: TestContext['app'], ip: string) =>
@@ -32,6 +32,11 @@ beforeAll(async () => {
   t = await makeApp();
 });
 afterAll(() => t.close());
+// Any slot can hold hits of an earlier test or file, so every test starts from empty counters.
+beforeEach(async () => {
+  const admin = adminPool();
+  await admin.query('DELETE FROM rate_limit_slots').finally(() => admin.end());
+});
 
 /** A store bound to a unique route so tests never share buckets with each other or the app. */
 function store(name: string) {
@@ -142,6 +147,44 @@ describe('shared (PostgreSQL) rate-limit store', () => {
       await expect(
         admin.query(`INSERT INTO rate_limit_slots VALUES (65536, repeat('a', 64), 1, now())`),
       ).rejects.toThrow(/check constraint/); // bounded slot range, enforced by the database
+    } finally {
+      await admin.end();
+    }
+  });
+});
+
+describe('slot collisions between buckets with different windows', () => {
+  /** Finds a key whose bucket shares a slot with (`scope`, `key`): ~65k hashes, a few ms. */
+  function collidingKey(scope: string, key: string, otherScope: string): string {
+    const slotOf = (sc: string, k: string) =>
+      createHash('sha256').update(`${sc}|${k}`).digest().readUInt16BE(0);
+    const target = slotOf(scope, key);
+    for (let i = 0; i < 5_000_000; i += 1)
+      if (slotOf(otherScope, `k${i}`) === target) return `k${i}`;
+    throw new Error('no collision found');
+  }
+
+  it('a long-window bucket colliding with a short-window bucket keeps its count for its own window', async () => {
+    const run = `${Date.now()}-${Math.random()}`;
+    const longScope = `test-long-${run}`;
+    const shortScope = `test-short-${run}`;
+    const shortKey = collidingKey(longScope, 'victim', shortScope);
+    const admin = adminPool();
+    try {
+      const slot = createHash('sha256').update(`${longScope}|victim`).digest().readUInt16BE(0);
+      await admin.query('DELETE FROM rate_limit_slots WHERE slot = $1', [slot]);
+      // The short bucket opens the slot with a 300 ms window …
+      expect((await hitBucket(t.db, shortScope, shortKey, 300)).current).toBe(1);
+      // … then the long bucket (60 s window) counts into it, extending the window to its own length.
+      expect((await hitBucket(t.db, longScope, 'victim', 60_000)).current).toBe(2);
+      const third = await hitBucket(t.db, longScope, 'victim', 60_000);
+      expect(third.current).toBe(3);
+      expect(third.ttlMs).toBeGreaterThan(55_000);
+      await new Promise((r) => setTimeout(r, 450));
+      // After the short window would have ended, the long bucket's count is still there (not reset).
+      const later = await hitBucket(t.db, longScope, 'victim', 60_000);
+      expect(later.current).toBe(4);
+      expect(later.ttlMs).toBeGreaterThan(55_000);
     } finally {
       await admin.end();
     }

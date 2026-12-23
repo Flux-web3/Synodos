@@ -133,6 +133,20 @@ export const VENUE_REGISTRY: readonly VenueRecord[] = [
       'Not market data. For development, testing and paper-workflow demonstration only.',
     ],
   },
+  {
+    venue: 'mock_alt',
+    displayName: 'SYNODOS Mock B (synthetic)',
+    role: 'DEVELOPMENT_MOCK',
+    adapterStatus: 'MOCK',
+    connectorStage: 'Mock',
+    commercialDataUse: 'SYNTHETIC_ONLY',
+    multiCustomerPermission: 'NOT_APPLICABLE',
+    executionEligible: false,
+    evidence:
+      'Second synthetic venue authored in this repository (own fees, spreads and wording) to prove per-venue isolation; contains no third-party market data',
+    lastVerified: '2026-11-24',
+    openIssues: ['Not a real venue and not market data.'],
+  },
 ];
 
 export function getVenueRecord(venue: VenueId): VenueRecord {
@@ -180,11 +194,11 @@ function blockedPolicy(r: VenueRecord): VenueDataRightsPolicy {
 
 /** Default data-rights policies. Every real venue is non-ALLOW until a written grant is recorded. */
 export const DEFAULT_DATA_RIGHTS_POLICIES: readonly VenueDataRightsPolicy[] = [
-  ...VENUE_REGISTRY.filter((r) => r.venue !== 'mock').map(blockedPolicy),
-  {
-    policyId: 'rights-mock',
-    version: '2026-11-22.1',
-    venue: 'mock',
+  ...VENUE_REGISTRY.filter((r) => r.venue !== 'mock' && r.venue !== 'mock_alt').map(blockedPolicy),
+  ...(['mock', 'mock_alt'] as const).map((venue): VenueDataRightsPolicy => ({
+    policyId: `rights-${venue}`,
+    version: venue === 'mock' ? '2026-11-22.1' : '2026-11-24.1',
+    venue,
     sourceChannel: 'in-repo synthetic fixtures',
     termsUrl: null,
     termsVersion: null,
@@ -206,7 +220,7 @@ export const DEFAULT_DATA_RIGHTS_POLICIES: readonly VenueDataRightsPolicy[] = [
     expiresAt: '2027-12-31T00:00:00Z',
     reviewer: 'engineering',
     notes: 'Covers synthetic data only. Grants nothing for any real venue.',
-  },
+  })),
 ];
 
 /**

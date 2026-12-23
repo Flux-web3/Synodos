@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ErrorNotice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { clearClientCaches } from '@/lib/pwa';
 
 export default function RegisterPage() {
   const [error, setError] = useState<unknown>(null);
@@ -30,6 +31,7 @@ export default function RegisterPage() {
           displayName: displayName || null,
         },
       });
+      await clearClientCaches(); // a new session never inherits another account's client state
       window.location.assign('/dashboard');
     } catch (err) {
       setError(err);
@@ -74,9 +76,10 @@ export default function RegisterPage() {
           autoComplete="new-password"
           required
           aria-invalid={mismatch}
+          aria-describedby={mismatch ? 'confirm-error' : undefined}
         />
         {mismatch && (
-          <span className="small neg" role="alert">
+          <span className="small neg" role="alert" id="confirm-error">
             Passwords do not match.
           </span>
         )}

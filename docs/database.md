@@ -88,10 +88,122 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
 - **ledger_entries** — signed cash deltas; one row per trade notional and one per fee component; realized P&L on sells.
   Balances are `SUM()` projections, never stored.
 
-## Not yet in the schema (deliberately)
+## Signal intelligence (migration 0012)
 
-RLS policies (pending DEC-011, ADR-004), settlement postings and forecast records (next milestone — see next-sprint-plan.md), research provider
-output, privacy processing inventory (SYN-71), raw high-frequency market data (out of the transactional path).
+- **Reference (upsert):** `underlying_assets`, `instruments`.
+- **Append-only (UPDATE/DELETE/TRUNCATE rejected):**
+  - observations and rights: `data_source_policies`, `market_observations`;
+  - catalogue: `propositions`, `venue_listings`, `contract_matches`;
+  - registry: `signal_versions`, `signal_state_events`, `signal_venue_actions`, `signal_paper_links`;
+  - outcomes: `forecasts`, `proposition_resolutions`, `paper_settlements`.
+- **`signals`:** the state/version may change only through `signals_guard`, a copy of the domain
+  transition table. Identity is immutable and rows cannot be deleted.
+- **Database-enforced invariants:**
+  - `contract_matches`: not actionable unless EXACT/EQUIVALENT;
+  - `signal_venue_actions`: ACTIONABLE only for EXACT/EQUIVALENT;
+  - `signal_paper_links`: UNIQUE (user, action);
+  - `alerts`: UNIQUE (user, dedupe_key);
+  - one resolution per proposition and one settlement per report (PKs);
+  - `forecasts`: unique per signal version and per replay run/proposition/as-of.
+- **User-owned (all scoped by `user_id`):** `watchlist_items` (by proposition), `alert_preferences`
+  (opt-in, default off), `alerts`.
+- **Operations:**
+  - `jobs` is the PostgreSQL outbox (claims via `FOR UPDATE SKIP LOCKED`);
+  - `system_controls` holds `KILL_SWITCH`, seeded false; a missing row reads as engaged. Its
+    history, affected positions and outcomes are `audit_events` rows (runbooks §9a).
+- **Grants:** `apply_app_grants()` (0012 body) adds append-only and column-level update lists;
+  `scripts/db/verify-lockdown.sql` R5 allowlist updated.
+
+See `docs/signal-to-paper-mvp.md` and ADR-015.
+
+## Multi-market platform (migration 0013)
+
+**Propositions**
+- `kind` adds `BINARY_EVENT`.
+- Generated `asset_id` and `search_tsv` columns, with discovery, category and asset indexes. There is no GIN
+  index: search is a filtered keyset scan (see `docs/perf/README.md`).
+
+**Append-only tables**
+- `venue_listing_versions`: wording, terms hash and ACTIVE/DELISTED per version (backfilled from
+  `venue_listings`).
+- `feature_snapshots`: one per instrument per 5-minute bucket.
+- `alert_suppressions`.
+- `signal_evaluations`: methodology `signal-eval-v1`, keyed (signal, version, methodology), with an FK to
+  the version.
+
+**State tables** (runtime-updatable columns are allowlisted in lockdown R5)
+- `catalog_entity_state`;
+- `pipeline_checkpoints`;
+- `market_processing_state`;
+- `worker_heartbeats`;
+- `job_kind_stats`;
+- `scoring_runs`.
+
+**`jobs`**
+- Lease protocol columns: `lease_token`, `heartbeat_at`, `started_at`, `priority`, `queue`,
+  `correlation_id`, durations, defer/requeue counts, `error_class`.
+- Claim, queue and completion indexes.
+- `jobs_delete_guard` and `jobs_no_truncate` triggers.
+
+**`signals.expires_at`**
+- Derived by `signals_guard` from the current version on every update, so the application cannot set it.
+- Feed and live indexes.
+
+**`alerts`**
+- Delivery `status` (DELIVERED/QUIET), `browser_status`, a `link_path` CHECK (`/signals/<uuid>?v=<n>`).
+- Quiet-hour minutes on `alert_preferences`.
+
+**`forecasts`**: category, asset, feature-set version, data class.
+
+Index justification (EXPLAIN ANALYZE with and without each index): `docs/perf/README.md`.
+Retention: `docs/multi-market-platform.md` §3.
+
+## Closed paper loop (migrations 0015–0016, Build 6)
+
+Design and accounting equations: [paper-loop.md](paper-loop.md).
+
+**`user_forecasts`**
+- User-owned, append-only (row trigger + TRUNCATE guard + no UPDATE/DELETE grant).
+- `UNIQUE (user_id, idempotency_key)` with a `request_hash`.
+- CHECKs: probabilities in [0, 1] (NaN and Infinity cannot pass); `probability_yes + probability_no = 1`
+  exactly; an ordered uncertainty interval; `expires_at > created_at`; `SIGNAL_ENTRY` ⇔ signal reference.
+- `trade_reports.forecast_id` (nullable, immutable via `trade_reports_guard`) links the forecast that
+  authorized an entry.
+
+**`market_resolution_events`**
+- Append-only chain per market. `data_class` is pinned to `SYNTHETIC`; `source` is
+  `SYNTHETIC_FIXTURE|SYNTHETIC_PROVIDER`.
+- Linear chain: `market_resolution_chain_guard` (BEFORE INSERT: must supersede the current head),
+  `UNIQUE (supersedes_event_id)`, one first event per market (partial unique index).
+- `RESOLVED` ⇔ `outcome_id`.
+
+**`market_settlements`**
+- Append-only. `UNIQUE (report_id, resolution_event_id)`, one `SETTLEMENT` per report.
+- CHECKs tie realized P&L to cash: a first settlement realizes payout − cost basis; corrections are
+  one-for-one; a `REVIEW` moves nothing.
+- Path guards (`market_settlements_path_guard`, `paper_settlements_path_guard`) make the proposition path and
+  the market path mutually exclusive per report.
+
+**Other changes:**
+- `trade_reports.status` adds `RESOLUTION_REVIEW`.
+- `trade_report_events` adds `TradeReportResolutionReview` and `TradeReportSettlementCorrected`.
+- `jobs.kind` adds `EXECUTE_PAPER_ORDER`, `SETTLE_MARKET` and `RESOLVE_MARKETS`.
+- Indexes: `positions_market_open_idx`, `market_settlements_market_idx` and, in 0016,
+  `jobs_queue_claim_idx (queue, priority, run_after, id) WHERE status IN ('QUEUED','RUNNING')` (measured:
+  `docs/perf/README.md`, Build 6).
+- Positions stay final once CLOSED (`positions_guard`): a settlement correction never edits a position; it
+  posts a compensating ledger entry and a `CORRECTION` record.
+
+## Not yet implemented (deliberately)
+
+- PostgreSQL RLS policies / a Supabase-specific tenancy layer (pending DEC-011, ADR-004 and a deployed
+  Supabase project). Current `user_id` scoping, application authorization, grants and cross-tenant
+  negative tests are implemented; do not describe these as RLS.
+- Research-provider output and the privacy processing inventory (SYN-71).
+- Raw high-frequency market data, intentionally excluded from the transactional database.
+
+Forecasts, proposition resolutions and paper settlements are in migration 0012. User forecasts, market
+resolution events and market settlements are in 0015. None of these is outstanding schema work.
 
 ## Account deletion
 

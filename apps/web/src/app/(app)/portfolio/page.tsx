@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
 import { ExitForm } from '@/components/ExitForm';
-import { EmptyState, ErrorNotice, Kpi, Loading } from '@/components/ui';
+import { EmptyState, ErrorNotice, Kpi, Loading, TableScroll } from '@/components/ui';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
 import type { Portfolio } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
@@ -49,7 +49,7 @@ export default function PortfolioPage() {
             {p.positions.length === 0 ? (
               <EmptyState>No open positions.</EmptyState>
             ) : (
-              <div className="table-wrap">
+              <TableScroll label="Open positions">
                 <table>
                   <thead>
                     <tr>
@@ -119,7 +119,7 @@ export default function PortfolioPage() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             )}
             <p className="small muted">
               * Estimate: what selling into current executable bids would return after exit fees.
@@ -128,7 +128,7 @@ export default function PortfolioPage() {
           </section>
           <section className="card" aria-labelledby="ledger-h">
             <h2 id="ledger-h">Recent ledger entries</h2>
-            <div className="table-wrap">
+            <TableScroll label="Recent ledger entries">
               <table>
                 <thead>
                   <tr>
@@ -160,7 +160,7 @@ export default function PortfolioPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           </section>
         </>
       ) : null}

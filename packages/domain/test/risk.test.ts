@@ -156,6 +156,78 @@ describe('RiskService', () => {
   });
 });
 
+describe('every entry gate fails closed on its own (Build 4 G: each mutant survived before)', () => {
+  // One input at a time is made unsafe; everything else stays compliant, so exactly that check must fail.
+  const only = (input: RiskInput, code: string, p = policy) => {
+    const r = evaluateRisk(input, p);
+    expect(r.decision).not.toBe('ALLOW');
+    expect(r.reasonCodes).toEqual([code]);
+  };
+  it('a market that is not OPEN is rejected', () => {
+    for (const status of ['HALTED', 'CLOSED', 'RESOLVED'] as const)
+      only({ ...good, market: { ...good.market!, status } }, 'MARKET_TRADABLE');
+  });
+  it('an unsupported instrument family is rejected, never coerced onto a binary contract', () => {
+    only(
+      { ...good, market: { ...good.market!, instrumentFamily: 'SCALAR' as never } },
+      'INSTRUMENT_SUPPORTED',
+    );
+  });
+  it('a market at or past its close time is rejected', () => {
+    only({ ...good, market: { ...good.market!, closeTime: now } }, 'MARKET_NOT_PAST_CLOSE');
+  });
+  it('an order that violates the venue capability profile is rejected', () => {
+    only({ ...good, capability: { ok: false, violations: ['TICK_SIZE'] } }, 'ORDER_CAPABILITY');
+  });
+  it('a scalp entry needs take-profit, stop-loss and max hold even when scalp entries are enabled', () => {
+    const scalp: RiskInput = {
+      ...good,
+      engine: 'SCALP',
+      evaluation: { ...good.evaluation!, netEvPerFilledUnit: null },
+      exitPlan: {
+        thesisInvalidation: null,
+        takeProfit: dec('0.5'),
+        stopLoss: null,
+        maxHoldSeconds: 600,
+      },
+    };
+    only(scalp, 'EXIT_PLAN_DEFINED', { ...policy, scalpEntriesEnabled: true });
+  });
+});
+
+describe('every exit gate fails closed on its own (Build 4 G)', () => {
+  const base = {
+    mode: 'PAPER',
+    now,
+    marketStatus: 'OPEN' as const,
+    bookReceivedAt: now,
+    dataRights: { outcome: 'ALLOW' as const, reasonCodes: [], policyId: 'x', policyVersion: '1' },
+    capability: { ok: true, violations: [] as string[] },
+    feeScheduleKnown: true,
+    positionQuantity: dec('100'),
+    exitQuantity: dec('50'),
+  };
+  const only = async (over: Record<string, unknown>, code: string) => {
+    const { evaluateExitRisk } = await import('../src');
+    const r = evaluateExitRisk({ ...base, ...over } as typeof base, policy);
+    expect(r.decision).not.toBe('ALLOW');
+    expect(r.reasonCodes).toEqual([code]);
+  };
+  it('a non-PAPER exit is rejected', () => only({ mode: 'LIVE' }, 'MODE_PAPER_ONLY'));
+  it('a stale (present but old) quote is rejected', () =>
+    only({ bookReceivedAt: new Date(now.getTime() - 3_600_000) }, 'QUOTE_FRESH'));
+  it('a capability violation is rejected', () =>
+    only({ capability: { ok: false, violations: ['MIN_SIZE'] } }, 'ORDER_CAPABILITY'));
+});
+
+describe('unknown fees fail closed (Build 4 G)', () => {
+  it('an entry with an unknown fee schedule is rejected, never priced as zero-fee', () => {
+    const r = evaluateRisk({ ...good, feeScheduleKnown: false }, policy);
+    expect(r.decision).not.toBe('ALLOW');
+    expect(r.reasonCodes).toContain('FEE_SCHEDULE_KNOWN');
+  });
+});
+
 describe('evaluateExitRisk', () => {
   const base = {
     mode: 'PAPER',
@@ -181,6 +253,7 @@ describe('evaluateExitRisk', () => {
         marketStatus: 'HALTED',
         bookReceivedAt: null,
         dataRights: null,
+        feeScheduleKnown: false,
       },
       policy,
     );
@@ -190,6 +263,7 @@ describe('evaluateExitRisk', () => {
         'MARKET_TRADABLE',
         'QUOTE_FRESH',
         'DATA_RIGHTS',
+        'FEE_SCHEDULE_KNOWN',
       ]),
     );
   });

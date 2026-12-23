@@ -1,13 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { explicitDatabase } from '../../scripts/db/explicit-database.mjs';
 
 // Isolated E2E stack: its own database and ports, so it never touches the dev environment.
 // Runtime connection uses the least-privilege role; the owner credential only resets and migrates.
-const E2E_DB =
-  process.env.E2E_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e';
-const E2E_ADMIN_DB =
-  process.env.E2E_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e';
+const E2E_DB = explicitDatabase('E2E_DATABASE_URL', '_e2e');
+const E2E_ADMIN_DB = explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e');
 // Production-like: the API rejects calls that do not come through the web proxy (test-only value).
 const E2E_PROXY_SECRET = 'e2e-only-proxy-secret-not-used-anywhere-else';
 const API_PORT = 4100;
@@ -38,6 +35,8 @@ const apiEnv = (origin: string) => ({
   PUBLIC_WEB_URL: origin,
   MAIL_TRANSPORT: 'console',
   AUTH_RATE_LIMIT_PER_MINUTE: '200',
+  // 50 generated propositions on top of the curated fixtures, so discovery and cursor paging span pages.
+  INTEL_UNIVERSE: 'small',
 });
 
 /** API process. Only the first one resets the database; the second waits for it, then serves. */
@@ -70,6 +69,9 @@ const web = {
     // header is client-supplied, which is exactly why this is opt-in and off by default.
     TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
     NEXT_TELEMETRY_DISABLED: '1',
+    // The installable app is an implemented but NOT activated capability (DEC-016); these suites test it
+    // as activated. The gated staging tier below keeps the default (off) and asserts it.
+    PWA_ENABLED: 'true',
   },
 };
 
@@ -104,6 +106,7 @@ const embeddedWeb = {
     API_EMBEDDED_MODULE: new URL('../api/dist/serverless.js', import.meta.url).pathname,
     TRUSTED_CLIENT_IP_HEADER: 'x-forwarded-for',
     NEXT_TELEMETRY_DISABLED: '1',
+    PWA_ENABLED: 'true',
   },
 };
 
@@ -128,8 +131,9 @@ export default defineConfig({
       },
     },
   ],
-  // Embedded mode has no API listener, so tests that address the API port directly do not apply there;
-  // the staging access gate runs on its own HTTP-mode stack (it needs APP_ENV=staging on the web only).
+  // Embedded mode has no API listener, so tests that address the API port directly do not apply there.
+  // This embedded run uses APP_ENV=test (no gate). The gate in EMBEDDED mode, with the full staging
+  // configuration (TLS verify-full, two instances), is covered by playwright.embedded-staging.config.ts.
   testIgnore: EMBEDDED ? ['**/staging-gate.spec.ts'] : [],
   webServer: EMBEDDED
     ? [embeddedWeb]

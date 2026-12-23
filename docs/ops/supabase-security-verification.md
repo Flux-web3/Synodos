@@ -74,8 +74,11 @@ member is an Owner or Administrator. A separate SYNODOS organisation is useful f
 but it does not provide an extra free-project slot.
 
 1. The founder must explicitly select one existing active Free project to **pause** (preferred, because
-   pausing preserves its data, frees the active-project slot, and Supabase currently allows restoration
-   for up to one year). Do not pause or delete either current project without that selection. Do not
+   pausing preserves its data and frees the active-project slot). Plan on a **90-day** one-click restore
+   window (conservative). The earlier "up to one year" statement is *superseded/conflicting*; Supabase's
+   docs (read 23 Nov 2026) say 90 days, and the question is in the Supabase enquiry (Q6), unconfirmed in
+   writing. Take an encrypted `pg_dump` of the project first. Do not pause or delete either current
+   project without that selection. Do not
    delete an existing project merely to free quota.
 2. Once the slot is available, permission to create the SYNODOS staging project in a **separate SYNODOS
    organisation** (Free plan, $0, no payment method).

@@ -30,9 +30,9 @@
 
 | Allowance | Figure (re-verify on the vendor page) | Effect |
 | --- | --- | --- |
-| Supabase database size | 500 MB; read-only above it | Synthetic data is tiny. The 65,536-slot rate-limit table is bounded (≈ 6 MB maximum) |
+| Supabase database size | 500 MB; read-only above it | About 48 KB per paper trade (initial estimate): ~1.7 months to 500 MB at 200 trades/day, ~5.6 months at 60/day (phase2 assessment §15). Reset synthetic data as needed. The rate-limit table is bounded (≈ 6 MB maximum) |
 | Supabase egress | 5 GB + 5 GB cached per org (shared with FortaFlow if the same org: **use a separate org**) | Small for a gated cohort |
-| Supabase pausing | Free projects with low database activity for 7 days may be paused | Testers' traffic may keep it active; if paused, restore from the dashboard within the current **1-year restoration window** |
+| Supabase pausing | Free projects with low database activity for 7 days may be paused | Testers' traffic may keep it active. If paused, restore from the dashboard. Plan on a **90-day** restore window (conservative). ~~1-year restoration window~~ is *superseded/conflicting*: Supabase's docs (read 23 Nov 2026) say 90 days; an earlier note said up to 1 year. That conflict is unresolved and the question is in the Supabase enquiry (Q6). It is not confirmed in writing. Take an encrypted `pg_dump` before any pause |
 | Supabase backups | None downloadable; no PITR on Free | Own encrypted dumps |
 | Vercel function duration | Hobby maximum 300 s (an older page says 60 s); configured at 30 s | Fine |
 | Vercel Cron | Once a day on Hobby | Request-triggered sweeps provide the 30 s cadence under traffic |

@@ -35,6 +35,8 @@ export const VenueId = z.enum([
   'sx_bet',
   'robinhood',
   'mock',
+  /** Second SYNTHETIC venue (own fees/spreads), used to prove per-venue isolation. Not a real venue. */
+  'mock_alt',
 ]);
 export type VenueId = z.infer<typeof VenueId>;
 

@@ -11,6 +11,8 @@ export default tseslint.config(
       '**/coverage/**',
       '**/next-env.d.ts',
       '**/playwright-report/**',
+      '**/playwright-report-embedded-staging/**',
+      '**/.e2e-embedded-staging/**',
       '**/test-results/**',
     ],
   },

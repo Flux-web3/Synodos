@@ -40,6 +40,35 @@ const EnvSchema = z
     INTERNAL_PROXY_SECRET: z.string().min(32).optional(),
     // Stale-order reconciliation (paper). 0 disables the periodic run.
     RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+    // Signal pipeline (ingest → generate → alerts → exit monitor → settle) over SYNTHETIC data. 0 disables
+    // the periodic run (the CRON_SECRET-protected /internal/pipeline route still works).
+    INTEL_PIPELINE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
+    // Where background work runs: `inline` (API process timer / serverless requests; PR #5 behaviour),
+    // `worker` (dedicated `src/worker.ts` process; the API only enqueues), or `off`.
+    INTEL_PIPELINE_MODE: z.enum(['inline', 'worker', 'off']).default('inline'),
+    // SYNTHETIC research universe size: demo | small | medium | large | stress | <n> propositions.
+    INTEL_UNIVERSE: z
+      .string()
+      .regex(/^(demo|small|medium|large|stress|\d{1,5})$/)
+      .default('demo'),
+    INTEL_EVAL_INTERVAL_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(60_000),
+    INTEL_CATALOG_PAGE_SIZE: z.coerce.number().int().min(10).max(2_000).default(200),
+    INTEL_EVAL_PAGE_SIZE: z.coerce.number().int().min(10).max(5_000).default(500),
+    // Backpressure: the planner stops enqueuing evaluations while this many are already queued.
+    INTEL_MAX_QUEUED_EVALUATIONS: z.coerce.number().int().min(100).max(1_000_000).default(20_000),
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+    WORKER_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+    WORKER_LEASE_MS: z.coerce.number().int().min(5_000).max(600_000).default(60_000),
+    WORKER_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(1_000),
+    WORKER_SHUTDOWN_GRACE_MS: z.coerce.number().int().min(0).max(120_000).default(20_000),
+    // Fairness: at most this many RUNNING jobs per queue (per data source / venue / category).
+    WORKER_QUEUE_RUNNING_CAP: z.coerce.number().int().min(1).max(256).default(8),
+    // Optional loopback liveness/readiness endpoint for the worker process (0 = none).
+    WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65_535).default(0),
+    // Provider fan-out bounds (per synthetic venue, and across all venues).
+    VENUE_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+    PROVIDER_GLOBAL_CONCURRENCY: z.coerce.number().int().min(1).max(128).default(16),
+    JOB_RETENTION_HOURS: z.coerce.number().int().min(1).max(720).default(48),
     ORDER_AUTHORIZED_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
     ORDER_UNKNOWN_TTL_MS: z.coerce.number().int().min(1_000).max(86_400_000).default(60_000),
     // Bearer secret for the scheduled reconciliation trigger (GET/POST /internal/reconcile). Unset = the

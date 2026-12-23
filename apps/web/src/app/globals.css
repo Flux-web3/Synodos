@@ -47,6 +47,17 @@ a {
 a:hover {
   text-decoration: underline;
 }
+/* Links inside running text must not rely on colour alone (WCAG 1.4.1; axe link-in-text-block). */
+:where(p, li, dd, td, .notice, .small) a:not(.btn) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* A link that stands alone in its paragraph is a target, not inline text: keep it at least 24 px (2.5.8). */
+p > a:only-child:not(.btn) {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: 2px;
+}
 h1 {
   font-size: 22px;
   margin: 0 0 4px;
@@ -96,6 +107,25 @@ th.num {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* Skip link: first tab stop on every app page, visible only when focused (WCAG 2.4.1). */
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 100;
+  background: #fff;
+  color: var(--accent);
+  padding: 8px 12px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.skip-link:focus {
+  top: 8px;
+}
+main:focus {
+  outline: none;
 }
 
 /* Shell */
@@ -403,7 +433,11 @@ input[aria-invalid='true'] {
 .btn-link {
   background: none;
   border: 0;
-  color: #d0d5dd;
+  /* Used on light surfaces (alert inbox): accent ink, underlined, ≥ 4.5:1 (was a sidebar grey, ~1.4:1). */
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  min-height: 24px;
   padding: 8px 10px;
   font: inherit;
   cursor: pointer;
@@ -457,7 +491,78 @@ input[aria-invalid='true'] {
   padding: 4px 8px;
 }
 
+/* Signals (mobile-first: cards stack; tables scroll inside .table-wrap) */
+.signal-list {
+  display: grid;
+  gap: 12px;
+}
+.signal-card {
+  display: grid;
+  gap: 6px;
+}
+.signal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.signal-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+.filter-row {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.reasons {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.reasons li {
+  font-size: 13px;
+}
+.venue-table td.num,
+.venue-table th {
+  white-space: nowrap;
+}
+.paper-entry {
+  display: grid;
+  gap: 8px;
+  max-width: 480px;
+}
+.paper-entry input[inputmode='decimal'] {
+  width: 100%;
+}
+.alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.alert-list li {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+@media (max-width: 600px) {
+  .signal-head .btn {
+    width: 100%;
+  }
+  .filter-row .btn {
+    flex: 1 1 45%;
+  }
+  .paper-entry .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 900px) {
+  /* The navigation bar is sticky here: keep focused or scrolled-to content clear of it (WCAG 2.4.11). */
+  html {
+    scroll-padding-top: 64px;
+  }
   .shell {
     grid-template-columns: 1fr;
   }
@@ -501,6 +606,114 @@ input[aria-invalid='true'] {
     padding: 16px;
   }
 }
+/* ---- Build 3: discovery, paging, offline ---- */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: flex-end;
+}
+.filters .grow {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 4px;
+}
+.filters input[type='search'] {
+  width: 100%;
+  min-height: 36px;
+}
+.filters select {
+  max-width: 100%;
+}
+.catalog {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.catalog-item h2 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+.row.wrap {
+  flex-wrap: wrap;
+}
+.listing-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface-2);
+}
+.plain-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.load-more {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 24px;
+}
+.skeleton-list {
+  display: grid;
+  gap: 10px;
+}
+.skeleton-row {
+  height: 72px;
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2));
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+}
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row {
+    animation: none;
+  }
+}
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.not-current {
+  /* Stale offline data stays fully legible (WCAG 1.4.3): marked by a dashed frame plus the text notice,
+     never by fading. */
+  outline: 2px dashed var(--warn-border);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+}
+.badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-border);
+}
+@media (max-width: 600px) {
+  .filters label,
+  .filters select {
+    width: 100%;
+  }
+  .load-more {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .load-more .btn {
+    min-height: 44px;
+  }
+}
+
 @media print {
   .sidebar,
   .topbar,

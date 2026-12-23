@@ -34,6 +34,10 @@ export interface MarketDataProvider {
   getMarket(marketId: string): Promise<CanonicalMarket | null>;
   getOrderBook(marketId: string, outcomeId: string): Promise<OrderBookSnapshot>;
   getMarketStatus(marketId: string): Promise<MarketStatus>;
+  /**
+   * The answer of the venue itself, for each call: never from a cache or a stored copy, or an outage would go
+   * unnoticed. No answer, a refusal (rights, rate limit) and maintenance are errors, not "not found".
+   */
   getResolution(marketId: string): Promise<ResolutionInfo>;
   getPriceHistory(marketId: string, outcomeId: string, from: Date, to: Date): Promise<PricePoint[]>;
   getFeeSchedule(marketId: string): Promise<FeeSchedule>;

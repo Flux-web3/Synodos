@@ -102,6 +102,7 @@ jobs:
         env:
           POOLER_ADMIN_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
         run: |
+          sudo apt-get update -q >/dev/null # the runner image's package index can be out of date (404)
           sudo apt-get install -y -q pgbouncer >/dev/null
           scripts/db/pooler-transaction-test.sh
       - name: Build
@@ -154,9 +155,16 @@ jobs:
         env:
           E2E_API_MODE: embedded
         run: pnpm test:e2e
+      - name: Playwright (embedded STAGING mode — APP_ENV=staging, TLS verify-full, gate, two instances)
+        env:
+          # The fixture turns on TLS inside this service container with a throwaway CA (scripts/e2e/).
+          PG_DOCKER_CONTAINER: ${{ job.services.postgres.id }}
+        run: pnpm --filter @synodos/web test:e2e:embedded-staging
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: apps/web/playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/playwright-report-embedded-staging
           retention-days: 7

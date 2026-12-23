@@ -1,4 +1,5 @@
-// Staging-only internal access gate (founder-only internal staging; ADR-014, staging-architecture-decision.md §6).
+// Staging-only access gate for an access-restricted staging environment (invited testers, once approved;
+// ADR-014, staging-architecture-decision.md §6, ops/phase2-hosting-compliance-assessment.md §12).
 //
 // When APP_ENV=staging, every page and every /api/* route sits behind a separate access secret, BEFORE the
 // normal SYNODOS login. This keeps a hosted staging instance from becoming a publicly usable service
@@ -37,6 +38,41 @@ export const GATE_EXEMPT_PATHS: readonly string[] = [
   '/api/health/ready',
   SCHEDULED_TRIGGER_PATH,
 ];
+/**
+ * Internal API route holding the authoritative, cross-instance attempt counter for the access form
+ * (apps/api/src/http/stagingGateRoutes.ts). Called only server-side by the session route.
+ */
+export const SHARED_ATTEMPT_API_PATH = '/internal/staging-gate/attempt';
+
+/**
+ * Whether the browser-facing /api proxy may forward `apiPath` (e.g. `/api/auth/session`). Internal API
+ * routes are never reachable from a browser, except the bearer-authenticated scheduled trigger.
+ */
+export function isForwardableApiPath(apiPath: string): boolean {
+  if (apiPath === SCHEDULED_TRIGGER_PATH) return true;
+  return !/^\/api\/internal(\/|$)/i.test(apiPath);
+}
+
+/**
+ * Interprets the API's shared attempt-counter answer. Only an explicit 200 `{ allowed: true }` allows the
+ * attempt; any other status, body or transport failure is a denial (fail closed), with a bounded wait.
+ */
+export function sharedAttemptVerdict(
+  status: number,
+  body: unknown,
+): { allowed: boolean; retryAfterSeconds: number; unavailable: boolean } {
+  const b = (body ?? {}) as { allowed?: unknown; retryAfterSeconds?: unknown };
+  if (status === 200 && b.allowed === true)
+    return { allowed: true, retryAfterSeconds: 0, unavailable: false };
+  const wait = Number(b.retryAfterSeconds);
+  return {
+    allowed: false,
+    retryAfterSeconds: Number.isInteger(wait) && wait > 0 && wait <= 3600 ? wait : 60,
+    // Limited means the counter answered "no"; anything else means it could not be consulted.
+    unavailable: !(status === 200 && b.allowed === false),
+  };
+}
+
 /** Maximum accepted secret length (form input); longer submissions are refused without comparison. */
 export const MAX_SECRET_INPUT = 512;
 
@@ -187,10 +223,23 @@ export function stripAccessCookie(cookieHeader: string | null): string | null {
   return kept.length ? kept.join('; ') : null;
 }
 
+/** Shared bucket for new clients once the client map is full (see createAttemptLimiter). */
+export const OVERFLOW_KEY = '__overflow__';
+
 /**
  * Fixed-window attempt limiter for the access form, keyed per client (trusted IP when configured,
- * otherwise one shared key) plus a global cap. In-memory and single-process, like the API's limiter.
- * The map is pruned and capped, so it cannot grow without bound.
+ * otherwise one shared key) plus a global cap. In-memory and per-instance: it is a cheap FIRST layer only.
+ * The authoritative, cross-instance count is the API's shared counter (SHARED_ATTEMPT_API_PATH), which
+ * the session route also consults.
+ *
+ * Same counting rule as the shared counter (apps/api/src/http/stagingGateRoutes.ts): every attempt
+ * counts against its client, but against the GLOBAL cap only while the client is within its own limit.
+ * One over-limit client therefore cannot drain this instance's global allowance by repeating requests.
+ *
+ * Memory is bounded: at most `maxKeys` client buckets (+1 overflow bucket). When the map is full, expired buckets are pruned;
+ * if none can be pruned, new clients share one `__overflow__` bucket. That bucket has the same per-key
+ * limit (fail-safe: it can only refuse earlier, never grant extra attempts), and its over-limit
+ * attempts do not count globally either.
  */
 export function createAttemptLimiter(opts: {
   perKey: number;
@@ -206,18 +255,18 @@ export function createAttemptLimiter(opts: {
     hit(key: string, nowMs: number): number {
       if (nowMs >= globalBucket.resetAt)
         globalBucket = { count: 0, resetAt: nowMs + opts.windowMs };
-      if (buckets.size >= maxKeys)
+      if (!buckets.has(key) && buckets.size >= maxKeys)
         for (const [k, b] of buckets) if (nowMs >= b.resetAt) buckets.delete(k);
+      if (!buckets.has(key) && buckets.size >= maxKeys) key = OVERFLOW_KEY; // bounded memory
       let b = buckets.get(key);
       if (!b || nowMs >= b.resetAt) {
-        if (!b && buckets.size >= maxKeys) key = '__overflow__'; // bounded memory: share one bucket
-        b = buckets.get(key) ?? { count: 0, resetAt: nowMs + opts.windowMs };
-        if (nowMs >= b.resetAt) b = { count: 0, resetAt: nowMs + opts.windowMs };
+        b = { count: 0, resetAt: nowMs + opts.windowMs };
         buckets.set(key, b);
       }
       b.count += 1;
-      globalBucket.count += 1;
+      // Over its own limit: refused without touching the global allowance.
       if (b.count > opts.perKey) return Math.ceil((b.resetAt - nowMs) / 1000);
+      globalBucket.count += 1;
       if (globalBucket.count > opts.global) return Math.ceil((globalBucket.resetAt - nowMs) / 1000);
       return 0;
     },

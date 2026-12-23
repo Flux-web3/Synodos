@@ -1,4 +1,4 @@
-# 07 — Responsive behaviour, accessibility and PWA
+# 07 — Responsive behaviour, accessibility and deferred PWA concept
 
 ## Responsive behaviour
 
@@ -38,7 +38,11 @@ Touch targets are ≥ 44 × 44 px on mobile. No hover-only information: chart va
 - **Forced colours:** borders are added to badges, chips and buttons.
 - **Verification plan (WP4):** `@axe-core/playwright` on every route in E2E, keyboard-only journeys J2/J3, a VoiceOver/NVDA spot check, and 200 % zoom with no horizontal scroll at 1280 px.
 
-## PWA
+## PWA (future scope — not part of the current MVP)
+
+> **MVP boundary (24 November 2026):** SYNODOS ships as a mobile-first responsive web application. PWA installation, service-worker offline support and Web Push are deferred and must not be treated as current release requirements or delivered capabilities. Current optional browser notifications use the browser Notification API while the application page is open; the app does not provide a Web Push service. The specifications below are future design guidance only.
+>
+> **Build 4 (25 November 2026):** the Build 3 PWA implementation is retained but inactive — `PWA_ENABLED` defaults to off, PWA-only files return 404, no manifest is linked and any previously registered worker is retired. Turning it on is a release decision for the founder ([docs/pwa.md](../pwa.md)).
 
 | Item | Specification |
 | --- | --- |

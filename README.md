@@ -2,12 +2,26 @@
 
 Prediction-market research, intelligence and **paper** trading platform.
 
-> **Release status: Sprint 0 foundation, paper trading only.** There is no real-money execution path,
-> no live trading switch and no approved venue integration. All market data comes from a deterministic
-> mock adapter describing **fictional** markets. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md)
-> and [docs/implementation-log.md](docs/implementation-log.md) for exactly what is verified and what is not.
+> **Default-branch baseline: Sprint 0 foundation, paper trading only.** The default branch has no real-money execution path, live-trading switch or approved venue integration. Its market data comes from a deterministic mock adapter describing **fictional** markets. The later Signal-to-Paper, multi-market and Build 4 changes remain in open, unmerged PRs below; they are not part of `main`. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md) and [docs/implementation-log.md](docs/implementation-log.md) for implementation and evidence boundaries.
 
-## What works today (verified locally)
+> **Historical delivery snapshot (24 November 2026):** The default branch contained the Sprint 0 foundation. Signal-to-Paper implementation was on open, unmerged PR #5, stacked on open PR #4. The earlier implementation-code checkpoint `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486); that was not the current PR #5 head/CI evidence. These changes were not in `main` and nothing was deployed. The PR implementation used synthetic data and paper execution only; models were experimental and uncalibrated. No commercial data rights or regulatory clearance had been obtained.
+
+> **Current PR stack (27 November 2026):** PR #4 → #5 → #7 → #8 are open and unmerged; PR #6 is an independent documentation PR based on #5 and is also open/unmerged. PR #8 contains the Build 4 implementation plus the 27 November documentation corrections; nothing has been merged, deployed or provisioned. The original Build 4 implementation head `24643e95b66b9a288baa99c0cb90ee79dd937478` passed all three CI jobs in run [45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635); later documentation-only commits require their own exact-head CI. Use [PR #8](https://github.com/Flux-web3/Synodos/pull/8) for the moving current head and latest run. Build 4 keeps PWA install/offline deferred under DEC-016 (`PWA_ENABLED` off by default), makes per-queue limits database-enforced across workers, adds browser-alert state integrity, automated accessibility and PWA-security coverage, and fixes process crashes on database connection loss. Manual assistive-technology testing and hosted capacity remain unverified. A browser-alert retry gap discovered after Build 4 is documented in `docs/alerts-browser-channel.md` and `docs/build4-hardening.md`; it is not claimed fixed.
+>
+> See [docs/build4-hardening.md](docs/build4-hardening.md), [docs/alerts-browser-channel.md](docs/alerts-browser-channel.md) and [docs/implementation-log.md](docs/implementation-log.md).
+
+> **Update (22 December 2026):** two more builds are stacked on #8, both open and unmerged; nothing is merged or deployed.
+> - **PR #9 (Build 5)** fixes the browser-alert retry gap mentioned above.
+> - **PR #11 (Build 6, branch `feat/build6-close-paper-loop`, stacked on #9) closes the paper loop:**
+>   - immutable user forecasts;
+>   - durable paper execution on the existing job outbox (the API records the intent; a fenced job executes it);
+>   - SYNTHETIC-only market resolution with corrections and disputes;
+>   - idempotent settlement with compensating corrections;
+>   - forecast scoring at `GET /analytics/forecasts` and `/analytics`, labelled **SIMULATED OUTCOMES**.
+>
+> Outcomes are synthetic fixtures: they are not real results and not evidence of forecasting skill. See [docs/paper-loop.md](docs/paper-loop.md). Hosted CI has not run on PR #11: GitHub refuses to start jobs because of an account billing problem. PR #10 is a separate draft (a historical snapshot of later work) and is not Build 6.
+
+## Sprint 0 foundation on the default branch (verified locally)
 
 - **SYNODOS-account** registration, login/logout, server-side sessions, password reset and change, protected routes. This is the login to SYNODOS only; users do not log in to prediction-market venues through SYNODOS.
 - Market discovery over synthetic markets, with independent YES/NO order books.
@@ -61,10 +75,23 @@ Open http://localhost:3000, create a **SYNODOS account** and use the Probability
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm test:unit            # domain + venues
-pnpm test:integration     # API against PostgreSQL (resets the *_test database)
+pnpm test:integration     # API against PostgreSQL (drops and recreates the *_test databases)
 pnpm build
 pnpm test:e2e             # Playwright; starts an isolated API + web on ports 4100/3100 (*_e2e database)
 ```
+
+The API and browser tests **drop databases**, so they have no default server: without the variables below they stop
+before connecting. Name a disposable PostgreSQL only, never one that holds anything you want to keep. For the local
+database of the quick start:
+
+```bash
+export TEST_DATABASE_URL=postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
+export TEST_ADMIN_DATABASE_URL=postgres://synodos:synodos_local_dev@localhost:5432/synodos_test
+export E2E_DATABASE_URL=postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e
+export E2E_ADMIN_DATABASE_URL=postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e
+```
+
+API tests that need no database: `pnpm --filter @synodos/api test:unit`.
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gitleaks secret scan.
 
@@ -78,6 +105,11 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Verified test report](docs/test-report.md) — local vs hosted CI counts, secret scan
 - [Staging readiness](docs/staging-readiness.md) and [runbooks](docs/runbooks.md)
 - [Architecture & scope reconciliation](docs/architecture-reconciliation.md) — DEC-011, identity, DEC-016 (recommendations only)
+- [Build 6 owner brief](docs/build6-owner-brief.md) — open decisions, queue limits, proposition ceiling
+- [Hosting owner brief](docs/hosting-owner-brief.md) and [configuration](docs/ops/hosting-configuration.md) — Vercel, database, worker; production blocked
+- [Build 6 merge runbook](docs/ops/build6-merge-runbook.md) — PR order, protections, billing and CI re-run
+- [Hosted queue validation](docs/ops/hosted-queue-validation.md) — latency results, test plan, monitoring
+- [Closed paper loop (Build 6)](docs/paper-loop.md) — forecasts, durable execution, synthetic resolution, settlement equations, scoring
 - [Next milestone plan](docs/next-sprint-plan.md)
 - [Sprint 0 readiness assessment](docs/sprint-0-readiness.md) — discrepancies, blockers, decisions needed
 - [Implementation log](docs/implementation-log.md) — what was built, evidence, outstanding work

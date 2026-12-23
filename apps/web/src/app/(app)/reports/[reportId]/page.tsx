@@ -1,14 +1,34 @@
 'use client';
 
-import { use } from 'react';
+import { use, useEffect } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
-import { ErrorNotice, Loading, PaperBadge, RiskChecks, StatusBadge } from '@/components/ui';
+import {
+  ErrorNotice,
+  Loading,
+  PaperBadge,
+  RiskChecks,
+  StatusBadge,
+  TableScroll,
+} from '@/components/ui';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
 import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 interface Snapshot {
+  /** Present when the entry was made against a published signal version. */
+  signal?: {
+    signalId: string;
+    signalVersion: number;
+    contentHash: string;
+    strategy: string;
+    strategyVersion: string;
+    modelVersion: string;
+    listingId: string;
+    matchGrade: string;
+    planHash: string;
+    actionId: string;
+  };
   identification: { reportId: string; decisionId: string; mode: string };
   strategy: {
     engine: string;
@@ -156,6 +176,8 @@ interface ReportView {
     narrativeStatus: string;
   };
   integrity: { status: string; storedHash: string; recomputedHash: string; schemaVersion: string };
+  /** Current rights for signal-derived content (null for workspace trades). */
+  signalRights?: { allowed: boolean; uses: string[]; reasonCodes: string[] } | null;
   preTrade: Snapshot;
   execution: {
     orders: {
@@ -202,6 +224,26 @@ interface ReportView {
     };
     realizedPnl: string;
     feesPaid: string;
+    settlement?: {
+      label: string;
+      dataClass: string;
+      resolution: null | {
+        eventId: string;
+        status: 'RESOLVED' | 'VOID' | 'DISPUTED';
+        outcomeId: string | null;
+        source: string;
+        resolvedAt: string;
+      };
+      records: {
+        kind: 'SETTLEMENT' | 'CORRECTION' | 'REVIEW';
+        basis: string;
+        payout_target: string | null;
+        payout_delta: string;
+        realized_pnl_delta: string;
+        created_at: string;
+      }[];
+      correctionsRealizedPnl: string;
+    };
     returnOnCost: string | null;
     exitReason: string | null;
     holdingSeconds: number | null;
@@ -233,8 +275,27 @@ const List = ({ items }: { items: string[] }) =>
 export default function ReportDetailPage({ params }: { params: Promise<{ reportId: string }> }) {
   const { reportId } = use(params);
   const { data, error, loading, reload } = useApi<ReportView>(`/reports/${reportId}`);
-  if (loading && !data) return <Loading />;
-  if (error || !data) return <ErrorNotice error={error} />;
+  // A queued paper order is executed by the worker (durable job): refresh until it reaches a state.
+  const pending = data?.report.status === 'PENDING_EXECUTION' || data?.report.status === 'CLOSING';
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => reload(), 2_000);
+    return () => clearInterval(timer);
+  }, [pending, reload]);
+  if (loading && !data)
+    return (
+      <>
+        <h1>Trade Decision Report</h1>
+        <Loading />
+      </>
+    );
+  if (error || !data)
+    return (
+      <>
+        <h1>Trade Decision Report</h1>
+        <ErrorNotice error={error} />
+      </>
+    );
   const { report, integrity, preTrade: s, execution: x, postTrade: post } = data;
   const isScalp = s.strategy.engine === 'SCALP';
 
@@ -271,6 +332,14 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           </button>
         </div>
       </div>
+      {data.signalRights && !data.signalRights.allowed && (
+        <div className="notice notice-warn" role="status" data-testid="signal-rights-withheld">
+          Details derived from the signal’s data sources (model probability, expected value, entry
+          and exit conditions, the venue plan) are withheld because current data rights do not
+          permit showing them. Your simulated orders, fills and results are unaffected, and the
+          stored report is unchanged and still verifiable.
+        </div>
+      )}
       {integrity.status !== 'VERIFIED' && (
         <div className="notice notice-error" role="alert">
           The stored snapshot does not match its recorded hash. Treat this report as compromised and
@@ -350,6 +419,35 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             bestBid={null}
             onDone={reload}
           />
+        </section>
+      )}
+
+      {s.signal && (
+        <section className="card" data-testid="report-signal">
+          <h2>Signal (frozen at entry)</h2>
+          <dl className="kv">
+            {(
+              [
+                [
+                  'Signal',
+                  <a key="l" href={`/signals/${s.signal.signalId}`}>
+                    {s.signal.signalId}
+                  </a>,
+                ],
+                ['Version', `v${s.signal.signalVersion}`],
+                ['Strategy', `${s.signal.strategy} @ ${s.signal.strategyVersion}`],
+                ['Model', `${s.signal.modelVersion} (experimental)`],
+                ['Venue listing', `${s.signal.listingId} · match ${s.signal.matchGrade}`],
+                ['Content hash', s.signal.contentHash],
+                ['Plan hash', s.signal.planHash],
+              ] as [string, React.ReactNode][]
+            ).map(([k, v]) => (
+              <div key={k} className="sr-contents">
+                <dt>{k}</dt>
+                <dd className={k.endsWith('hash') ? 'mono small' : ''}>{v}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
       )}
 
@@ -483,6 +581,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         <section className="card">
           <h3>Liquidity at decision</h3>
           <OrderBook
+            level={4}
             title="Decision-time book (top 5)"
             bids={s.liquidity.bidsTop}
             asks={s.liquidity.asksTop}
@@ -631,7 +730,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
       <h2>Execution (simulated)</h2>
       <section className="card">
         <h3>Orders</h3>
-        <div className="table-wrap">
+        <TableScroll label="Orders">
           <table>
             <thead>
               <tr>
@@ -671,9 +770,9 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
         <h3>Fills</h3>
-        <div className="table-wrap">
+        <TableScroll label="Fills">
           <table>
             <thead>
               <tr>
@@ -713,10 +812,81 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               )}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       </section>
 
+      {pending && (
+        <div className="notice notice-info" role="status" data-testid="execution-pending">
+          The simulated order is recorded and queued for the paper execution worker. This page
+          refreshes until it is executed or expires. Nothing is sent to any venue.
+        </div>
+      )}
+      {report.status === 'RESOLUTION_REVIEW' && (
+        <div className="notice notice-warn" role="status" data-testid="resolution-review">
+          The SYNTHETIC resolution of this market is disputed. Nothing is settled and the position
+          is kept until the dispute is determined.
+        </div>
+      )}
+
       <h2>Post-trade</h2>
+      {post.settlement && (post.settlement.resolution || post.settlement.records.length > 0) && (
+        <section className="card" data-testid="settlement">
+          <h3>
+            Settlement <span className="badge badge-warn">{post.settlement.label}</span>
+          </h3>
+          {post.settlement.resolution && (
+            <p>
+              Effective resolution: <strong>{post.settlement.resolution.status}</strong>
+              {post.settlement.resolution.outcomeId
+                ? ` (${post.settlement.resolution.outcomeId})`
+                : ''}{' '}
+              · source {post.settlement.resolution.source} · {post.settlement.dataClass}
+            </p>
+          )}
+          {post.settlement.records.length > 0 && (
+            <TableScroll label="Settlement records">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Record</th>
+                    <th scope="col">Basis</th>
+                    <th scope="col" className="num">
+                      Target payout
+                    </th>
+                    <th scope="col" className="num">
+                      Cash change
+                    </th>
+                    <th scope="col" className="num">
+                      Realized change
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {post.settlement.records.map((r) => (
+                    <tr key={`${r.kind}-${r.created_at}`}>
+                      <td>{dateTime(r.created_at)}</td>
+                      <td>{r.kind}</td>
+                      <td>{r.basis}</td>
+                      <td className="num">
+                        {r.payout_target === null ? '—' : money(r.payout_target)}
+                      </td>
+                      <td className="num">{money(r.payout_delta)}</td>
+                      <td className={`num ${signClass(r.realized_pnl_delta)}`}>
+                        {money(r.realized_pnl_delta)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          )}
+          <p className="small muted">
+            Settlement uses SIMULATED outcomes from SYNTHETIC fixtures. A correction is posted as a
+            new compensating ledger entry; earlier entries are never changed.
+          </p>
+        </section>
+      )}
       <section className="card">
         <ul>
           {post.analysis.map((a) => (
@@ -738,7 +908,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
 
       <section className="card">
         <h3>Timeline (append-only)</h3>
-        <div className="table-wrap">
+        <TableScroll label="Report timeline">
           <table>
             <thead>
               <tr>
@@ -763,7 +933,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
         <p className="small muted">
           Report {report.reportId} · schema {integrity.schemaVersion} · snapshot hash{' '}
           <span className="mono">{integrity.storedHash}</span>

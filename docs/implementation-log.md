@@ -227,3 +227,407 @@ See [ops/wp3-staging-preparation.md](ops/wp3-staging-preparation.md).
   - **B1:** Vercel Hobby non-commercial terms;
   - **B2:** both Supabase free-project slots are used by FortaFlow Org;
   - **B3:** no free hosted email.
+
+## Phase 2: hosting compliance and closed-beta readiness (23 Nov 2026)
+
+Branch `ccr-96db0a47-351uhr`, restarted from `main` at `ffc99cf` (post-merge CI 45219185508 green).
+Full report: [ops/phase2-hosting-compliance-assessment.md](ops/phase2-hosting-compliance-assessment.md).
+
+- **Verified state:**
+  - `main` is `ffc99cf`;
+  - PRs #1–#3 are merged, with none open;
+  - the repository is private;
+  - `main` is unprotected (404 "Branch not protected"; rulesets `[]`).
+- **Accounts (read-only):**
+  - Supabase "FortaFlow Org" holds 2 active FortaFlow projects;
+  - neither is unused (staging: 19 migrations, no users; the older project has 5 users and 6 Edge
+    Functions);
+  - the FortaFlow Vercel project uses both (Production/Preview, inferred);
+  - no change made.
+- **Experiments (local, no deploy):**
+  - the real API bundle fails to start in workerd;
+  - Fastify cannot start in Workers (`new Function` forbidden);
+  - `pg` works over Workers sockets;
+  - WASM argon2 is blocked (runtime compile);
+  - **Node** CPU benchmarks on this host, not Workers CPU measurements (corrected in revision 2):
+    argon2id native 13.1 ms / WASM 77.2 ms; PBKDF2 100k 15.6 ms / 600k 97.7 ms;
+  - **Node** process CPU per request: paper entry 20.5 ms, login 22.8 ms;
+  - OpenNext builds the web (1.26 MiB gzip), but returns 500 after the gate on its experimental Node
+    middleware;
+  - vinext builds, but the gate env was not applied in preview.
+- **Code (`9805c04`):**
+  - shared staging-gate attempt counter (`POST /internal/staging-gate/attempt`, PostgreSQL, fail closed);
+  - `/api/internal/*` refused by the web proxy;
+  - 6 API tests, 2 web unit tests and 1 E2E test (mutation-checked).
+- **Gates:**
+  - format, lint and typecheck: clean;
+  - tests: domain 104, venues 14, API 128, scripts 21;
+  - build: clean;
+  - E2E: HTTP 20/20; embedded 9 passed, 1 skipped (by design).
+- **Docs:**
+  - assessment;
+  - provider enquiry drafts (not submitted);
+  - dated notes in the decision record, ADR-014, security, branch protection and readiness.
+- **Not done:**
+  - nothing deployed, created, paused, upgraded, submitted or sent;
+  - no repository settings changed.
+- **Open, for the founder:**
+  - submit the enquiries;
+  - choose a project to pause (if any);
+  - confirm the GitHub plan;
+  - decide DEC-011.
+
+### Phase 2, revision 2: independent review of PR #4 (23 Nov 2026)
+
+- **Embedded gate gap: root cause.**
+  - Embedded mode has one environment, so `APP_ENV=staging` also enforces the API's deployed validation.
+  - The earlier manual run was correctly refused (TLS disabled, `COOKIE_SECURE=false`, http origin).
+  - **Fix:** a test fixture that meets staging requirements: a throwaway CA, PostgreSQL TLS `verify-full`,
+    a local HTTPS edge, and two embedded instances. No validation was relaxed.
+  - New suite `test:e2e:embedded-staging` (8 tests), added as a CI step. Mutation-checked.
+- **Security fixes:**
+  - **S12 (Medium):** one client can no longer drain the global gate budget.
+  - **S11 (Low):** rate-limit slot collisions can only extend a window.
+  - Both are mutation-checked, and neither needs a migration.
+- **Operations:**
+  - once-per-window alert log `staging_gate.global_limit_reached`;
+  - operator reset `admin:staging-gate-reset` (runtime role, no HTTP route); revision 3 makes it
+    staging-only and transactional, and corrects its attribution (system-recorded, operator-initiated).
+- **Copy:** the staging-access page now describes invited testers, the non-password key, the separate
+  SYNODOS account, and synthetic paper-only data.
+- **Docs corrected:**
+  - capacity: High ≈ 1.7 months to 500 MB (was "~5 months"); measurement clarified (1.34 MB over 28
+    trades; 14 MB is the whole database);
+  - GitHub Pro inference withdrawn;
+  - Cloudflare evidence split into direct workerd results and Node benchmarks;
+  - lockout trade-off and rate-limit store review documented.
+- **Tests:** see the PR #4 description and the assessment §12.1 for exact counts.
+
+### Phase 2, revision 3: second follow-up review of PR #4 (23 Nov 2026)
+
+Findings from PR #4 comment 7116890776, all fixed on the PR branch:
+
+- **S14 (Medium):** the operator CLI was not environment-scoped. It now checks for exactly
+  `APP_ENV=staging` before config and before any pool exists; any other value exits 3 and nothing
+  changes.
+  - CLI spawn tests: 6 refusals, 0 connections; the real DB is unchanged.
+  - Staging passes the guard, is validated, then connects.
+  - The embedded E2E also checks a refusal.
+- **S15 (Medium):** the reset and its audit event now run in one `withTransaction`. Real-PostgreSQL
+  trigger failure injection showed that a failing counter update or a failing audit insert rolls back
+  everything, and the call rejects.
+- **S16 (Medium, availability):** the in-memory first layer now uses the same rule as the shared layer:
+  an over-limit client does not count globally. The overflow bucket is bounded and fail-safe. One older
+  unit assertion encoded the old behaviour and was updated deliberately.
+- **S17 (Low):** attribution is now truthful.
+  - Actor SYSTEM, no actor id.
+  - Metadata: `initiatedVia`, `databaseRole` (shared runtime role) and
+    `attribution: operator-initiated; not individually authenticated`.
+  - A correlation id is printed for the ops log.
+  - No migration.
+- **Docs:** the Supabase restore window is 90 days (conservative) repository-wide. The 1-year
+  statements are marked superseded/conflicting. Enquiry Q6 is kept.
+- **Mutation checks:**
+  - CLI guard: 6 tests fail;
+  - transaction: 2 fail;
+  - local drain: 3 fail;
+  - S12 and S11 re-checked: 1 each.
+
+## Signal-to-Paper MVP (Observe + Paper), PR #5 — 24 November 2026
+
+**Delivery state:** PR [#5](https://github.com/Flux-web3/Synodos/pull/5) is open and unmerged at head
+`d888846f27fd425b86f599c97aef8174d0f3d4b9`, stacked on open PR [#4](https://github.com/Flux-web3/Synodos/pull/4)
+(head `4e931007a6fcd450a8331fd8abc50f5c11ab6205`). Hosted CI run
+[45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486) passed on the exact PR #5
+head. Nothing is deployed or provisioned. The feature set below is branch code, not a merged `main`
+release.
+
+**Implemented on synthetic fixtures; locally verified and CI-tested:**
+- Observation quality/features; threshold semantics; EXACT / reviewed EQUIVALENT / RELATED / UNVERIFIED
+  contract matching; immutable signal versions and state events.
+- Per-listing, venue-isolated SignalVenueAction plans using only that venue's books, fees and rules.
+- Rights-aware ingestion/publication, with current rights revalidated at display, alert and paper-entry
+  time; unknown, malformed, conflicting, expired, revoked or missing-purpose policies fail closed.
+- PostgreSQL migration 0012, outbox/jobs, signal registry, deduplicated opt-in in-app/browser notifications.
+- Signal-linked paper entry with report-before-submit in Transaction A, system-attributed exits,
+  synthetic resolution/settlement and forecast scoring/replay with a look-ahead guard.
+- Signal feed/detail, venue comparison, watchlist, alerts and performance views; audited kill-switch CLI.
+
+**Defects corrected with regression coverage:** job ordering; real-clock quote freshness; caller/database
+clock mismatch; synthetic snapshot provenance; PR #4 tampered-MAC E2E flake; and R1, which had reused
+generation-time rights as current authorization. Policy updates and consuming actions now synchronize;
+historical signal provenance remains immutable.
+
+**Latest verification on this head:** format/lint/typecheck/build pass; domain 149, venues 14, API 173,
+scripts 24; database lockdown pass; runtime-negative 27/27; Supabase/Neon emulation and transaction
+pooler tests pass; HTTP E2E 25/25, embedded 14/14, embedded-staging 8/8; rights regression tests and
+mutation checks pass. Hosted CI run 45395168486 is green on `d888846`. Earlier run 45351595511 passed on
+the superseded `ca37f96` head and is not current-head evidence.
+
+**Still open:** licensed real-provider data and commercial rights (DEC-015/017); regulatory classification
+of paid/actionable signals (SYN-87); hosting approval under DEC-011 and the $0 constraint; PWA
+installability/offline and push/email (not current MVP scope); model calibration on real data; owner
+acceptance of backlog items in Review. PR #5's fixed 60-second job lease has no heartbeat, per-claim
+ownership token or graceful drain; see `docs/signal-to-paper-mvp.md` §5.2. No item is marked Done
+by this implementation note.
+
+**Important boundary:** commercial/regulatory correspondence has occurred, but no real provider API or
+production data feed is connected, no data licence is signed, and no venue credentials are collected.
+All test market data is synthetic; model outputs are experimental and uncalibrated.
+
+
+## Build 3 — multi-market intelligence, scalable processing and installable PWA (24–25 Nov 2026)
+
+**Chain:** PR #7 (`feat/multi-market-platform`) → PR #5 (`feat/signal-to-paper-mvp`) → PR #4. PR #6 is the owner's
+separate docs-reconciliation PR, also stacked on #5. Nothing was
+merged, deployed or purchased.
+
+**Scope:** Observe + Paper only; SYNTHETIC data only.
+
+**Detail:**
+- [multi-market-platform.md](multi-market-platform.md);
+- [ADR-016](adr/016-job-lease-protocol-and-fan-out.md);
+- [ADR-017](adr/017-pwa-and-offline-policy.md);
+- [pwa.md](pwa.md);
+- [perf/README.md](perf/README.md).
+
+### Batch 1 — R1 rights remediation (on PR #5, commit d888846, hosted CI green)
+- Display, alerts and paper entry re-evaluate CURRENT source and venue policies under advisory locks.
+- They fail closed on missing, malformed, expired, revoked or ambiguous policies.
+- Generation-time policy versions and hashes are kept as provenance.
+- 8 tests; mutation-checked.
+
+### Batches 2–3 — backend (40ce041, 0ce8a2e)
+- Migration 0013.
+- Deterministic synthetic universe (profiles up to 10,000 propositions).
+- Paged, resumable, versioned catalogue sync.
+- Per-instrument and per-proposition fan-out with fairness, limiters and backpressure.
+- Lease-token runtime with fenced writes, dead letters, operator CLI and dedicated worker.
+- Batch ingestion.
+- Keyset cursors and discovery filters.
+- Alert quiet hours and suppression log.
+- `signal-eval-v1` scoring.
+
+Defects found by the new tests and fixed:
+- DLQ retry wrote a runtime-unauthorised column;
+- scoring used the DB wall clock;
+- alert retries counted as rate-limited;
+- `/signals?live=false` returned 500;
+- `signals.expires_at` was never set;
+- `venue_listings FOR UPDATE` was refused for the runtime role.
+
+### Batches 4–6 — web (e75d8ef, 7265d21)
+- Discover catalogue and proposition detail.
+- Paged signals, watchlist and alerts.
+- Version-aware deep links.
+- Evaluation workspace.
+- PWA: manifest, icons, static-only service worker, offline page, cache clearing on sign-in and
+  sign-out, offline paper refusal.
+- 16 new E2E journeys at phone, tablet and desktop sizes.
+
+### Batch 7 — security revalidation (75ea0f7)
+- Reports frozen from a signal now follow CURRENT rights for view and export.
+- Data classes are never mixed in performance.
+
+### Batch 8 — load harness, docs, PR #7
+- `pnpm --filter @synodos/api load -- --profile small|medium|large|stress`, results under
+  `docs/perf/`.
+
+### Status (evidence labels)
+| Item | Status |
+| --- | --- |
+| Backend workstreams A–D, G–I | Implemented and verified locally (API 200/200; mutations killed) |
+| Web workstreams E–F | Implemented and verified locally (E2E HTTP 41/41, embedded 30/30, embedded-staging 8/8) |
+| Load profiles small/medium/large | Measured locally (one container); stress optional |
+| Hosted CI on the PR #7 head | Reported on PR #7 |
+| Deployment / hosted staging | Not done (DEC-011 open; $0 constraint) |
+| Real data, alert channels beyond in-app/browser | Blocked (DEC-015/017, DEC-012) |
+
+## Build 4 — reliability, accessibility, product boundary and release readiness (25–26 Nov 2026)
+
+**Branch:** `feat/build4-hardening`, stacked on PR #7 (`1dd873a`). Nothing is merged or deployed; the budget
+is $0 (local PostgreSQL and existing CI). Details: [build4-hardening.md](build4-hardening.md).
+
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| A — PWA boundary (DEC-016 unchanged; capability isolated behind `PWA_ENABLED`, default off; kill switch) | Implemented; tested and passed | staging-gate E2E; MA1 |
+| B — hard per-queue fairness (defect: 11 running against a cap of 4) | Implemented; tested and passed | fairness.test.ts (10 multi-process scenarios); MB1–3; 0 violations in 7 stress runs |
+| C — browser permission lifecycle and honest delivery states | Implemented; tested and passed | 13 API + 14 E2E; MC1–5, WC1–4 |
+| D — accessibility (12 defects fixed) | Implemented; automated tests passed | accessibility.spec.ts (7); MD1–7. **Manual screen-reader matrix: not tested** |
+| E — stress 2,500/5,000/10,000 with faults | Measured locally | 10,000 reached safely but beyond sustained capacity at this configuration. **Process crash on database loss found and fixed** (ME1–2) |
+| F — PWA security regression | Tested and passed | pwa-security.spec.ts (6); MF1–3 |
+| G — security/integrity regression | Tested and passed | no-live-path.test.ts; 28/28 risk-gate mutants (8 survived before); MG4–12 |
+| H — docs and Notion | Updated | this log, ADR-016/017, design 01/07/08/09, perf, security, pwa, accessibility, alerts channel |
+
+
+## Build 4 implementation-head CI and documentation-audit follow-up — 27 November 2026
+
+The final Build 4 implementation head before the 27 November documentation-only reconciliation was `24643e95b66b9a288baa99c0cb90ee79dd937478`, based on PR #7 at `1dd873a200f43068a2942ba61058ee53bb9cc467`. Its exact-head hosted CI [45886931635](https://github.com/Flux-web3/Synodos/actions/runs/45886931635) passed all three required jobs: integration/lockdown/emulations/PgBouncer; E2E HTTP 70/70, embedded 57 plus one pre-existing skip, embedded-staging 8/8; and full-history secret scan. This is implementation-head evidence, not CI evidence for later documentation-only commits. PR #8 remains open and unmerged; its latest head/CI is maintained on the [PR page](https://github.com/Flux-web3/Synodos/pull/8).
+
+The 27 November documentation audit corrected the Build 3 fairness/accessibility status description: the earlier Build 3 soft per-process cap is superseded by Build 4's shared database-enforced hard per-queue cap, while manual screen-reader testing remains outstanding. It also identified a browser-alert retry gap: `AlertNotifier` marks an alert locally seen before its server claim request succeeds, so a transient pre-commit request failure can suppress later attempts in that page session. Build 4 did not test or fix this case. The server's exclusive database claim remains the duplicate-prevention authority; an ambiguous committed claim must not be automatically reset. See `docs/alerts-browser-channel.md` and `docs/build4-hardening.md`.
+
+## Build 5 — browser alert retry safety (27–29 Nov 2026)
+
+**Branch:** `fix/browser-alert-retry-safety`, stacked on PR #8 (`24643e9`). Nothing is merged or deployed; $0.
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Missed browser alert after a transient claim failure | Reproduced, then fixed | E2E A and D failed on Build 4; all pass after the fix |
+| No duplicate Notification API call (lost response, failed report, two tabs, overlapping checks) | Tested and passed | E2E B, C, E, G; 63/63 over 3 repeats; 42/42 on CI's headless shell |
+| Page-load baseline and existing permission, expiry, opt-out, quiet-hours, rights and supersession behaviour | Tested and passed | E2E F and Build 4 tests 1–14; API alerts-browser 13 |
+| Mutations | 12 valid mutants killed; 1 invalid (equivalent) mutant documented | [build4-hardening.md](build4-hardening.md) Build 5 section |
+
+## Build 6 — close the paper loop (30 Nov 2026; race fixes and verification 22 Dec 2026)
+
+**PR #11**, branch `feat/build6-close-paper-loop`, stacked on PR #9 (`4249714`). Nothing is merged or deployed; $0. Design:
+[paper-loop.md](paper-loop.md). PR #10 is a separate draft that uses this branch as its base; it is not Build 6.
+
+| Workstream | Status | Evidence |
+| --- | --- | --- |
+| Forecasts, durable execution, SYNTHETIC resolution, settlement, scoring (migrations 0015–0016) | Implemented; tested and passed | `paper-loop.test.ts` A–D; domain property tests |
+| Race: a fill could commit after a resolution; a forecast could be recorded after its outcome | Defect found, fixed (`551c6b4`) | C2: five tests, all fail on the earlier code |
+| Race: a correction overtaking a settlement in progress was lost | Defect found, fixed (`b8c7b59`) | C2: the test fails on the earlier code |
+| Resolution head sorted by id as text: a correction could be ignored | Defect found, fixed (`a385435`) | C3: the test fails on the earlier code |
+| Simultaneous first orders on a market were refused with 503 | Older defect (since the first API commit) found, fixed (`9eeac10`) | `trading.test.ts`: fails 6 of 6 runs on the earlier code, passes 6 of 6 after |
+| A job out of deferrals counted as done: a settlement could be dropped, a minute's evaluations skipped | Older defect (Build 3) found, fixed (`456bbef`) | three tests, all fail on the earlier code |
+| Mutation campaign | 52 of 52 mutants killed | below |
+| Suspected 25 % pipeline slowdown | Did not reproduce on one machine | [perf/README.md](perf/README.md) |
+
+**Four existing tests were rewritten** to the durable-execution contract (a failed recording leaves the order
+AUTHORIZED and retried with a 202, not UNKNOWN with a 500):
+1. `trading.test.ts`, recording failure after simulation: still asserts no false success, no fills and a held
+   reservation; now also asserts no ledger rows and the queued retry.
+2. `serverless.test.ts`, stranded order: the reconciler now expires it (report CANCELLED, previously FAILED); cash
+   is still asserted untouched.
+3. `audit-regressions.test.ts` D5, UNKNOWN orders: the API can no longer produce this state, so the test inserts it.
+4. `audit-regressions.test.ts` D5, late recording: still refused; the response is now the persisted EXPIRED order.
+
+**Mutation campaign** (`scripts/mutation/build6.py`, results in `scripts/mutation/build6-results.json`, commit
+`456bbef`). A kill needs a test that ran and failed an assertion; sources are restored from a backup and checked by
+SHA-256.
+- The first run of 44 left **15 survivors**: untested guards, including settlement after a partial exit, the lease
+  fence against a stale worker, and frozen-input checks. 7 more failed in ways the runner did not recognise as
+  assertions.
+- All 15 guards were already correct in the code. The C3 tests now cover them. The runner learned vitest's
+  `.rejects` message form, and one test helper was changed to assert instead of throw.
+- The second full run killed all 44: 0 survivors, 0 errors, 0 invalid. A test helper changed afterwards (`7dabe2b`);
+  five mutants (A2, A3, F4, S2, S7) were rerun with it and killed.
+- A 45th mutant (R6) covers the resolution-head fix. The full set was then run again on `9edc696`: 45 killed.
+- Seven more (R7, U1, U2, J1–J4) cover the resolution history and the two later fixes. Full run on `456bbef`: 52 killed.
+- An earlier list of 23 mutants was never committed and is lost; this set was written afresh.
+
+**Verification** (local, 22 Dec 2026, all on commit `456bbef`; Node v22.24.0, PostgreSQL 16.16). The commands are those of
+`.github/workflows/ci.yml`.
+
+| Gate | Command | Result (exit code) |
+| --- | --- | --- |
+| Format, lint, typecheck | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` | 0, 0, 0 |
+| Unit | `pnpm test:unit` | 0: domain 181, venues 14 |
+| Script tests | `pnpm test:scripts` | 0: 26 |
+| Migrations, empty database, twice | `pnpm db:migrate` × 2 | 0: 16 applied, then 0 |
+| Lockdown; runtime-role negatives | `verify-lockdown.sql`; `verify-runtime-negative.sql` | 0: PASS; PASS, 72 probes |
+| API integration | `pnpm test:integration` | 0: 287 |
+| Supabase- and Neon-shaped emulation | `scripts/db/provider-emulation-test.sh` | 0, 0: 287 each |
+| Transaction-mode pooler | `scripts/db/pooler-transaction-test.sh` | 0: 287 |
+| Build; audit | `pnpm build`; `pnpm audit --audit-level high` | 0; 0 |
+| Secret scan, full history | gitleaks v8.24.2 | 0: no leaks |
+| E2E, HTTP | `pnpm test:e2e` | 0: 79 |
+| E2E, embedded | `E2E_API_MODE=embedded pnpm test:e2e` | 0: 66, 1 skipped (it tests the separate API, which this mode lacks) |
+| E2E, embedded staging | `pnpm --filter @synodos/web test:e2e:embedded-staging` | 0: 8 (9 since `4fee102`) |
+
+Until `af6dc85`, only documentation, the mutation results, benchmark results and the read-only `scripts/db/paper-queue-health.sql` changed
+after it.
+
+**Packaging fix, `4fee102` (22 Dec 2026).** Vercel's own builder, run offline, showed that the function package lacked the API's
+transitive dependencies: every API call would have answered 502 on a serverless host. `apps/web/next.config.ts` now includes them.
+A new test starts the API from the packaged files alone; it fails on the earlier configuration (`Cannot find module 'avvio'`).
+Rerun on `4fee102`, all passed: format, lint, typecheck, unit, scripts, migrations, lockdown, build, audit, secret scan, API
+integration (287, and 287 through the pooler), E2E 79 / 66 + 1 skipped / 9. Not rerun: the two provider emulations and the mutation
+campaign, because the API code did not change.
+
+Checked once, at `624ae0a` (migrations unchanged since):
+- **Upgrade 0014 → 0016** on a database filled by PR #9's own tests: 14 reports, and every order, ledger entry, fill
+  and position unchanged by hash. A second run applied nothing. Lockdown and the 72 probes pass afterwards.
+- **A migration that fails part-way** (0016 with an injected error) left nothing of itself behind; the real one then
+  applied.
+- **Rollback:** PR #9's build refuses to migrate the upgraded database ("Applied migration 0015… is missing"), as
+  runbook §5 describes. Schema rollback is forward-only.
+
+**Failures met on the way, and what was done:**
+- `pnpm audit` failed on new `cross-spawn` advisories (one critical, two high; Windows only, reached only through
+  ESLint). Fixed by a lockfile bump to 7.1.2. One low-severity advisory remains, below the gate.
+- Both provider emulations first failed two of the new tests: the helper read a column that a non-superuser owner
+  cannot see. The helper was changed; the product code was not.
+- **The resolution-head defect was found by a benchmark, not by a test.** Its third event on one market crossed ids 9 →
+  13 and was ignored. Every earlier gate had passed with the defect present, because no test's event ids gained a digit
+  within one market's chain.
+- **The two older defects were found by adding database latency to the benchmarks.** The 503 had been seen once before and
+  not investigated. The server log then showed the cause: `markets` has two unique keys and the insert guarded one.
+- **Two earlier recommendations were withdrawn** after the same runs: `paper:exec` = 4, and 2,500 propositions on any
+  database.
+- E2E failed in six ways. All were faults in the tests, and no guarantee was relaxed. For the last two, forcing the race
+  reproduces the failure with the old test and passes with the new one:
+  - *Date-dependent signal:* tests expected one fixed proposition to be triggered, but synthetic prices follow the
+    clock. It fails the same way on PR #9. Tests now pick a signal that is triggered.
+  - *Thin margin:* the mock book moves every minute, and risk controls correctly refused an entry whose price had
+    moved. Tests now pick the widest margin.
+  - *Interrupted service-worker update:* it hung in Playwright's worker routing (7 of 50 navigations with routing, 0 of
+    300 without). Changed to run from the static offline page: 100 of 100 passed.
+  - *Kill switch:* the test read the caches before their deletion had finished. It now waits.
+  - *Superseded alert:* the signal was re-evaluated between inserting an alert and checking it, so skipping it was
+    correct. The helper sends another only if the database shows a newer version.
+  - *Who settled:* the API's own pipeline settled the market before the test's worker did. The test now checks that the
+    job succeeded and settled once, not which process ran it.
+
+**Not done:**
+- **Hosted CI has not run.** GitHub refused to start the jobs for PR #11 (0 steps, no runner): "recent account payments
+  have failed or your spending limit needs to be increased". The results above are local and do not replace it.
+- Not merged; not accepted by the owner. The ADR-005 amendment and the queue limits for `paper:exec` and
+  `paper:settlement` await decisions.
+- The pipeline, scheduler and stress benchmarks ran at `5d27e18`, before the later fixes. Only the 2,500-proposition stress
+  run was repeated, with latency added. Settlement itself was measured old against new
+  ([perf/README.md](perf/README.md)).
+- **Vercel:** the owner connected a project on 22 Dec 2026. Its first deployment, of `main`, failed on a project setting
+  ([ops/staging-operations-runbook.md](ops/staging-operations-runbook.md) §2a). Nothing hosted works yet. Production is blocked:
+  [ops/hosting-configuration.md](ops/hosting-configuration.md) §7.
+- Nothing has been measured on a hosted database: none exists. Plan:
+  [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
+- Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
+  [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+
+## Kill switch correction (30 Dec 2026)
+
+**Defect found in review:** the switch refused only signal entries, not manual ones. It closed a signal position only if
+its signal was still live and so became CANCELLED; the position of a signal that had already expired stayed open.
+
+**Changed:**
+- Every paper entry checks the switch inside the authorization transaction, and again inside the fill transaction, under a
+  lock that an activation takes exclusively (`apps/api/src/intel/controls.ts`).
+- The exit monitor closes every signal position open at an activation, also after a release.
+- Reason, time, affected positions and outcomes are recorded as audit events ([runbooks.md](runbooks.md) §9a).
+- Manual positions stay open, by decision. No migration.
+
+**Not solved by this:** a position cannot close without a bid. Detecting a real source's outage, stops and exits during one,
+and a listing that changes back to an earlier version remain open release risks.
+
+**Verification.** At the time of the commit `335afcf` its PostgreSQL tests had not been run. They ran later the same day on a
+separate, empty server: 357 of 359 API tests passed; the two failures were a wrong expectation in the new test (a queued
+signal entry answers 201, not 202), corrected in `a9b25e7`. `b5ee0b0` adds tests with transactions that really overlap:
+367 of 367 pass directly, through a transaction pooler and on the emulated Neon and Supabase setups; 12 of 12 deliberately
+removed safeguards were noticed. Local results, not hosted CI.
+
+## Older settlement path, display rights, explicit test databases (31 Dec 2026, local)
+
+Three defects known from the review of 30 December, corrected without a migration:
+
+- **Settlement by proposition** (`apps/api/src/intel/settlement.ts`) read the position before it had the report lock, so a
+  partial exit in that moment would have been paid again. It is now read after the lock.
+- **A missing payout** was taken as 1, in both settlement paths. It is now refused (`apps/api/src/trading/payout.ts`).
+- **One proposition that failed** stopped all later ones. Now the others are settled, the failed one stays unchanged, and the
+  job fails, so it is retried and, if it never succeeds, visible as a dead job.
+- **The observed value** on the proposition page ignored the current display rights of its source. Without them it is
+  withheld; the outcome stays.
+- **Tests, load scripts and the mutation campaign** used `localhost:5432` when no database was named and drop databases there.
+  They now stop unless one is named ([environment.md](environment.md)).
+
+Tests: `apps/api/test/settlement-path.test.ts`, `apps/api/test/rights-current.test.ts`; all three new tests fail on the code before.
