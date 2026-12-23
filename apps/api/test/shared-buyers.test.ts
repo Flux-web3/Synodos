@@ -589,7 +589,7 @@ describe('below the application', () => {
     await expect(allocate(y.orderId, snapshot, '0.22', '1')).rejects.toMatchObject(refused);
     await expect(allocate(y.orderId, other.snapshot, '0.23', '1')).rejects.toMatchObject(refused);
     const z = await contested();
-    const zero = await sell(z.b.queued, z.b.id, { limitPrice: '0.24' }); // allocated nothing
+    const zero = await sell(z.b.queued, z.b.id, { timeInForce: 'FOK' }); // allocated nothing
     await expect(allocate(zero.orderId, z.snapshot, '0.23', '5')).rejects.toMatchObject(refused);
     await allocate(zero.orderId, z.snapshot, '0.23', '4');
     for (const sql of [
@@ -603,13 +603,13 @@ describe('below the application', () => {
     await work();
   });
 
-  /** Two exits that are authorized but were allocated nothing, and a bid for 10. */
+  /** Two exits that are authorized but were allocated nothing, and a bid for 10 where each wants 15 or none. */
   const twoWithout = async () => {
     const m = nextMarket();
-    const [a, b] = [await holding(m), await holding(m)];
+    const [a, b] = [await holding(m, '15'), await holding(m, '15')];
     const snapshot = setBids(m, [lv('0.23', '10')]);
-    const x = await sell(a.queued, a.id, { limitPrice: '0.24' });
-    const y = await sell(b.queued, b.id, { limitPrice: '0.24' });
+    const x = await sell(a.queued, a.id, { timeInForce: 'FOK' });
+    const y = await sell(b.queued, b.id, { timeInForce: 'FOK' });
     return { m, snapshot, orders: [x.orderId as string, y.orderId as string] as const };
   };
   /** The exits of one market also meet at its row; these two tests are about the snapshot's own lock. */

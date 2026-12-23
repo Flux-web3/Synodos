@@ -175,6 +175,28 @@ describe('plans', () => {
   }, 120_000);
 });
 
+describe('a repeated signal entry', () => {
+  it('gets its first result after the signal is over; anything new is refused', async () => {
+    const o = plain('yes');
+    const { userId } = await registeredClient(t.app);
+    const body = { idempotencyKey: randomUUID(), quantity: '5', note: 'once' };
+    const enterAt = (at: () => Date, raw: object) =>
+      new SignalPaperService({ db: t.db, trading, now: at }) // Not over HTTP, see above.
+        .enter(userId, o.signal_id, o.action_id, raw, 'test');
+    const afterwards = () => new Date(now().getTime() + 90 * 86_400_000);
+    const first = await enterAt(now, body);
+    expect([first.replayed, first.order.status]).toEqual([false, 'FILLED']);
+    expect(first.forecastId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await enterAt(afterwards, body)).toEqual({ ...first, replayed: true });
+    await expect(enterAt(afterwards, { ...body, quantity: '6' })).rejects.toThrow(
+      /already used for a different request/,
+    );
+    await expect(
+      enterAt(afterwards, { ...body, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ details: { reasonCodes: ['SIGNAL_WINDOW_ELAPSED'] } });
+  });
+});
+
 describe.each(['yes', 'no'] as const)('entry on a book that has moved (%s)', (outcome) => {
   it('is refused with the reason, stored as a rejected decision, and orders nothing', async () => {
     const o = plain(outcome);
