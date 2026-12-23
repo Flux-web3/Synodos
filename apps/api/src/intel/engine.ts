@@ -24,6 +24,7 @@ import {
   ThresholdTerms,
   BinaryEventTerms,
   type UnderlyingFeatures,
+  VALUE_STOP,
   VALUE_STRATEGY_VERSION,
   venueActionHash,
   type CanonicalMarket,
@@ -85,7 +86,7 @@ export const VALUE_CONFIG = {
   minFillRatio: '0.5',
   minSecondsToResolution: 86_400,
   minSampleSize: 48,
-  stopDistance: '0.10',
+  stopDistance: VALUE_STOP.distance,
 } as const;
 export const SCALP_PLANNED_QUANTITY = '10';
 

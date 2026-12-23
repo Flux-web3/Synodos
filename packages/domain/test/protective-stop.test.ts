@@ -240,8 +240,9 @@ describe('entry check on the book the entry fills on', () => {
     });
     expect(of('EXIT_DEPTH_SUFFICIENT')).toMatchObject({ actual: '0.8', threshold: '0.5' });
   });
-  it('adds nothing to a probability trade', () => {
+  it('adds nothing to a probability trade without a monitored stop', () => {
     const i = { ...input('0.45', '0.45'), engine: 'PROBABILITY' as const };
+    delete i.exitPlan.protection;
     const seen = evaluateRisk(i, p).checks.map((c) => c.code);
     expect(seen).not.toContain('STOP_BELOW_BID');
     expect(seen).not.toContain('EXIT_DEPTH_SUFFICIENT');

@@ -100,7 +100,7 @@ export function noTradeThresholds(input: RiskInput, policy: RiskPolicy): Thresho
     }
   }
   const { stopLoss, protection } = input.exitPlan;
-  if (input.engine === 'SCALP' && stopLoss && protection?.bestBid) {
+  if (stopLoss && protection?.bestBid) {
     add(
       'STOP_BELOW_BID',
       'PRICE',
@@ -115,6 +115,15 @@ export function noTradeThresholds(input: RiskInput, policy: RiskPolicy): Thresho
         protection.exitDepthRatio,
         'AT_LEAST',
         dec(policy.minFillRatio),
+      );
+    const loss = protection.lossToStop;
+    if (loss?.averageEntryPrice)
+      add(
+        'STOP_LOSS_WITHIN_PLAN',
+        'PRICE',
+        loss.averageEntryPrice.minus(stopLoss),
+        'BELOW',
+        loss.below,
       );
   }
   const hold = input.exitPlan.maxHoldSeconds;

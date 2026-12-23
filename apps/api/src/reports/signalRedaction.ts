@@ -26,6 +26,7 @@ export const SIGNAL_CHECKS: ReadonlySet<string> = new Set([
   'NET_EDGE_ABOVE_FLOOR',
   'STOP_BELOW_BID',
   'EXIT_DEPTH_SUFFICIENT',
+  'STOP_LOSS_WITHIN_PLAN',
 ]);
 
 export interface SignalRights {

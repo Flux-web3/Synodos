@@ -688,6 +688,30 @@ The owner accepted the portfolio breakdown and the Probability report. The Scalp
 - **Evidence.** The 15 original books are a fixture, captured from the code before the fix:
   `packages/domain/test/protective-stop.test.ts`. End to end with the same clock: `apps/api/test/scalp-exits.test.ts`. There
   12 of the 15 can be entered; the other three signals had already turned and are refused as before.
-- **Not changed:** the Probability signal stop (average fill − 0.10). In the test universe 1 of 97 tradable plans has a stop
-  equal to the bid (bid 0.01, ask 0.05; the stop is clamped to 0.01). Open for the owner.
+- **Left open then, fixed next:** the Probability signal stop (see the next section).
 
+## Probability stop correction (23 December 2026)
+
+- **Defect.** v1 set the stop to `max(1 tick, average entry − 0.10)`. For entries under 0.11 that raised the stop to 0.01:
+  a different risk than planned, and with a bid of 0.01 a stop already reached. Reproduced on the unchanged code: 3 of 102
+  tradable plans had a raised stop, and one of them (bid 0.01, ask 0.05) had stop = bid.
+- **Second gap, same path.** The stop was not compared with the book the entry filled on. Of 140 plans, 5 had reached their
+  stop 15 minutes later. About a third could be entered at a price from which the fall to the stop was 0.11 or more.
+- **Rule and entry checks:** [signal-to-paper-mvp.md](signal-to-paper-mvp.md) §3.1. Strategy version `probability-value-v2`.
+  The other 99 of the 102 plans kept exactly the same stop.
+- **Shared buyers.** The depth check at entry (scalps too) now counts what the portfolio already holds or has ordered in
+  the outcome, and is repeated under the portfolio lock.
+- **Manual and signal scalps** keep their different distances (1 and 2 ticks); reason in §3.2.
+- **Stored reports are not rewritten.** Reports of v1 stay readable and keep their hash.
+- **Consequence.** The stop is frozen in the plan, and a plan is only replaced when the signal changes. After the first
+  minute about a quarter to a third of the entries are refused because the price has risen by a tick or more.
+- **Evidence.** `packages/domain/test/probability-stop.test.ts`, `apps/api/test/probability-stops.test.ts`. 19 deliberate
+  faults in the stop, entry, monitor, valuation and data-rights code were all caught. 11 reports written by `e0a1716`, 7 of
+  them Probability v1 trades, were opened by the new code on the same database: same content, hash check and page text.
+- **Tests that had to change.** `rights-current.test.ts` and three browser tests entered a plan after its price had risen;
+  the refusal is right. They now enter while the price is still the plan's. No check was loosened.
+- **Known limit, not changed:** the paper simulator fills every order on the whole snapshot. Two positions sold on the same
+  snapshot can both be filled by the same bids, so realized exits can be too good when the bids are thin. Tried: two
+  positions of 10, bids for 10 in total; both exits filled 10, while the valuation gave each 5 and marked it partial. The portfolio
+  valuation does not do this: it sells all positions of an outcome once. Correcting the simulator is a change of the fill
+  model (`paper-book-walk-v1`) and is open for the owner.

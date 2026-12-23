@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { showTriggeredSignal, signalCard, signalLink } from './fixtures';
+import { enterableNow, showTriggeredSignal, signalCard, signalLink } from './fixtures';
 
 const PASSWORD = 'correct horse battery staple';
 const email = () => `e2e-sig-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
@@ -41,9 +41,10 @@ async function openSignalsUntil(page: Page, filter: string, title: RegExp, searc
 test('signal → per-venue comparison → paper entry → Trade Decision Report with the frozen signal', async ({
   page,
 }) => {
+  test.setTimeout(240_000);
   const errors = watchConsole(page);
   await register(page);
-  const signal = await showTriggeredSignal(page, 'EQUIVALENT');
+  const signal = await showTriggeredSignal(page, 'EQUIVALENT', enterableNow(page));
   await expect(page.getByText('Experimental, synthetic, paper only.')).toBeVisible();
   await expect(signalCard(page, signal)).toContainText('Probability / value');
   await expect(signalLink(page, signal)).toHaveText(signal.title);

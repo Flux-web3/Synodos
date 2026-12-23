@@ -3,6 +3,8 @@ import {
   type CanonicalMarket,
   type OrderBookSnapshot,
   type OrderStatus,
+  dec,
+  type Decimal,
 } from '@synodos/domain';
 import { assertPath } from '@synodos/domain';
 import type { Queryable, Tx } from '../db/pool';
@@ -88,6 +90,28 @@ export async function accountMetrics(
   );
   const r = rows[0]!;
   return { cash: r.cash, marketExposure: r.exposure, realizedToday: r.realized_today };
+}
+
+/**
+ * Contracts of one outcome a portfolio holds or has ordered. They are all sold into the same bids, so an
+ * exit has to be measured with all of them together.
+ */
+export async function quantityInOutcome(
+  q: Queryable,
+  portfolioId: string,
+  marketId: string,
+  outcomeId: string,
+): Promise<Decimal> {
+  const { rows } = await q.query<{ quantity: string }>(
+    `SELECT
+       (SELECT COALESCE(SUM(quantity), 0) FROM positions
+         WHERE portfolio_id = $1 AND market_id = $2 AND outcome_id = $3 AND status = 'OPEN')
+     + (SELECT COALESCE(SUM(quantity), 0) FROM orders
+         WHERE portfolio_id = $1 AND market_id = $2 AND outcome_id = $3 AND purpose = 'ENTRY'
+           AND status IN ('AUTHORIZED', 'SUBMITTING', 'UNKNOWN')) AS quantity`,
+    [portfolioId, marketId, outcomeId],
+  );
+  return dec(rows[0]!.quantity);
 }
 
 export async function loadRiskPolicy(q: Queryable, userId: string): Promise<RiskPolicy> {

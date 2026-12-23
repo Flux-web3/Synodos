@@ -88,7 +88,7 @@ Versioning:
 
 ## 3. Strategies and methodology
 
-### 3.1 Probability / value (`threshold-lognormal-v1-experimental`, `probability-value-v1`)
+### 3.1 Probability / value (`threshold-lognormal-v1-experimental`, `probability-value-v2`)
 
 **Model:**
 - P(index meets the threshold at the observation instant) under a zero-drift lognormal walk.
@@ -110,8 +110,28 @@ Versioning:
 
 **Exits:**
 - exit target = the central probability (edge convergence);
-- stop = entry − 0.10;
+- stop: `floorToTick(expected average entry price − 0.10)` (see below);
 - maximum hold ends 1 h before the observation instant.
+
+**Why this stop is measured from the entry price, and a scalp's from the bid.** Both are sold by the same monitor, once
+`bid ≤ stop`. A scalp bets on the next ticks, so its stop is a distance from the current bid. A Probability signal bets on
+the outcome and is held for days: its stop is a loss budget of 0.10 per contract from the price paid. With a spread of up
+to 0.05 a stop 2 ticks under the bid would sell on noise and change the planned risk. The scalp formula is not used here.
+
+- The average is the depth-weighted price of the planned quantity. Rounding goes down, so the planned loss per contract
+  is at least 0.10 and less than 0.10 + 1 tick, before fees.
+- Under one tick there is no stop: `NO_ROOM_FOR_STOP`, no trade. v1 raised such a stop to 0.01. That changed the planned
+  risk, and with a bid of 0.01 the stop was already reached. An entry under 0.11 is therefore never a signal trade.
+- **The plan** also needs `bid − stop ≥ 1 tick` (`STOP_BELOW_BID`) and bids at or above the stop for at least half of the
+  planned quantity (`INSUFFICIENT_EXIT_DEPTH`).
+- **Checked again at entry**, on the same frozen book the order fills on. The stop is never moved; the entry is refused:
+  - `STOP_BELOW_BID`: `bid − stop < 1 tick`, or no bid;
+  - `EXIT_DEPTH_SUFFICIENT`: bids at or above the stop cover less than half of the order plus everything the portfolio
+    already holds or has ordered in that outcome;
+  - `STOP_LOSS_WITHIN_PLAN`: `average entry price − stop ≥ 0.10 + 1 tick`. The entry limit follows from the edge and can
+    be far above the ask, so without this check the loss down to the frozen stop could be several times the planned one.
+- A plan made by v1 is refused (`SUPERSEDED_STRATEGY`) until the next pass replaces it.
+- A manual Probability trade has no stop price. Nothing is checked or claimed about one.
 
 **Known weaknesses:**
 - zero drift;
@@ -145,7 +165,12 @@ below the fill too.
 - No bid (`NO_BID_DEPTH`), or a result under one tick (`NO_ROOM_FOR_STOP`): no trade. A stop is never clamped.
 - **Checked again at entry**, on the same frozen book the order fills on: `STOP_BELOW_BID` needs `bid − stop ≥ 2 ticks`
   (manual scalps: 1 tick), and `EXIT_DEPTH_SUFFICIENT` needs enough bids at or above the stop. A plan whose price has moved
-  is refused, not adjusted.
+  is refused, not adjusted. The depth counts the order plus what the portfolio already holds in the outcome, and is
+  counted again under the portfolio lock (`EXIT_DEPTH_AFTER_RESERVATIONS`).
+- **Manual 1 tick, signal 2 ticks: intended.** One tick is the rule for every stop: it must not be reached when the
+  position opens. Two ticks is the parameter `stopTicks` of the signal strategy; a signal entry must still have the
+  distance its plan was made with. A user chooses their own stop, sees its loss before entry, and no monitor acts on it:
+  a manual position is only sold by its owner. The product specification sets no number for either.
 - A contract whose best bid is 0.01 or 0.02 can therefore not be signal-scalped, and at 0.01 not manually either.
 - A stop is a trigger, not a guaranteed price. After a gap, or with thin bids, the exit gets the bids that exist.
 - The planned loss is now the real one: spread + 2 ticks + fees. In the 15 reviewed scalps that is 0.42 to 0.50 per 10

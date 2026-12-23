@@ -10,6 +10,8 @@ import {
   canonicalJson,
   dec,
   DEFAULT_SCALP_PARAMS,
+  exitDepthRatio,
+  VALUE_STOP,
   EMPTY_POSITION,
   evaluateExitRisk,
   PaperEntryRequest,
@@ -34,6 +36,8 @@ import { withTransaction } from '../db/pool';
 import { AppError } from '../errors';
 import {
   evaluateEntry,
+  type EntryEvaluation,
+  type MonitoredStop,
   loadMarketContext,
   ser,
   serializeEvaluation,
@@ -50,6 +54,7 @@ import {
   transitionOrder,
   upsertMarket,
   type TradeReportRepository,
+  quantityInOutcome,
 } from './repository';
 import { buildDecisionSnapshot } from './snapshot';
 import {
@@ -143,6 +148,15 @@ async function within<T>(value: Promise<T>, ms: number): Promise<T | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The stop of the plan a position is opened on. The exit monitor will use exactly this price. */
+function monitoredStop(signal: SignalSnapshotRef): MonitoredStop {
+  const { stop } = signal.plan as { stop?: { price: string | null } };
+  const price = stop?.price ?? null;
+  return signal.strategy === 'PRICE_SCALP'
+    ? { price, minTicksBelowBid: DEFAULT_SCALP_PARAMS.stopTicks, lossDistance: null }
+    : { price, minTicksBelowBid: VALUE_STOP.minTicksBelowBid, lossDistance: VALUE_STOP.distance };
 }
 
 type Collected =
@@ -277,9 +291,7 @@ export class PaperTradingService {
       },
       {
         otherSide: true,
-        ...(signal?.strategy === 'PRICE_SCALP' && {
-          monitoredStopTicks: DEFAULT_SCALP_PARAMS.stopTicks,
-        }),
+        ...(signal && { monitoredStop: monitoredStop(signal) }),
       },
     );
     const evaluationJson = {
@@ -372,6 +384,7 @@ export class PaperTradingService {
           assertAccountingScale(reserved),
           e.policy.maxMarketExposure,
         );
+        if (signal) await this.recheckExitDepth(tx, e);
         await upsertMarket(tx, e.ctx.market);
         await insertSnapshot(tx, e.ctx.book);
         await insertDecision(tx, { ...base, decision: 'ALLOW' });
@@ -914,6 +927,24 @@ export class PaperTradingService {
       },
       ACTOR_SIM,
     );
+  }
+
+  /** Another entry may have taken the same bids since the evaluation: counted again under the lock. */
+  private async recheckExitDepth(tx: Tx, e: EntryEvaluation): Promise<void> {
+    const { marketId } = e.ctx.market;
+    const held = await quantityInOutcome(tx, e.portfolio.id, marketId, e.ctx.outcome.outcomeId);
+    const stop = e.riskInput.exitPlan.stopLoss!;
+    if (
+      exitDepthRatio(e.ctx.book.bids, e.order.quantity.plus(held), stop).lessThan(
+        dec(e.policy.minFillRatio),
+      )
+    )
+      throw new AppError(
+        'RISK_REJECTED',
+        422,
+        'Trade rejected: other positions already need the same buyers',
+        { reasonCodes: ['EXIT_DEPTH_AFTER_RESERVATIONS'] },
+      );
   }
 
   private async recheckReservation(

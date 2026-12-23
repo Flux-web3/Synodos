@@ -6,6 +6,7 @@ import {
   signalVersionHash,
   dec,
   DEFAULT_SCALP_PARAMS,
+  VALUE_STRATEGY_VERSION,
   scalpConditions,
   type SignalSnapshotRef,
   type SignalState,
@@ -91,6 +92,9 @@ export class SignalPaperService {
     if (Date.parse(a.content.expiresAt) <= now.getTime()) reasons.push('SIGNAL_WINDOW_ELAPSED');
     if (await killSwitchEngaged(this.d.db)) reasons.push('KILL_SWITCH_ENGAGED');
     if (signalVersionHash(a.content) !== a.content_hash) reasons.push('SIGNAL_CONTENT_INTEGRITY');
+    // v1 raised a stop that had no room to one tick; such a plan must not outlive the pass that replaces it.
+    if (a.strategy === 'PROBABILITY_VALUE' && a.content.strategyVersion !== VALUE_STRATEGY_VERSION)
+      reasons.push('SUPERSEDED_STRATEGY');
     if (reasons.length)
       throw new AppError('CONFLICT', 409, 'This signal action is not open for a paper entry', {
         reasonCodes: [...new Set(reasons)],

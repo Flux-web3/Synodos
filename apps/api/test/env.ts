@@ -25,6 +25,7 @@ export const ISOLATED_DATABASES = [
   'history',
   'reports',
   'scalp',
+  'valuestop',
 ] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);

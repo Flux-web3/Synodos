@@ -145,6 +145,12 @@ export const SIGNAL_REASON_TEXT: Record<string, string> = {
   STALE_VENUE_QUOTE: 'This venue’s quote is stale.',
   SIGNAL_NOT_ACTIONABLE: 'The signal itself is not actionable.',
   ACTION_NOT_ACTIONABLE: 'This venue action is not actionable.',
+  NO_ROOM_FOR_STOP: 'The price is too low to place a protective stop below it.',
+  NO_BID_DEPTH: 'There are no buyers to sell to.',
+  STOP_BELOW_BID: 'The stop would already be reached at the current bid.',
+  INSUFFICIENT_EXIT_DEPTH: 'Too few buyers at or above the stop price.',
+  SUPERSEDED_STRATEGY:
+    'This plan was made by an earlier strategy version; wait for the next update.',
   SUPERSEDED_VERSION: 'A newer signal version exists; use the latest one.',
   SIGNAL_WINDOW_ELAPSED: 'The signal window has ended.',
   SIGNAL_EXPIRED: 'The signal has expired.',

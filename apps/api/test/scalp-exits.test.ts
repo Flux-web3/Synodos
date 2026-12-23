@@ -14,6 +14,7 @@ import {
   count,
   exitRequest,
   makeApp,
+  probabilityEntry,
   registeredClient,
   type Client,
   type TestContext,
@@ -218,6 +219,53 @@ describe('the stop when a position opens', () => {
     books.clear();
     expect(await orders()).toBe(before);
     await opened(c, o, true); // the original book is accepted again
+  });
+
+  it('a manual scalp needs one tick below the bid, a signal scalp the two of its strategy', async () => {
+    const o = ready[0]!;
+    const c = await trader();
+    const stop = o.plan.stop.price!;
+    const manual = (bid: string) => {
+      setBook(o, [lv(bid)], o.plan.entry.bestAskAtGeneration!);
+      return c.post(
+        '/paper/entries',
+        probabilityEntry({
+          engine: 'SCALP',
+          tradeType: 'SCALP_MOMENTUM',
+          marketId: o.plan.listing.marketId,
+          outcomeId: o.plan.listing.outcomeId,
+          quantity: '10',
+          limitPrice: o.plan.entry.limitPrice,
+          probability: null,
+          scalp: {
+            targetExitPrice: o.plan.exit.targetPrice,
+            stopExitPrice: stop,
+            maxHoldSeconds: 1800,
+            assumedTargetProbability: null,
+            finalOutcomeProbability: null,
+            signalDescription: 'the same levels, chosen by a user',
+          },
+        }),
+      );
+    };
+    const reached = await manual(stop);
+    expect([reached.statusCode, reached.json().error.details.reasonCodes]).toEqual([
+      422,
+      ['STOP_BELOW_BID'],
+    ]);
+    // The same stop, one tick under the same bid: the signal's plan has lost half of its distance.
+    const bid = dec(stop).plus('0.01').toFixed();
+    const signal = await trader();
+    setBook(o, [lv(bid)], o.plan.entry.bestAskAtGeneration!);
+    const r = await enter(signal, o);
+    expect([r.statusCode, r.json().error.details.reasonCodes]).toEqual([422, ['STOP_BELOW_BID']]);
+    const ok = await manual(bid);
+    expect(ok.statusCode, ok.body).toBe(201);
+    // Nothing monitors a manual stop: only its owner sells.
+    setBook(o, [lv(lower(stop, '0.01'))]);
+    const { exited } = await monitor();
+    expect(exited.map((x) => x.reportId)).not.toContain(ok.json().reportId);
+    books.clear();
   });
 });
 

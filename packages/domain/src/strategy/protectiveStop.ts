@@ -36,6 +36,32 @@ export function protectiveStop(a: {
     : { price, reason: null };
 }
 
+/**
+ * Protective stop of a Probability signal: a loss budget per contract, measured from the price paid.
+ *
+ *   stop = floorToTick(average entry price − distance)
+ *
+ * The thesis is about the outcome, not the next ticks, so the distance starts at the entry and not at the
+ * bid; it therefore has to hold the spread too, which `STOP_BELOW_BID` checks on the book of the entry.
+ * A result under one tick is no stop. Raising it to one tick would be a different, unplanned risk, and
+ * with a bid of one tick it is a stop that is already reached.
+ */
+export function entryLossStop(a: {
+  averageEntryPrice: Decimal;
+  distance: Decimal;
+  tickSize: Decimal;
+}): ProtectiveStop {
+  if (a.distance.lessThanOrEqualTo(0)) throw new RangeError('a loss budget must be positive');
+  const price = a.averageEntryPrice
+    .minus(a.distance)
+    .dividedBy(a.tickSize)
+    .floor()
+    .times(a.tickSize);
+  return price.lessThan(a.tickSize)
+    ? { price: null, reason: 'NO_ROOM_FOR_STOP' }
+    : { price, reason: null };
+}
+
 /** Share of `quantity` that the bids at or above the stop could absorb: what the stop can protect. */
 export function exitDepthRatio(
   bids: readonly BookLevel[],

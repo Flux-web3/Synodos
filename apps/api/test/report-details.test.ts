@@ -532,6 +532,29 @@ describe('what an export contains', () => {
     );
   });
 
+  it('withdrawn venue rights hide what the checks say about the stop of a probability signal', async () => {
+    const { client } = await registeredClient(t.app);
+    const r = await (await fromSignal(client, 'PROBABILITY_VALUE')).post();
+    expect(r.statusCode, r.body).toBe(201);
+    const { reportId, decisionId } = r.json();
+    const codes = ['STOP_BELOW_BID', 'EXIT_DEPTH_SUFFICIENT', 'STOP_LOSS_WITHIN_PLAN'];
+    const venue = (await report(client, reportId)).preTrade.market.venue;
+    const seen = async (withheld: boolean) => {
+      const s = (await report(client, reportId)).preTrade;
+      const d = await get(client, `/decisions/${decisionId}`);
+      for (const code of codes) {
+        for (const checks of [s.risk.checks, d.checks]) {
+          const { detail } = checks.find((c: Json) => c.code === code);
+          expect(/withheld/.test(detail), `${code} ${detail}`).toBe(withheld);
+        }
+        const listed = s.noTrade.thresholds.some((x: Json) => x.code === code);
+        expect(listed, code).toBe(!withheld);
+      }
+    };
+    await seen(false);
+    await withVenue({ status: 'BLOCKED_BY_TERMS' }, () => seen(true), venue);
+  });
+
   it('has a fixed set of parts, so a new one cannot appear unnoticed', async () => {
     const { client } = await registeredClient(t.app);
     const id = await buy(client, nextMarket());

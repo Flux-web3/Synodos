@@ -38,7 +38,13 @@ import {
 import type { Db } from '../db/pool';
 import { AppError } from '../errors';
 import { loadDataRightsPolicy } from './referenceData';
-import { accountMetrics, getPortfolio, loadRiskPolicy, type PortfolioRow } from './repository';
+import {
+  accountMetrics,
+  getPortfolio,
+  loadRiskPolicy,
+  quantityInOutcome,
+  type PortfolioRow,
+} from './repository';
 
 export const ser = (d: Decimal | null | undefined): string | null =>
   d == null ? null : toDecimalString(d);
@@ -140,6 +146,14 @@ export interface EntryEvaluation {
   risk: RiskDecision;
 }
 
+export interface MonitoredStop {
+  /** The plan's stop. */
+  price: string | null;
+  minTicksBelowBid: number;
+  /** For a stop set from the entry price: the planned loss per contract. */
+  lossDistance: string | null;
+}
+
 type EntryInput = Pick<
   PaperPreviewRequest,
   'engine' | 'marketId' | 'outcomeId' | 'quantity' | 'limitPrice' | 'timeInForce'
@@ -171,8 +185,8 @@ export async function evaluateEntry(
   input: EntryInput,
   opts: {
     otherSide?: boolean;
-    /** Set for a stop the exit monitor will act on: its distance, and buyers at or above it. */
-    monitoredStopTicks?: number;
+    /** Set for a stop the exit monitor will act on: checked against this book, never moved. */
+    monitoredStop?: MonitoredStop;
   } = {},
 ): Promise<EntryEvaluation> {
   const quantity = dec(input.quantity);
@@ -206,7 +220,13 @@ export async function evaluateEntry(
     getPortfolio(deps.db, userId),
     loadRiskPolicy(deps.db, userId),
   ]);
-  const account = await accountMetrics(deps.db, portfolio.id, ctx.market.marketId);
+  const { monitoredStop } = opts;
+  const [account, alreadyHeld] = await Promise.all([
+    accountMetrics(deps.db, portfolio.id, ctx.market.marketId),
+    monitoredStop
+      ? quantityInOutcome(deps.db, portfolio.id, ctx.market.marketId, ctx.outcome.outcomeId)
+      : dec('0'),
+  ]);
   const capability = validateOrderAgainstProfile(order, ctx.profile);
 
   let feeScheduleKnown = ctx.feeSchedule.status === 'KNOWN';
@@ -268,6 +288,9 @@ export async function evaluateEntry(
         })
       : null;
 
+  const tick = dec(ctx.market.tickSize);
+  const stopPrice = input.scalp?.stopExitPrice ?? monitoredStop?.price ?? null;
+  const stopLoss = stopPrice === null ? null : dec(stopPrice);
   const riskInput: RiskInput = {
     mode: 'PAPER',
     engine: input.engine,
@@ -296,15 +319,23 @@ export async function evaluateEntry(
     exitPlan: {
       thesisInvalidation: input.engine === 'PROBABILITY' ? input.exitConditions : null,
       takeProfit: input.scalp ? dec(input.scalp.targetExitPrice) : null,
-      stopLoss: input.scalp ? dec(input.scalp.stopExitPrice) : null,
+      stopLoss,
       maxHoldSeconds: input.scalp?.maxHoldSeconds ?? null,
-      ...(input.scalp && {
+      ...((input.scalp || monitoredStop) && {
         protection: {
           bestBid: metrics.bestBid,
-          minStopDistance: dec(ctx.market.tickSize).times(opts.monitoredStopTicks ?? 1),
-          exitDepthRatio: opts.monitoredStopTicks
-            ? exitDepthRatio(ctx.book.bids, quantity, dec(input.scalp.stopExitPrice))
-            : null,
+          minStopDistance: tick.times(monitoredStop?.minTicksBelowBid ?? 1),
+          exitDepthRatio:
+            monitoredStop && stopLoss
+              ? exitDepthRatio(ctx.book.bids, quantity.plus(alreadyHeld), stopLoss)
+              : null,
+          ...(monitoredStop?.lossDistance && {
+            lossToStop: {
+              averageEntryPrice: probability?.expectedAveragePrice ?? null,
+              // The plan rounds its stop down to a tick, so it loses the distance plus less than one tick.
+              below: dec(monitoredStop.lossDistance).plus(tick),
+            },
+          }),
         },
       }),
     },

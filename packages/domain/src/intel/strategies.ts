@@ -2,7 +2,7 @@ import { Decimal, ONE, ZERO, dec } from '../decimal';
 import type { BookLevel, PricePoint } from '../contracts/market';
 import type { FeeSchedule } from '../execution/fees';
 import { evaluateProbabilityEntry, evaluateScalpRoundTrip } from '../execution/ev';
-import { exitDepthRatio, protectiveStop } from '../strategy/protectiveStop';
+import { entryLossStop, exitDepthRatio, protectiveStop } from '../strategy/protectiveStop';
 import type { Comparator } from './eventSemantics';
 
 /**
@@ -12,7 +12,9 @@ import type { Comparator } from './eventSemantics';
  */
 
 export const PROBABILITY_MODEL_VERSION = 'threshold-lognormal-v1-experimental';
-export const VALUE_STRATEGY_VERSION = 'probability-value-v1';
+export const VALUE_STRATEGY_VERSION = 'probability-value-v2';
+/** Loss per contract, before fees, at which a value position is sold; and its least distance to the bid. */
+export const VALUE_STOP = { distance: '0.10', minTicksBelowBid: 1 } as const;
 /** v2: the stop is measured from the bid (v1 measured it from the ask, see protectiveStop). */
 export const SCALP_STRATEGY_VERSION = 'price-scalp-momentum-v2';
 
@@ -215,7 +217,17 @@ export function evaluateValueOnBook(args: {
       : null;
   const target = floorTick(pCentral, P.tickSize);
   const entryRef = cons.expectedAveragePrice ?? bestAsk;
-  const stop = Decimal.max(P.tickSize, floorTick(entryRef.minus(dec('0.10')), P.tickSize));
+  const stop = entryLossStop({
+    averageEntryPrice: entryRef,
+    distance: dec(VALUE_STOP.distance),
+    tickSize: P.tickSize,
+  });
+  if (!stop.price) reasons.push(stop.reason);
+  else if (!bestBid) reasons.push('NO_BID_DEPTH');
+  else if (bestBid.minus(stop.price).lessThan(P.tickSize.times(VALUE_STOP.minTicksBelowBid)))
+    reasons.push('STOP_BELOW_BID');
+  else if (exitDepthRatio(args.bids, P.plannedQuantity, stop.price).lessThan(P.minFillRatio))
+    reasons.push('INSUFFICIENT_EXIT_DEPTH');
   if (
     maxEntry !== null &&
     maxEntry.lessThan(bestAsk) &&
@@ -235,7 +247,7 @@ export function evaluateValueOnBook(args: {
     centralEdgePerUnit: centralEdge,
     maxEntryPrice: maxEntry,
     targetExitPrice: target,
-    stopExitPrice: stop,
+    stopExitPrice: stop.price,
   };
 }
 
