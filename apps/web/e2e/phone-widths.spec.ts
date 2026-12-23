@@ -62,7 +62,7 @@ const problems = (page: Page) =>
     let long = 0;
     for (const cell of document.querySelectorAll('.mono-words')) {
       const text = cell.firstChild!;
-      if (/^[a-z]+(-[a-z]+)+$/.test(text.textContent!)) long += 1;
+      if (/^[a-z:]+-[a-z-]+$/.test(text.textContent!)) long += 1;
       for (const part of text.textContent!.matchAll(/[^-]+-?/g)) {
         const range = document.createRange();
         range.setStart(text, part.index);
