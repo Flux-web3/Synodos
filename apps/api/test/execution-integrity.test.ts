@@ -232,6 +232,44 @@ describe('a repeated request gets its first result', () => {
     same(first, again);
   });
 
+  // A twin that has committed is found under the lock, not by running into its traces: that would write a
+  // false alarm to the audit trail, and give the right answer only if one more look at the database works.
+  it.each(['entry', 'exit'] as const)(
+    'an overtaken %s is answered without a failure on the way',
+    async (side) => {
+      const m = nextMarket();
+      const a = side === 'exit' ? await holding(m) : { ...(await trader()), id: '' };
+      // Enough for both, so nothing but the key stands in the way of the second one.
+      setBook(m, [lv('0.41', '100')], [lv('0.40', '100')]);
+      const url = side === 'exit' ? `/paper/reports/${a.id}/exit` : '/paper/entries';
+      const body = side === 'exit' ? exitRequest({ quantity: '4' }) : entryBody(m);
+      const service = PaperTradingService.prototype as unknown as {
+        findReplay: (...args: unknown[]) => Promise<unknown>;
+      };
+      const real = service.findReplay;
+      const spy = vi.spyOn(service, 'findReplay');
+      try {
+        const [fast, slow] = await overtaken(
+          m,
+          () => a.c.post(url, body),
+          () =>
+            spy.mockImplementation(function (this: unknown, ...args) {
+              // Under the lock it is given the transaction. Outside, the database is not reachable any more.
+              return args[4] ? real.apply(this, args) : Promise.reject(new Error('unreachable'));
+            }),
+        );
+        expect(fast.statusCode, fast.body).toBe(201);
+        same(fast, slow);
+      } finally {
+        spy.mockRestore();
+      }
+      const alarms = `SELECT count(*) AS n FROM audit_events
+                       WHERE subject_user_id = $1 AND action = 'trade.report_persistence_failed'`;
+      expect(await count(admin, alarms, [a.userId])).toBe(0);
+      expect(await ordersOf(a.userId)).toBe(side === 'exit' ? 2 : 1);
+    },
+  );
+
   // The answer alone does not show this: later checks find the first order too, but only after the venue was
   // asked again. Repeated requests must not use up its limits, wait for it, or lock anything.
   it.each(['at once', 'by a worker'])(
@@ -398,13 +436,17 @@ describe('below the application', () => {
     return { a, m, snapshot, orderId: r.json().orderId as string };
   };
 
-  /** Another stored book of the same outcome, with the same levels on both sides. */
-  const anotherBook = async (snapshot: string, levels: BookLevel[]) => {
+  /** Another stored book, with the same levels on both sides; of the same outcome unless named. */
+  const anotherBook = async (
+    snapshot: string,
+    levels: BookLevel[],
+    of: { market_id?: string; outcome_id?: string } = {},
+  ) => {
     const id = `test:${randomUUID()}`;
     await admin.query(
       `INSERT INTO market_snapshots SELECT (jsonb_populate_record(s, jsonb_build_object('snapshot_id', $2::text,
-           'book', jsonb_set(jsonb_set(s.book, '{asks}', $3), '{bids}', $3)))).* FROM market_snapshots s WHERE snapshot_id = $1`,
-      [snapshot, id, JSON.stringify(levels)],
+           'book', jsonb_set(jsonb_set(s.book, '{asks}', $3), '{bids}', $3)) || $4)).* FROM market_snapshots s WHERE snapshot_id = $1`,
+      [snapshot, id, JSON.stringify(levels), JSON.stringify(of)],
     );
     return id;
   };
@@ -435,6 +477,31 @@ describe('below the application', () => {
     await work();
   });
 
+  it.each(['exit', 'entry'] as const)(
+    'no %s is given anything of another book, of the other side, or once it is finished',
+    async (side) => {
+      const x = side === 'exit' ? await emptyExit() : await emptyEntry();
+      const tables = ['exit_bid_allocations', 'entry_ask_allocations'];
+      const [own, others] = side === 'exit' ? tables : [...tables].reverse();
+      // At the limit price: allowed on either side, so the price is not what is refused.
+      const level = lv(side === 'exit' ? '0.39' : '0.41', '1');
+      const other = nextMarket();
+      await holding(other);
+      for (const of of [{ outcome_id: 'no' }, { market_id: other }]) {
+        const elsewhere = await anotherBook(x.snapshot, [level], of);
+        await expect(allocate(own!, x.orderId, elsewhere, level)).rejects.toMatchObject(refused);
+      }
+      const both = await anotherBook(x.snapshot, [level]);
+      await expect(allocate(others!, x.orderId, both, level)).rejects.toMatchObject(refused);
+
+      await work();
+      const done = 'SELECT status, filled_quantity AS filled FROM orders WHERE id = $1';
+      const { rows } = await admin.query(done, [x.orderId]);
+      expect(rows).toEqual([{ status: 'CANCELLED', filled: '0.0000000000' }]);
+      await expect(allocate(own!, x.orderId, both, level)).rejects.toMatchObject(refused);
+    },
+  );
+
   it('two connections cannot give one order more than it asked for either', async () => {
     const { snapshot, orderId } = await emptyExit();
     const other = await anotherBook(snapshot, [lv('0.40', '6')]);
@@ -457,6 +524,26 @@ describe('below the application', () => {
       second.release();
     }
     await work();
+  });
+
+  it('one user has one order per idempotency key, whoever writes it', async () => {
+    const { a, orderId } = await emptyEntry();
+    await work();
+    const copy = (change: object) =>
+      admin.query(
+        `INSERT INTO orders SELECT (jsonb_populate_record(o, $2)).* FROM orders o WHERE id = $1`,
+        [orderId, JSON.stringify({ id: randomUUID(), status: 'CREATED', ...change })],
+      );
+    await expect(copy({})).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'orders_user_id_idempotency_key_key',
+    });
+    // The key is all that stands in its way.
+    await copy({ idempotency_key: randomUUID() });
+    await admin.query(
+      `UPDATE orders SET status = 'FAILED' WHERE user_id = $1 AND status = 'CREATED'`,
+      [a.userId],
+    );
   });
 
   it('every order names the execution model it was authorized under, for good', async () => {

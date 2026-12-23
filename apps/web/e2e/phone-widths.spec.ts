@@ -59,8 +59,10 @@ const entry = (quantity: string) => ({
 const problems = (page: Page) =>
   page.evaluate(() => {
     const cut: string[] = [];
+    let long = 0;
     for (const cell of document.querySelectorAll('.mono-words')) {
       const text = cell.firstChild!;
+      if (/^[a-z]+(-[a-z]+)+$/.test(text.textContent!)) long += 1;
       for (const part of text.textContent!.matchAll(/[^-]+-?/g)) {
         const range = document.createRange();
         range.setStart(text, part.index);
@@ -69,7 +71,7 @@ const problems = (page: Page) =>
       }
     }
     const root = document.documentElement;
-    return { sideways: Math.max(0, root.scrollWidth - window.innerWidth), cut };
+    return { sideways: Math.max(0, root.scrollWidth - window.innerWidth), cut, long };
   });
 
 test('no page scrolls sideways or cuts a name in two at 390 and 320 px', async ({ page }) => {
@@ -77,6 +79,7 @@ test('no page scrolls sideways or cuts a name in two at 390 and 320 px', async (
   const open: string[] = ['/login', '/register', '/forgot-password', '/reset-password'];
   const views: string[] = [];
   const bad: string[] = [];
+  let names = 0;
   const look = async (url: string) => {
     const res = await page.goto(url);
     expect(res!.status(), url).toBeLessThan(400);
@@ -85,6 +88,7 @@ test('no page scrolls sideways or cuts a name in two at 390 and 320 px', async (
       await page.setViewportSize({ width, height: 844 });
       const p = await problems(page);
       views.push(`${width} ${url}`);
+      names += p.long;
       if ((width < 1000 && p.sideways > 0) || p.cut.length)
         bad.push(`${url} at ${width}: ${JSON.stringify(p)}`);
     }
@@ -159,6 +163,8 @@ test('no page scrolls sideways or cuts a name in two at 390 and 320 px', async (
     .annotations.push(
       { type: 'views', description: String(views.length) },
       { type: 'reports', description: Object.keys(reports).join(', ') },
+      { type: 'names', description: String(names) },
     );
   expect(bad).toEqual([]);
+  expect(names, 'names of several words seen').toBeGreaterThan(0);
 });
