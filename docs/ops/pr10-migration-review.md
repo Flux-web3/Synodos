@@ -120,7 +120,7 @@ Branch `fix/pr10-migrations`, three commits, local only.
 | `0029_runtime_grants_crypto_fundamentals.sql` | M2, M5 and changes 2, 9: the complete list of both branches, with a test that compares every table with its intended access |
 | Queries and retries | M3, M6 and changes 3–8, 10 |
 
-**Result:** format, lint, type check, 195 unit and 329 API tests pass on that branch alone. Merged with `feat/portfolio-breakdown`, in both orders:
+**Result:** format, lint, type check, 195 unit and 331 API tests pass on that branch alone. Merged with `feat/portfolio-breakdown`, in both orders:
 [next-build-plan](../next-build-plan.md) section 7. Browser tests and hosted CI were not run on this branch alone.
 
 **New tests:** a right withdrawn while an observation or an event is being written stops that write; six sources that report one event at once make one

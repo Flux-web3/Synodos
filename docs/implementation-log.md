@@ -835,6 +835,9 @@ merge order, with the same hashes. Totals still contain old trades; the notice s
   depth. It now asks for more than any book holds. Another one matched the new explanation in the timeline as well as the event.
 - No test showed what happens without any lock, because the market row orders the requests as well. A race on a stored book was added.
 
+- The two release scripts for access find append-only tables on their own since this batch. That first made both report false failures
+  (a column of `portfolios` that is meant to be updatable, and identity columns), noticed only in the final check. The API suite now runs both.
+
 **Deliberate faults**
 - This branch: 31, of which 30 caught. The other removes the first of three checks for a repeated request; the remaining two give the same
   answer, so nothing changes for the user.
@@ -847,8 +850,8 @@ merge order, with the same hashes. Totals still contain old trades; the notice s
 | 1,000 | 101 → 108 ms | 26 → 38 ms | 173 → 190 ms |
 | 2,500 | 205 → 232 ms | 49 → 68 ms | 539 → 627 ms |
 
-**Local checks:** format, lint, type check and build; 340 unit, 493 API, 26 script and 90 browser tests, none skipped; lockdown and runtime-role
-scripts. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
+**Local checks:** format, lint, type check and build; 340 unit, 495 API, 26 script and 90 browser tests, none skipped; lockdown and runtime-role
+scripts (189 probes here, 242 on the merged schema). **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
 
 **Open**
 - PR #11 is not on `main`. PR #10 stays broken until `fix/pr10-migrations` is applied to it.

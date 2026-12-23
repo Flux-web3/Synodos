@@ -90,7 +90,10 @@ BEGIN
   attempts := attempts || ARRAY(
     SELECT CASE op.name
              WHEN 'UPDATE' THEN format('UPDATE %I SET %2$I = %2$I WHERE false', c.relname,
-               (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = 1))
+               -- Not an identity column: PostgreSQL refuses that before it looks at the privilege.
+               (SELECT attname FROM pg_attribute
+                 WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped
+                   AND attidentity = '' AND attgenerated = '' ORDER BY attnum LIMIT 1))
              WHEN 'DELETE' THEN format('DELETE FROM %I WHERE false', c.relname)
              ELSE format('TRUNCATE %I', c.relname) END
       FROM pg_class c
