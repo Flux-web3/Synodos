@@ -51,6 +51,22 @@ export interface RiskInput {
     takeProfit: Decimal | null;
     stopLoss: Decimal | null;
     maxHoldSeconds: number | null;
+    /**
+     * Scalps, and Probability entries from a signal (their stop is monitored): the book the stop is
+     * measured against, which is also the one the entry fills on. Absent: no stop price is planned.
+     */
+    protection?: {
+      bestBid: Decimal | null;
+      /** At least one tick; a signal keeps the distance of its strategy. */
+      minStopDistance: Decimal;
+      /**
+       * Share the bids at or above the stop can absorb, of this order and everything already held in the
+       * outcome together. Null: a manual stop, which nothing monitors.
+       */
+      exitDepthRatio: Decimal | null;
+      /** A stop set from the entry price: what an entry at today's average price may lose down to it. */
+      lossToStop?: { averageEntryPrice: Decimal | null; below: Decimal };
+    };
   };
   account: { availableCash: Decimal; marketExposure: Decimal; realizedPnlToday: Decimal } | null;
 }
@@ -195,12 +211,41 @@ export function evaluateRisk(input: RiskInput, policy: RiskPolicy): RiskDecision
     );
   }
 
+  // The position is sold once the bid is at or below the stop: a stop already reached is not a plan.
+  const checkStop = (stop: Decimal | null) => {
+    const p = input.exitPlan.protection;
+    if (!stop || !p?.bestBid) missing('STOP_BELOW_BID');
+    else
+      add(
+        'STOP_BELOW_BID',
+        p.minStopDistance.greaterThan(0) &&
+          p.bestBid.minus(stop).greaterThanOrEqualTo(p.minStopDistance),
+        `bid=${p.bestBid.toFixed()}; stop=${stop.toFixed()}; minDistance=${p.minStopDistance.toFixed()}`,
+      );
+    if (p?.exitDepthRatio)
+      add(
+        'EXIT_DEPTH_SUFFICIENT',
+        p.exitDepthRatio.greaterThanOrEqualTo(dec(policy.minFillRatio)),
+        `exitFillRatio=${p.exitDepthRatio.toFixed(4)}; min=${policy.minFillRatio}`,
+      );
+    if (p?.lossToStop) {
+      const entry = p.lossToStop.averageEntryPrice;
+      if (!stop || !entry) missing('STOP_LOSS_WITHIN_PLAN');
+      else
+        add(
+          'STOP_LOSS_WITHIN_PLAN',
+          entry.minus(stop).lessThan(p.lossToStop.below),
+          `entry=${entry.toFixed(6)}; stop=${stop.toFixed()}; lossPerContract must be below ${p.lossToStop.below.toFixed()}`,
+        );
+    }
+  };
   if (input.engine === 'PROBABILITY') {
     add(
       'EXIT_PLAN_DEFINED',
       !!input.exitPlan.thesisInvalidation?.trim(),
       'probability trades require a thesis-invalidation exit condition',
     );
+    if (input.exitPlan.protection) checkStop(input.exitPlan.stopLoss);
   } else {
     add(
       'SCALP_ENTRIES_ENABLED',
@@ -213,6 +258,7 @@ export function evaluateRisk(input: RiskInput, policy: RiskPolicy): RiskDecision
       !!takeProfit && !!stopLoss && !!maxHoldSeconds,
       'scalp requires take-profit, stop-loss and max hold',
     );
+    if (stopLoss) checkStop(stopLoss);
     if (maxHoldSeconds) {
       add(
         'MAX_HOLD_WITHIN_LIMIT',

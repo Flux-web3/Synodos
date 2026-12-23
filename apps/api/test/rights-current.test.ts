@@ -283,8 +283,12 @@ describe('Workstream I — reports frozen from a signal follow CURRENT rights fo
 
   beforeAll(async () => {
     ({ client, userId } = await registeredClient(t.app));
+    // At the plan's own minute: the ask has risen three ticks since, more than its stop allows for.
+    const later = now;
+    now = new Date(T0);
     const r = await enter(client, altActionId);
-    expect(r.statusCode).toBe(201);
+    now = later;
+    expect(r.statusCode, r.body).toBe(201);
     reportId = r.json().reportId;
   });
 

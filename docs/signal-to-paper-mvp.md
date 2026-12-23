@@ -88,7 +88,7 @@ Versioning:
 
 ## 3. Strategies and methodology
 
-### 3.1 Probability / value (`threshold-lognormal-v1-experimental`, `probability-value-v1`)
+### 3.1 Probability / value (`threshold-lognormal-v1-experimental`, `probability-value-v2`)
 
 **Model:**
 - P(index meets the threshold at the observation instant) under a zero-drift lognormal walk.
@@ -110,8 +110,31 @@ Versioning:
 
 **Exits:**
 - exit target = the central probability (edge convergence);
-- stop = entry − 0.10;
+- stop: `floorToTick(expected average entry price − 0.10)` (see below);
 - maximum hold ends 1 h before the observation instant.
+
+**Why this stop is measured from the entry price, and a scalp's from the bid.** Both are sold by the same monitor, once
+`bid ≤ stop`. A scalp bets on the next ticks, so its stop is a distance from the current bid. A Probability signal bets on
+the outcome and is held for days: its stop is a loss budget of 0.10 per contract from the price paid. With a spread of up
+to 0.05 a stop 2 ticks under the bid would sell on noise and change the planned risk. The scalp formula is not used here.
+
+- The average is the depth-weighted price of the planned quantity. Rounding goes down, so the planned loss per contract
+  is at least 0.10 and less than 0.10 + 1 tick, before fees.
+- Under one tick there is no stop: `NO_ROOM_FOR_STOP`, no trade. v1 raised such a stop to 0.01. That changed the planned
+  risk, and with a bid of 0.01 the stop was already reached. An entry under 0.11 is therefore never a signal trade.
+- **The plan** also needs `bid − stop ≥ 1 tick` (`STOP_BELOW_BID`) and bids at or above the stop for at least half of the
+  planned quantity (`INSUFFICIENT_EXIT_DEPTH`).
+- **Checked again at entry**, on the same frozen book the order fills on. The stop is never moved; the entry is refused:
+  - `STOP_BELOW_BID`: `bid − stop < 1 tick`, or no bid;
+  - `EXIT_DEPTH_SUFFICIENT`: bids at or above the stop cover less than half of the order plus everything the portfolio
+    already holds or has ordered in that outcome;
+  - `STOP_LOSS_WITHIN_PLAN`: `average entry price − stop ≥ 0.10 + 1 tick`. The entry limit follows from the edge and can
+    be far above the ask, so without this check the loss down to the frozen stop could be several times the planned one.
+  These checks read the bids the book displays, also if exits already used some of them on this snapshot: the stop would
+  be sold on a later book. Only the execution of an exit allocates bids. The average entry price is that of the offers earlier
+  entries left over (ADR-007, fill model v3), so a late entry can be refused here although the book displays the plan's price.
+- A plan made by v1 is refused (`SUPERSEDED_STRATEGY`) until the next pass replaces it.
+- A manual Probability trade has no stop price. Nothing is checked or claimed about one.
 
 **Known weaknesses:**
 - zero drift;
@@ -121,7 +144,7 @@ Versioning:
 
 The UI and reports label it EXPERIMENTAL everywhere.
 
-### 3.2 Price scalp (`price-scalp-momentum-v1`)
+### 3.2 Price scalp (`price-scalp-momentum-v2`)
 
 Momentum on the contract's **own** price path. The anchor is the EXACT listing; every other venue is
 evaluated on its own path. If a venue's path disagrees, it gets `VENUE_PATH_DISAGREES`.
@@ -129,10 +152,33 @@ evaluated on its own path. If a venue's path disagrees, it gets `VENUE_PATH_DISA
 Parameters:
 - lookback 10 points;
 - trigger ≥ 2 ticks;
-- target +3 ticks, stop −2 ticks;
+- target: best ask + 3 ticks;
+- stop: `floorToTick(min(best bid, best ask)) − 2 ticks` (see below);
 - max hold 30 min, expiry 15 min;
 - spread ≤ 2 ticks;
+- bids at or above the stop can absorb at least half of the planned quantity;
 - a fee-checked round trip.
+
+**Why the stop is measured from the bid.** Only long positions exist: YES or NO is bought at its ask and can be left only
+by selling into the same token's bids. The exit monitor therefore sells once `bid ≤ stop`. v1 used `ask − 2 ticks`. That
+distance contains the spread, so at the usual 2-tick spread the stop was the current bid, and every position was sold at
+once. The distance now starts at the price the monitor watches. The entry fill is at or above the ask, so the stop is
+below the fill too.
+
+- No bid (`NO_BID_DEPTH`), or a result under one tick (`NO_ROOM_FOR_STOP`): no trade. A stop is never clamped.
+- **Checked again at entry**, on the same frozen book the order fills on: `STOP_BELOW_BID` needs `bid − stop ≥ 2 ticks`
+  (manual scalps: 1 tick), and `EXIT_DEPTH_SUFFICIENT` needs enough bids at or above the stop. A plan whose price has moved
+  is refused, not adjusted. The depth counts the order plus what the portfolio already holds in the outcome, and is
+  counted again under the portfolio lock (`EXIT_DEPTH_AFTER_RESERVATIONS`).
+- **Manual 1 tick, signal 2 ticks: intended.** One tick is the rule for every stop: it must not be reached when the
+  position opens. Two ticks is the parameter `stopTicks` of the signal strategy; a signal entry must still have the
+  distance its plan was made with. A user chooses their own stop, sees its loss before entry, and no monitor acts on it:
+  a manual position is only sold by its owner. The product specification sets no number for either.
+- A contract whose best bid is 0.01 or 0.02 can therefore not be signal-scalped, and at 0.01 not manually either.
+- A stop is a trigger, not a guaranteed price. After a gap, or with thin bids, the exit gets the bids that exist.
+- The planned loss is now the real one: spread + 2 ticks + fees. In the 15 reviewed scalps that is 0.42 to 0.50 per 10
+  units, against a planned gain of 0.20 to 0.28. A trade like that must reach its target in about 60 to 71% of cases to
+  break even. Whether the momentum rule does so is not known; synthetic prices cannot show it.
 
 There is no model probability, and none is invented.
 
@@ -301,7 +347,9 @@ rights at all. A policy that expired or was restricted after generation therefor
    - value: the decision probability is the conservative bound, source `SIGNAL_MODEL_EXPERIMENTAL`;
    - scalp: the plan's target, stop and max hold;
    - limit: the plan's entry limit, IOC.
-3. `PaperTradingService.enter` runs risk, then **Transaction A** in one transaction:
+   A signal is the same for all users, and they share its offers: first come, first served
+   ([ADR-007](adr/007-paper-fill-model.md), fill model v3).
+3. `PaperTradingService.enter` runs risk on the offers that are left, then **Transaction A** in one transaction:
    - Trade Decision Report;
    - frozen snapshot, including the `signal` reference (version, content hash, plan, plan hash,
      listing, match grade);
@@ -310,11 +358,16 @@ rights at all. A policy that expired or was restricted after generation therefor
 
    It commits **before** the execution port is called (report-before-submission).
 4. `UNIQUE (user_id, action_id)` makes a second entry on the same action a 409. The same idempotency
-   key replays the original result.
+   key replays the original result, also when both requests arrive at once. A refused request made no order, so repeating
+   it is a new attempt ([ADR-007](adr/007-paper-fill-model.md)).
 5. The exit monitor (`MONITOR_PAPER_EXITS`, every minute) applies `decidePaperExit`:
    - RISK_CONTROL (kill switch, whatever the signal's state; or signal cancelled) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
      or TAKE_PROFIT) > TIME_EXIT > SIGNAL_REVERSAL (scalp).
    - It exits at the current bid, IOC, with deterministic idempotency keys.
+   - Positions are taken by opening time. Exits on one order book, automatic and manual, share its bids: each bid is sold
+     to once ([ADR-007](adr/007-paper-fill-model.md), fill model v3). What is not sold stays open and is tried again
+     the next minute, on the next book. An exit is never recorded as filled for contracts that had no buyer.
+   - The limit is the best bid. If earlier exits took it, this exit sells nothing now, even if lower bids are left.
    - Exits are **system-attributed**: report event actor `system:exit-monitor`, audit actor SYSTEM
      with no user id.
 6. Settlement (`SETTLE_PROPOSITIONS`) runs after the observation instant plus a 5-min finality delay:

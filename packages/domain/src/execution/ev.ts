@@ -2,6 +2,7 @@ import type { BookLevel } from '../contracts/market';
 import { dec, floorToStep, ONE, sum, ZERO, type Decimal } from '../decimal';
 import { walkBook, type FillSlice } from './book';
 import { computeFees, totalFees, type FeeLine, type FeeSchedule } from './fees';
+import { remainingLevels } from './sharedBook';
 
 /** Fees for a sequence of fill slices, one fee computation per slice (matches the paper simulator). */
 export function feesForSlices(schedule: FeeSchedule, slices: FillSlice[]): FeeLine[] {
@@ -29,6 +30,8 @@ export interface ProbabilityEntryInput {
   asks: readonly BookLevel[];
   /** Bids of the same book, for the spread diagnostic only. */
   bids: readonly BookLevel[];
+  /** Asks that earlier paper entries on the same snapshot already have. Not available to this one. */
+  takenAsks?: readonly BookLevel[];
   feeSchedule: FeeSchedule;
   depthHaircut?: Decimal;
 }
@@ -71,7 +74,8 @@ export function evaluateProbabilityEntry(input: ProbabilityEntryInput): Probabil
   if (probability.lessThan(0) || probability.greaterThan(1))
     throw new RangeError('probability must be in [0,1]');
   if (payoutIfTrue.lessThanOrEqualTo(0)) throw new RangeError('payout must be positive');
-  const walk = walkBook(input.asks, 'BUY', quantity, limitPrice, input.depthHaircut ?? ONE);
+  const left = remainingLevels(input.asks, input.takenAsks ?? [], input.depthHaircut);
+  const walk = walkBook(left, 'BUY', quantity, limitPrice);
   const fees = walk.slices.length ? feesForSlices(feeSchedule, walk.slices) : [];
   const feesTotal = totalFees(fees);
   const filled = walk.filledQuantity;
@@ -114,6 +118,9 @@ export interface ScalpRoundTripInput {
   limitPrice: Decimal;
   asks: readonly BookLevel[];
   bids: readonly BookLevel[];
+  /** What earlier paper orders on the same snapshot already have of each side. */
+  takenAsks?: readonly BookLevel[];
+  takenBids?: readonly BookLevel[];
   targetExitPrice: Decimal;
   stopExitPrice: Decimal;
   /** USER ASSUMPTION: probability the target is reached before the stop. Optional. */
@@ -152,21 +159,17 @@ export function evaluateScalpRoundTrip(input: ScalpRoundTripInput): ScalpRoundTr
   if (!input.stopExitPrice.lessThan(input.targetExitPrice)) {
     throw new RangeError('stop exit price must be below target exit price');
   }
-  const entry = walkBook(
-    input.asks,
-    'BUY',
-    input.quantity,
-    input.limitPrice,
-    input.depthHaircut ?? ONE,
-  );
+  const asks = remainingLevels(input.asks, input.takenAsks ?? [], input.depthHaircut);
+  const bids = remainingLevels(input.bids, input.takenBids ?? [], input.depthHaircut);
+  const entry = walkBook(asks, 'BUY', input.quantity, input.limitPrice);
   const entryFees = entry.slices.length ? feesForSlices(feeSchedule, entry.slices) : [];
   const entryCost = entry.notional.plus(totalFees(entryFees));
   const qty = entry.filledQuantity;
 
   let immediateExitNet: Decimal | null = null;
   let immediateFilled = ZERO;
-  if (qty.greaterThan(0) && input.bids.length) {
-    const exit = walkBook(input.bids, 'SELL', qty, ZERO, input.depthHaircut ?? ONE);
+  if (qty.greaterThan(0) && bids.length) {
+    const exit = walkBook(bids, 'SELL', qty, ZERO);
     immediateFilled = exit.filledQuantity;
     const exitFees = exit.slices.length ? totalFees(feesForSlices(feeSchedule, exit.slices)) : ZERO;
     // Unsold remainder is valued at zero: an unexitable position is not given hypothetical value.

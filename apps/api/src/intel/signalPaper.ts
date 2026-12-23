@@ -5,6 +5,9 @@ import {
   PaperEntryRequest,
   signalVersionHash,
   dec,
+  DEFAULT_SCALP_PARAMS,
+  VALUE_STRATEGY_VERSION,
+  scalpConditions,
   type SignalSnapshotRef,
   type SignalState,
   type SignalStrategy,
@@ -72,28 +75,8 @@ export class SignalPaperService {
     return r;
   }
 
-  async enter(
-    userId: string,
-    signalId: string,
-    actionId: string,
-    raw: unknown,
-    correlationId: string,
-  ): Promise<TradeResult> {
-    const body = SignalEntryBody.parse(raw);
-    const a = await this.loadAction(signalId, actionId);
-    const now = this.d.now();
-    const reasons: string[] = [];
-    if (a.state !== 'ENTRY_TRIGGERED') reasons.push(`SIGNAL_${a.state}`);
-    if (a.version !== a.current_version) reasons.push('SUPERSEDED_VERSION');
-    if (a.status !== 'ACTIONABLE') reasons.push('ACTION_NOT_ACTIONABLE', ...a.plan.reasonCodes);
-    if (Date.parse(a.content.expiresAt) <= now.getTime()) reasons.push('SIGNAL_WINDOW_ELAPSED');
-    if (await killSwitchEngaged(this.d.db)) reasons.push('KILL_SWITCH_ENGAGED');
-    if (signalVersionHash(a.content) !== a.content_hash) reasons.push('SIGNAL_CONTENT_INTEGRITY');
-    if (reasons.length)
-      throw new AppError('CONFLICT', 409, 'This signal action is not open for a paper entry', {
-        reasonCodes: [...new Set(reasons)],
-      });
-
+  /** The normal paper entry this action stands for. The same action and body always give the same request. */
+  private entryRequest(a: ActionRow, body: z.infer<typeof SignalEntryBody>): PaperEntryRequest {
     const plan = a.plan;
     const limitPrice = plan.entry.limitPrice;
     if (!limitPrice)
@@ -102,6 +85,21 @@ export class SignalPaperService {
       });
     const quantity = body.quantity ?? plan.liquidity.plannedQuantity;
     const c = a.content;
+    // A scalp's levels belong to one venue, and the signal's own text describes its anchor venue: the
+    // position gets the words for the plan it is opened on. Value texts name no venue and no price.
+    const { entry, exit, invalidation } =
+      a.strategy === 'PRICE_SCALP'
+        ? scalpConditions({
+            venueId: plan.listing.venueId,
+            outcomeId: plan.listing.outcomeId,
+            entryLimit: limitPrice,
+            targetPrice: plan.exit.targetPrice,
+            stopPrice: plan.stop.price,
+            momentumTicks: plan.economics.momentumTicks ?? null,
+            maxHoldSeconds: plan.maxHoldSeconds,
+            reversalTicks: DEFAULT_SCALP_PARAMS.triggerTicks,
+          })
+        : c;
     const conditions = (xs: SignalVersionContent['entry']) =>
       xs.map((x) => x.text).join('; ') || 'n/a';
     const rationale = {
@@ -124,12 +122,11 @@ export class SignalPaperService {
         ? [`Model band ${c.modelProbability.low}–${c.modelProbability.high}`]
         : ['Short-horizon price path noise'],
       confidence: 'LOW' as const,
-      entryConditions: conditions(c.entry),
-      exitConditions: conditions(c.exit),
-      stopConditions: conditions(c.invalidation),
+      entryConditions: conditions(entry),
+      exitConditions: conditions(exit),
+      stopConditions: conditions(invalidation),
       evidence: [],
     };
-    let req: PaperEntryRequest;
     if (a.strategy === 'PROBABILITY_VALUE') {
       const mp = c.modelProbability;
       if (!mp)
@@ -139,7 +136,7 @@ export class SignalPaperService {
       const yes = c.outcomeId === 'yes';
       const low = yes ? mp.low : dec('1').minus(mp.high).toFixed();
       const high = yes ? mp.high : dec('1').minus(mp.low).toFixed();
-      req = PaperEntryRequest.parse({
+      return PaperEntryRequest.parse({
         engine: 'PROBABILITY',
         tradeType: 'PROBABILITY_VALUE',
         marketId: plan.listing.marketId,
@@ -158,32 +155,65 @@ export class SignalPaperService {
         scalp: null,
         rationale,
       });
-    } else {
-      if (!plan.exit.targetPrice || !plan.stop.price)
-        throw new AppError('CONFLICT', 409, 'Action has no exit plan', {
-          reasonCodes: ['NO_EXIT_PLAN'],
-        });
-      req = PaperEntryRequest.parse({
-        engine: 'SCALP',
-        tradeType: 'SCALP_MOMENTUM',
-        marketId: plan.listing.marketId,
-        outcomeId: plan.listing.outcomeId,
-        quantity,
-        limitPrice,
-        timeInForce: 'IOC',
-        idempotencyKey: body.idempotencyKey,
-        probability: null,
-        scalp: {
-          targetExitPrice: plan.exit.targetPrice,
-          stopExitPrice: plan.stop.price,
-          maxHoldSeconds: plan.maxHoldSeconds,
-          assumedTargetProbability: null,
-          finalOutcomeProbability: null,
-          signalDescription: conditions(c.entry),
-        },
-        rationale,
-      });
     }
+    if (!plan.exit.targetPrice || !plan.stop.price)
+      throw new AppError('CONFLICT', 409, 'Action has no exit plan', {
+        reasonCodes: ['NO_EXIT_PLAN'],
+      });
+    return PaperEntryRequest.parse({
+      engine: 'SCALP',
+      tradeType: 'SCALP_MOMENTUM',
+      marketId: plan.listing.marketId,
+      outcomeId: plan.listing.outcomeId,
+      quantity,
+      limitPrice,
+      timeInForce: 'IOC',
+      idempotencyKey: body.idempotencyKey,
+      probability: null,
+      scalp: {
+        targetExitPrice: plan.exit.targetPrice,
+        stopExitPrice: plan.stop.price,
+        maxHoldSeconds: plan.maxHoldSeconds,
+        assumedTargetProbability: null,
+        finalOutcomeProbability: null,
+        signalDescription: conditions(entry),
+      },
+      rationale,
+    });
+  }
+
+  async enter(
+    userId: string,
+    signalId: string,
+    actionId: string,
+    raw: unknown,
+    correlationId: string,
+  ): Promise<TradeResult> {
+    const body = SignalEntryBody.parse(raw);
+    const a = await this.loadAction(signalId, actionId);
+    // A repetition gets its first answer, whatever has become of the signal since.
+    const repeated = await this.d.trading.repeatedEntry(userId, body.idempotencyKey, () =>
+      this.entryRequest(a, body),
+    );
+    if (repeated) return repeated;
+    const now = this.d.now();
+    const reasons: string[] = [];
+    if (a.state !== 'ENTRY_TRIGGERED') reasons.push(`SIGNAL_${a.state}`);
+    if (a.version !== a.current_version) reasons.push('SUPERSEDED_VERSION');
+    if (a.status !== 'ACTIONABLE') reasons.push('ACTION_NOT_ACTIONABLE', ...a.plan.reasonCodes);
+    if (Date.parse(a.content.expiresAt) <= now.getTime()) reasons.push('SIGNAL_WINDOW_ELAPSED');
+    if (await killSwitchEngaged(this.d.db)) reasons.push('KILL_SWITCH_ENGAGED');
+    if (signalVersionHash(a.content) !== a.content_hash) reasons.push('SIGNAL_CONTENT_INTEGRITY');
+    // v1 raised a stop that had no room to one tick; such a plan must not outlive the pass that replaces it.
+    if (a.strategy === 'PROBABILITY_VALUE' && a.content.strategyVersion !== VALUE_STRATEGY_VERSION)
+      reasons.push('SUPERSEDED_STRATEGY');
+    if (reasons.length)
+      throw new AppError('CONFLICT', 409, 'This signal action is not open for a paper entry', {
+        reasonCodes: [...new Set(reasons)],
+      });
+
+    const req = this.entryRequest(a, body);
+    const { plan, content: c } = a;
     const ref: SignalSnapshotRef = {
       signalId: a.signal_id,
       signalVersion: a.version,
@@ -271,7 +301,7 @@ export async function monitorPaperExits(d: {
        JOIN trade_reports r ON r.id = l.report_id AND r.status = 'OPEN'
        JOIN signal_venue_actions a ON a.action_id = l.action_id
        JOIN signals s ON s.signal_id = l.signal_id
-      ORDER BY p.opened_at`,
+      ORDER BY p.opened_at, p.report_id`,
   );
   // Read after the positions: if the switch is engaged now, every position listed above was opened before it.
   const closedByKillSwitch = await killSwitchExitScope(d.db);
@@ -321,7 +351,7 @@ export async function monitorPaperExits(d: {
           idempotencyKey: deterministicUuid(
             `exit|${r.report_id}|${decision.reason}|${bucket}|${bid}`,
           ),
-          note: `Automated paper exit by the signal exit monitor: ${decision.detail}`,
+          note: `Automated paper exit on ${r.plan.listing.venueId} by the signal exit monitor: ${decision.detail}`,
         },
         `exit-monitor-${bucket}`,
         { system: 'exit-monitor' },

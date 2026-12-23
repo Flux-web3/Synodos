@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { dec } from '@synodos/domain';
-import { createSyntheticMarketData } from '@synodos/venues';
+import { dec, type OrderBookSnapshot } from '@synodos/domain';
+import { createSyntheticMarketData, type MarketDataProvider } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
 import { lockKillSwitch, setKillSwitch } from '../src/intel/controls';
 import { runWorkerOnce, type JobContext, type JobRow } from '../src/intel/jobs';
@@ -36,9 +36,31 @@ let queued: TestContext;
 let admin: Db;
 let action: { signal_id: string; action_id: string; market_id: string; proposition_id: string };
 
-const provider = createSyntheticMarketData({
-  now: () => now,
-  universeSeeds: createIntelUniverse(testConfig().INTEL_UNIVERSE).seeds,
+const synthetic = (at: () => Date) =>
+  createSyntheticMarketData({
+    now: at,
+    universeSeeds: createIntelUniverse(testConfig().INTEL_UNIVERSE).seeds,
+  });
+const inner = synthetic(() => now);
+const atT0 = synthetic(() => T0);
+/**
+ * A new snapshot every minute, always with the prices of T0 and a deep book. All buyers share the offers of
+ * one snapshot and the synthetic price moves by the minute: either would give later entries a worse price,
+ * and the loss limit would refuse them. That rule has its own tests; here every refusal must come from the
+ * switch.
+ */
+const deep = (levels: OrderBookSnapshot['asks']) =>
+  levels.map((l) => ({ ...l, quantity: dec(l.quantity).times(1_000).toFixed() }));
+const provider = new Proxy<MarketDataProvider>(inner, {
+  get(target, key) {
+    if (key === 'getOrderBook')
+      return async (m: string, o: string) => {
+        const [b, first] = await Promise.all([inner.getOrderBook(m, o), atT0.getOrderBook(m, o)]);
+        return { ...b, asks: deep(first.asks), bids: deep(first.bids) };
+      };
+    const v: unknown = Reflect.get(target, key);
+    return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+  },
 });
 
 beforeAll(async () => {

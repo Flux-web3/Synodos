@@ -41,6 +41,19 @@ export function pct(value: string | null | undefined, dp = 1): string {
   }
 }
 
+/** Seconds as the largest unit that keeps the figure readable. */
+export function duration(seconds: string): string {
+  const s = new Decimal(seconds);
+  const [size, unit] = s.abs().gte(172_800)
+    ? [86_400, 'days']
+    : s.abs().gte(7_200)
+      ? [3_600, 'h']
+      : s.abs().gte(120)
+        ? [60, 'min']
+        : [1, 's'];
+  return `${s.div(size!).toDecimalPlaces(1).toFixed()} ${unit}`;
+}
+
 export function signClass(value: string | null | undefined): string {
   if (!value) return '';
   try {

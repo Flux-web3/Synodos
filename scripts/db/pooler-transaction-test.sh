@@ -32,6 +32,8 @@ psql "$POOLER_ADMIN_URL" -X -q -c "ALTER ROLE synodos_app SET statement_timeout 
 cat > "$WORK/userlist.txt" <<EOF
 "synodos_app" "$APP_PW"
 EOF
+# server_idle_timeout: several test files have a database of their own. Without it the pooler keeps up to 10 idle
+# connections to each for ten minutes, and the 100 that a PostgreSQL server allows run out.
 cat > "$WORK/pgbouncer.ini" <<EOF
 [databases]
 $db = host=$pg_host port=$pg_port dbname=$db
@@ -47,6 +49,7 @@ max_prepared_statements = 0
 default_pool_size = 10
 max_client_conn = 200
 ignore_startup_parameters = application_name,extra_float_digits
+server_idle_timeout = 5
 logfile = $WORK/pgbouncer.log
 pidfile = $WORK/pgbouncer.pid
 EOF

@@ -49,6 +49,14 @@ describe('migrations', () => {
       unknownApplied: [],
     });
   });
+  it('have one number each', async () => {
+    // The runner tells files apart by their full name: two files with one number would both be applied.
+    const numbers = (await readdir(resolveMigrationsDir()))
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => /^(\d{4})_[a-z0-9_]+\.sql$/.exec(f)?.[1]);
+    expect(numbers).not.toContain(undefined);
+    expect(new Set(numbers).size).toBe(numbers.length);
+  });
   it('refuse to run when an applied migration was edited', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'synodos-mig-'));
     await cp(resolveMigrationsDir(), dir, { recursive: true });

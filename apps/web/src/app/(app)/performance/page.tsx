@@ -1,6 +1,13 @@
 'use client';
 
-import { EmptyState, ErrorNotice, Loading, TableScroll } from '@/components/ui';
+import {
+  EmptyState,
+  ErrorNotice,
+  ExecutionModelsNotice,
+  Loading,
+  TableScroll,
+} from '@/components/ui';
+import type { ExecutionModels } from '@/lib/types';
 import { fmt, money, pct, signClass } from '@/lib/format';
 import { STRATEGY_LABEL } from '@/lib/intel';
 import { useState } from 'react';
@@ -33,7 +40,14 @@ interface Perf {
     byHorizon: { segment: string; score: Score }[];
     byModel: { segment: string; score: Score }[];
   }[];
-  paper: { strategy: string; status: string; count: number; realizedPnl: string }[];
+  paper: {
+    strategy: string;
+    status: string;
+    executionModel: string | null;
+    count: number;
+    realizedPnl: string;
+  }[];
+  executionModels: ExecutionModels;
   evaluation?: {
     methodology: string;
     segment: string;
@@ -46,7 +60,7 @@ interface Perf {
       forecastVsMarket: Cohort[];
     }[];
   };
-  paperExecution?: (Cohort & { strategy: string })[];
+  paperExecution?: (Cohort & { strategy: string; executionModel: string | null })[];
 }
 interface Cohort {
   segment?: string;
@@ -338,15 +352,18 @@ export default function PerformancePage() {
           </section>
           <section className="card" data-testid="paper-execution">
             <h2>Your paper execution quality</h2>
+            <ExecutionModelsNotice m={d.executionModels}>
+              Each version has rows of its own.
+            </ExecutionModelsNotice>
             {!d.paperExecution?.length ? (
               <EmptyState>No paper positions opened from signals yet.</EmptyState>
             ) : (
               <CohortTable
-                title="By strategy (simulated fills)"
+                title="By strategy and simulator version (simulated fills)"
                 testId="paper-execution-table"
                 rows={d.paperExecution.map((r) => ({
                   ...r,
-                  segment: STRATEGY_LABEL[r.strategy] ?? r.strategy,
+                  segment: `${STRATEGY_LABEL[r.strategy] ?? r.strategy} · ${r.executionModel ?? 'version not recorded'}`,
                 }))}
                 cols={[
                   ['reports', 'Reports'],
@@ -371,6 +388,7 @@ export default function PerformancePage() {
                   <thead>
                     <tr>
                       <th scope="col">Strategy</th>
+                      <th scope="col">Simulator version</th>
                       <th scope="col">Report status</th>
                       <th scope="col">Count</th>
                       <th scope="col">Realized P&amp;L (simulated)</th>
@@ -378,8 +396,9 @@ export default function PerformancePage() {
                   </thead>
                   <tbody>
                     {d.paper.map((r) => (
-                      <tr key={`${r.strategy}-${r.status}`}>
+                      <tr key={`${r.strategy}-${r.executionModel}-${r.status}`}>
                         <td>{STRATEGY_LABEL[r.strategy] ?? r.strategy}</td>
+                        <td>{r.executionModel ?? 'Not recorded'}</td>
                         <td>{r.status}</td>
                         <td className="num">{r.count}</td>
                         <td className={`num ${signClass(r.realizedPnl)}`}>

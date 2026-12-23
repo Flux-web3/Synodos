@@ -1,6 +1,6 @@
 // E2E fixtures that need the test database directly (owner connection, disposable *_e2e database only).
 import { createRequire } from 'node:module';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 const require = createRequire(new URL('../../api/package.json', import.meta.url));
@@ -46,9 +46,13 @@ export interface TriggeredSignal {
  * ask) wins: the mock book moves every minute by up to 4 ticks, and risk controls correctly refuse a thin-margin
  * entry until the signal is re-evaluated.
  */
-export async function triggeredSignal(altGrade?: string): Promise<TriggeredSignal | null> {
-  const [r] = await sql<{ id: string; title: string; listing_id: string }>(
-    `SELECT s.signal_id AS id, p.title, m.listing_id
+export async function triggeredSignal(
+  altGrade?: string,
+  accept: (o: PlannedEntry) => Promise<boolean> = async () => true,
+): Promise<TriggeredSignal | null> {
+  const rows = await sql<{ id: string; title: string; listing_id: string } & PlannedEntry>(
+    `SELECT s.signal_id AS id, p.title, m.listing_id, m.market_id AS "marketId", m.outcome_id AS "outcomeId",
+            m.plan #>> '{entry,bestAskAtGeneration}' AS ask
        FROM signals s
        JOIN propositions p USING (proposition_id)
        JOIN signal_venue_actions m
@@ -62,13 +66,34 @@ export async function triggeredSignal(altGrade?: string): Promise<TriggeredSigna
                  AND a.venue_id = 'mock_alt' AND a.match_grade = $1))
       ORDER BY (m.plan #>> '{entry,maxPrice}')::numeric
                - (m.plan #>> '{entry,bestAskAtGeneration}')::numeric DESC, s.proposition_id, s.outcome_id
-      LIMIT 1`,
+      LIMIT 20`,
     [altGrade ?? null],
   );
+  let r: (typeof rows)[number] | undefined;
+  for (const row of rows) if (!r && (await accept(row))) r = row;
   return r
     ? { id: r.id, title: r.title, search: r.title.split(' ')[0]!, listingId: r.listing_id }
     : null;
 }
+
+interface PlannedEntry {
+  marketId: string;
+  outcomeId: string;
+  ask: string;
+}
+/**
+ * For a test that needs the entry to SUCCEED: the price has not risen above the plan's, and stays for the
+ * next 25 seconds. The mock book changes at every full minute, and an entry that could lose more down to
+ * the plan's stop than planned is refused (STOP_LOSS_WITHIN_PLAN).
+ */
+export const enterableNow =
+  (page: Page) =>
+  async (o: PlannedEntry): Promise<boolean> => {
+    if (Date.now() % 60_000 > 35_000) return false;
+    const r = await page.request.get(`/api/markets/${o.marketId}`);
+    const ask = (await r.json()).books?.[o.outcomeId]?.asks?.[0]?.price;
+    return ask !== undefined && Number(ask) <= Number(o.ask);
+  };
 
 /** The feed card of one signal. */
 export const signalCard = (page: Page, s: TriggeredSignal): Locator =>
@@ -82,16 +107,24 @@ export const signalLink = (page: Page, s: TriggeredSignal): Locator =>
  * Open the feed on a triggered signal, narrowing it like a user would (the feed is paged). Signals are
  * produced by the pipeline at startup (server) or on the first request (serverless), hence the retry.
  */
-export async function showTriggeredSignal(page: Page, altGrade?: string): Promise<TriggeredSignal> {
+export async function showTriggeredSignal(
+  page: Page,
+  altGrade?: string,
+  accept?: Parameters<typeof triggeredSignal>[1],
+): Promise<TriggeredSignal> {
+  // All probability signals end together, every six hours at the full hour, and one with less than two minutes
+  // left is not used. The next ones follow within a minute, so waiting that long is normal.
+  const wait = 210_000;
+  test.setTimeout(test.info().timeout + wait);
   let found: TriggeredSignal | null = null;
   await expect(async () => {
     await page.goto('/signals');
-    found = await triggeredSignal(altGrade);
+    found = await triggeredSignal(altGrade, accept);
     expect(found, 'a triggered probability/value signal exists').not.toBeNull();
     await page.getByRole('tab', { name: 'Entry triggered' }).click();
     await page.getByRole('searchbox', { name: 'Search' }).fill(found!.search);
     await expect(signalCard(page, found!)).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 45_000 });
+  }).toPass({ timeout: wait });
   return found!;
 }
 

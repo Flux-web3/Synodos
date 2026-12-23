@@ -170,6 +170,14 @@ describe('paper entry', () => {
       policyId: undefined,
       version: undefined,
     });
+    // First: it takes nothing, so everything on offer is still there for the next entry.
+    const fok = await client.post(
+      '/paper/entries',
+      probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }),
+    );
+    expect(fok.json().order.status).toBe('CANCELLED');
+    expect(fok.json().order.filledQuantity).toBe('0');
+    expect(fok.json().reportStatus).toBe('UNFILLED');
     const ioc = await client.post(
       '/paper/entries',
       probabilityEntry({ quantity: '5000', limitPrice: '0.45' }),
@@ -178,13 +186,6 @@ describe('paper entry', () => {
     expect(ioc.json().order.status).toBe('CANCELLED');
     expect(dec(ioc.json().order.filledQuantity).lessThan(dec('5000'))).toBe(true);
     expect(ioc.json().reportStatus).toBe('OPEN');
-    const fok = await client.post(
-      '/paper/entries',
-      probabilityEntry({ quantity: '5000', limitPrice: '0.45', timeInForce: 'FOK' }),
-    );
-    expect(fok.json().order.status).toBe('CANCELLED');
-    expect(fok.json().order.filledQuantity).toBe('0');
-    expect(fok.json().reportStatus).toBe('UNFILLED');
   });
 });
 
@@ -231,21 +232,19 @@ describe('risk rejections are decisions, not trades', () => {
 
   it('scalp entries are OFF by default (DEC-012) and allowed once enabled with a full exit plan', async () => {
     const { client } = await registeredClient(t.app);
+    const plan = {
+      targetExitPrice: '0.55',
+      stopExitPrice: '0.38',
+      maxHoldSeconds: 3600,
+      assumedTargetProbability: '0.4',
+      finalOutcomeProbability: '0.03',
+      signalDescription: 'Order-flow imbalance after fictional listing rumour',
+    };
     const scalp = probabilityEntry({
       engine: 'SCALP',
       tradeType: 'LOW_PRICE_MOMENTUM_SCALP',
-      marketId: 'mock-mockcoin-100k-2027',
-      quantity: '500',
-      limitPrice: '0.10',
       probability: null,
-      scalp: {
-        targetExitPrice: '0.09',
-        stopExitPrice: '0.02',
-        maxHoldSeconds: 3600,
-        assumedTargetProbability: '0.4',
-        finalOutcomeProbability: '0.03',
-        signalDescription: 'Order-flow imbalance after fictional listing rumour',
-      },
+      scalp: plan,
     });
     const off = await client.post('/paper/entries', scalp);
     expect(off.statusCode).toBe(422);
@@ -257,6 +256,17 @@ describe('risk rejections are decisions, not trades', () => {
       policyId: undefined,
       version: undefined,
     });
+    // The best bid there is 0.01, the lowest price there is: no stop can lie below it.
+    const reached = await client.post('/paper/entries', {
+      ...scalp,
+      marketId: 'mock-mockcoin-100k-2027',
+      quantity: '500',
+      limitPrice: '0.10',
+      scalp: { ...plan, targetExitPrice: '0.09', stopExitPrice: '0.01' },
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(reached.statusCode).toBe(422);
+    expect(reached.json().error.details.reasonCodes).toEqual(['STOP_BELOW_BID']);
     const on = await client.post('/paper/entries', {
       ...scalp,
       idempotencyKey: crypto.randomUUID(),

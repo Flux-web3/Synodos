@@ -81,7 +81,8 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
   the full evaluation and the original request. Rejected candidates never become reports or orders.
 - **trade_reports** — one per trade lifecycle; status `PENDING_EXECUTION → OPEN | UNFILLED → CLOSING → CLOSED`
   (also `FAILED`, `RECONCILIATION_REQUIRED`). Holds only lifecycle pointers plus the frozen snapshot hash.
-- **trade_report_versions** — v1 is the immutable pre-trade snapshot (`DecisionSnapshot`, schema `tdr-snapshot-v1`).
+- **trade_report_versions** — v1 is the immutable pre-trade snapshot (`DecisionSnapshot`). `schema_version` is
+  `tdr-snapshot-v2` for new reports; `tdr-snapshot-v1` reports stay as they are and are still read, verified and exported.
 - **trade_report_events** — append-only timeline, sequenced per report, tagged `PRE_TRADE | EXECUTION | POST_TRADE`.
 - **orders / order_events** — lifecycle per Notion 03 state machine; every transition recorded with actor and correlation id.
 - **fills** — immutable, `simulated = true`, with fill-model version and the book snapshot used.
@@ -193,6 +194,77 @@ Design and accounting equations: [paper-loop.md](paper-loop.md).
   `docs/perf/README.md`, Build 6).
 - Positions stay final once CLOSED (`positions_guard`): a settlement correction never edits a position; it
   posts a compensating ledger entry and a `CORRECTION` record.
+
+## Shared liquidity of simulated trades (migrations 0027, 0028 and 0031)
+
+Rule and algorithm: [ADR-007](adr/007-paper-fill-model.md), fill models v2 and v3. All users and portfolios share it.
+
+| | Entries (0028) | Exits (0027) |
+| --- | --- | --- |
+| Allocations | `entry_ask_allocations` | `exit_bid_allocations` |
+| Taken | view `taken_asks` | view `taken_bids` |
+| Guard on allocations (replaced by 0031) | `entry_ask_allocations_guard` | `exit_bid_allocations_guard` |
+| Guard on fills | `fills_ask_allocation_guard` | `fills_allocation_guard` |
+| Lock | `asks:<snapshotId>` | `bids:<snapshotId>` |
+
+The exit side in detail; the entry side is its mirror image:
+
+**`exit_bid_allocations`**
+- Which bids an exit was given: one row per order, snapshot and price. Append-only (row trigger, TRUNCATE guard, no
+  UPDATE/DELETE grant).
+- `exit_bid_allocations_guard` takes the lock of the snapshot and refuses a row that goes beyond the displayed bid less what
+  is taken, or whose order is not an AUTHORIZED sell on the same market outcome. Since 0031 it also refuses a price beyond the order's limit,
+  more than the order's quantity in total, and a second snapshot for one order. Both guards check the same.
+
+**`taken_bids`** (view): sell fills, plus the allocations of orders in AUTHORIZED, SUBMITTING or UNKNOWN. An order that ends
+leaves the view with its status; nothing has to be released.
+
+**`fills_allocation_guard`**: a sell fill must be covered by the order's allocation. Fills from before 0027 are not
+touched. An application version from before 0027 can therefore no longer record exits, and one from before 0028 no entries: replace all API and worker
+processes together with the migration.
+
+**Numbers.** 0027 was created as 0017 and renamed on 23 December 2026, before it was ever pushed, because PR #10 uses 0017–0026. The content of
+both files was left byte for byte as it was, so their comments still say 0017 for what is now 0027. See
+[next-build-plan](next-build-plan.md) section 7. Both files replace `apply_app_grants()` with the full list of 0015 plus their tables and views. A comment in
+0027 names `trading/sharedBids.ts`; that file is now `trading/sharedBook.ts`.
+
+**`orders.fill_model_version`** (0031): the simulator version an order was authorized under. Required for new orders, immutable, and every fill
+must match it (`orders_fill_model_guard`, `fills_model_guard`). NULL only on orders from before 0031.
+
+## Migration numbers
+
+| Numbers | Branch | Content |
+| --- | --- | --- |
+| 0001–0016 | PR #11 | base of both others |
+| 0017–0026 | PR #10 | crypto fundamentals |
+| 0027, 0028 | `feat/portfolio-breakdown` | shared bids, shared offers |
+| **0029** | `fix/pr10-migrations`, for PR #10 | runtime grants of the merged schema |
+| **0030** | `feat/portfolio-breakdown` | the same function as 0029 |
+| 0031 | `feat/portfolio-breakdown` | execution integrity |
+
+- **Why two grants files.** `apply_app_grants()` revokes everything and grants one complete list, so the last file that replaces it wins. Each
+  branch therefore ends with the same function, holding the list of both; tables that do not exist yet are skipped. Either order of merging
+  gives the same schema and access, without a manual step.
+- **New table?** Add it to the function in a **new** migration, and to the list in `apps/api/test/runtime-grants.test.ts`. That test compares every
+  table, view and column with its intended access, and fails if 0029 and 0030 differ.
+- **Files may arrive late.** The runner applies every missing file in the order of numbers, also below the highest one applied.
+- **Stop the API and workers while migrating**, and start all of them in the new version. Between 0017 (or 0027) and the last grants file, some
+  tables are briefly not accessible.
+- **Versions do not mix.** Tested with processes of the older versions (PR #11, and this branch at 0028):
+
+  | Situation | What happens |
+  | --- | --- |
+  | Older API or worker starts on a newer database | staging and production: it refuses to start (unknown migrations). Local and test: the API refuses, the worker only warns |
+  | Newer API or worker starts on an older database | staging and production: it refuses to start (pending migrations). Local and test: the API migrates first |
+  | Older API and worker left running during the migration | `/health/ready` answers 503. Entries and exits are refused with 503 (`REPORT_PERSISTENCE_FAILED`): no order, fill or ledger row is written. **The process does not stop by itself** |
+  | Order authorized by an older version, executed by a newer one | it expires unfilled and frees its cash |
+
+- **Check a merge** before it happens:
+  `cd apps/api && npx tsx scripts/verify-merge-orders.ts <base> <branch A> <branch B> [--data <database>]… [--data-a <database>]…` with a local
+  `DATABASE_MIGRATION_URL`. It reads the files from the commits and compares new databases, upgrades and both orders. `--data` names a database at
+  the state of the base, `--data-a` one at any state of branch A; only copies are upgraded. For each it compares every earlier row of every table,
+  checks that accounts add up, and verifies every report hash. API tests alter two reports and one position on purpose: they are explained only if
+  the original verifies once exactly that change is undone. Anything else fails.
 
 ## Not yet implemented (deliberately)
 

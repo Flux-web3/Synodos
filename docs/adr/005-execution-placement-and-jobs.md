@@ -1,8 +1,9 @@
 # ADR-005 — Execution placement and durable jobs
 
-**Status:** Proposed (Sprint 0) · amended 22 Nov 2026 (D5) · **amended Build 6 (30 Nov 2026): durable
-paper execution implemented; owner acceptance pending** · 22 Dec 2026: resolution re-check inside the fill
-transaction
+**Status:** **Accepted by the owner, 22 Dec 2026**, as amended in Build 6: paper orders execute as background jobs and
+the API may answer "queued" (202). Accepting it approves neither a merge nor a deployment
+**Earlier:** proposed in Sprint 0 · amended 22 Nov 2026 (D5) · amended 30 Nov 2026 (Build 6: durable paper execution) ·
+22 Dec 2026: resolution re-check inside the fill transaction
 **Traceability:** Platform Architecture 3 Nov §5, §14; SYN-56
 
 ## Decision (current, Build 6)
@@ -31,6 +32,9 @@ transaction
     trouble), it answers 202 and the job stays durable.
 * **Retries:** bounded exponential backoff (5 s … 5 min), at most 5 attempts, then a visible DEAD job. The
   stale-order reconciler then expires the order and releases its reservation.
+* **A killed process is different from a failed attempt.** Its job waits for the lease to end (`WORKER_LEASE_MS`), not
+  for the backoff. With the default lease (60 s, equal to the order deadline) that is too late to fill: the order
+  **expires unfilled**. Details: [paper-loop.md](../paper-loop.md) §2.
 
 ## History
 * **Sprint 0:**
@@ -54,6 +58,7 @@ transaction
   AUTHORIZED is the honest state.
 * **Clients must accept 202** and poll the report. The web app does.
 * **Capacity:** execution capacity is governed by `queue_limits` (`paper:exec`). Its production sizing is an
-  owner decision ([brief](../build6-owner-brief.md)); the default is the `'*'` row.
+  owner decision, taken on 22 Dec 2026: `paper:exec` 8, and `paper:settlement` 2 where a separate worker runs
+  ([handover](../ops/build6-release-handover.md) §3). Nothing has been applied to any environment.
 * **No live path:** live execution still needs a new ADR superseding ADR-010. The no-live-path test asserts
   that only the paper job handler calls the execution port.

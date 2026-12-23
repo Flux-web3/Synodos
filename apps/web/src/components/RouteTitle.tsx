@@ -27,6 +27,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/scalp$/, 'Scalp workspace'],
   [/^\/portfolio$/, 'Portfolio'],
   [/^\/trades$/, 'Trade history'],
+  [/^\/decisions\/[^/]+$/, 'Risk decision'],
   [/^\/reports$/, 'Trade reports'],
   [/^\/reports\/[^/]+$/, 'Trade Decision Report'],
   [/^\/settings$/, 'Settings'],

@@ -1,4 +1,8 @@
-import type { DecisionSnapshot, SignalVersionContent } from '@synodos/domain';
+import {
+  REPORT_SCHEMA_V1,
+  type DecisionSnapshot,
+  type SignalVersionContent,
+} from '@synodos/domain';
 import type { Queryable } from '../db/pool';
 import {
   contentSources,
@@ -17,6 +21,14 @@ import {
 export const WITHHELD =
   '[withheld: current data rights for this signal’s sources do not permit this use]';
 
+/** Checks and limits that quote, or give away, a signal's own figures. */
+export const SIGNAL_CHECKS: ReadonlySet<string> = new Set([
+  'NET_EDGE_ABOVE_FLOOR',
+  'STOP_BELOW_BID',
+  'EXIT_DEPTH_SUFFICIENT',
+  'STOP_LOSS_WITHIN_PLAN',
+]);
+
 export interface SignalRights {
   allowed: boolean;
   uses: RightsUse[];
@@ -26,7 +38,7 @@ export interface SignalRights {
 export async function currentSignalRights(
   q: Queryable,
   at: Date,
-  signal: NonNullable<DecisionSnapshot['signal']>,
+  signal: Pick<NonNullable<DecisionSnapshot['signal']>, 'signalContent' | 'plan'>,
   uses: RightsUse[],
 ): Promise<SignalRights> {
   const content = signal.signalContent as Partial<
@@ -55,6 +67,55 @@ export async function currentSignalRights(
 
 /** Withhold every snapshot field derived from the signal's sources; shapes are kept for clients. */
 export function redactSignalDerived(s: DecisionSnapshot): DecisionSnapshot {
+  if (!s.signal) return s;
+  if (s.schemaVersion === REPORT_SCHEMA_V1) return redactCommon(s);
+  const common = redactCommon(s);
+  const fromSignal = s.estimatedProbability.source === 'SIGNAL_MODEL_EXPERIMENTAL';
+  return {
+    ...common,
+    marketSignals: { momentum: null, volatility: null },
+    // The other side's prices are the venue's own; its probability and EV come from the signal's model.
+    alternativeSide:
+      s.alternativeSide && fromSignal
+        ? { ...s.alternativeSide, probability: null, netEv: null, netEvPerUnit: null }
+        : s.alternativeSide,
+    noTrade: {
+      thresholds: s.noTrade.thresholds.filter((x) => !SIGNAL_CHECKS.has(x.code)),
+    },
+    unavailable: [
+      ...s.unavailable.filter((u) => !u.field.startsWith('marketSignals.')),
+      ...['marketSignals.momentum', 'marketSignals.volatility'].map((field) => ({
+        field,
+        reason: WITHHELD,
+      })),
+      ...(fromSignal
+        ? ['alternativeSide.netEv', 'noTrade.NET_EDGE_ABOVE_FLOOR'].map((field) => ({
+            field,
+            reason: WITHHELD,
+          }))
+        : []),
+      ...s.noTrade.thresholds
+        .filter((x) => x.code !== 'NET_EDGE_ABOVE_FLOOR' && SIGNAL_CHECKS.has(x.code))
+        .map((x) => ({ field: `noTrade.${x.code}`, reason: WITHHELD })),
+    ],
+  };
+}
+
+/** The note of an automated exit quotes the signal's target or stop. */
+export function redactSignalEvents<T extends { event_type: string; payload: unknown }>(
+  events: T[],
+): T[] {
+  return events.map((e) => {
+    const p = e.payload as Record<string, unknown> | null;
+    return e.event_type === 'TradeReportExitRequested' &&
+      typeof p?.initiatedBy === 'string' &&
+      p.initiatedBy.startsWith('system:')
+      ? { ...e, payload: { ...p, note: WITHHELD } }
+      : e;
+  });
+}
+
+function redactCommon<T extends DecisionSnapshot>(s: T): T {
   if (!s.signal) return s;
   return {
     ...s,
@@ -95,7 +156,7 @@ export function redactSignalDerived(s: DecisionSnapshot): DecisionSnapshot {
     risk: {
       ...s.risk,
       checks: s.risk.checks.map((c) =>
-        c.code === 'NET_EDGE_ABOVE_FLOOR' ? { ...c, detail: WITHHELD } : c,
+        SIGNAL_CHECKS.has(c.code) ? { ...c, detail: WITHHELD } : c,
       ),
     },
   };

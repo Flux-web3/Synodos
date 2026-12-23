@@ -122,9 +122,27 @@ const prompts = (page: Page) =>
   page.evaluate(() => (window as unknown as { __prompts: number }).__prompts ?? 0);
 const checkAlerts = (page: Page) =>
   page.evaluate(() => window.dispatchEvent(new Event('synodos:check-alerts')));
+/**
+ * Wait until the notifier has taken its baseline. It announces a completed check only once it has one. A fixed
+ * wait is not enough: on a slow machine the alert is then part of the baseline and, correctly, never announced.
+ */
+const baselineTaken = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const ask = () => window.dispatchEvent(new Event('synodos:check-alerts'));
+        const again = setInterval(ask, 1_000);
+        const seen = () => {
+          clearInterval(again);
+          done();
+        };
+        window.addEventListener('synodos:alerts-updated', seen, { once: true });
+        ask();
+      }),
+  );
 /** Insert an alert after the page baseline, trigger a check, and wait until the browser channel decided. */
 async function deliver(page: Page, address: string, o: { expiresInMs?: number } = {}) {
-  await page.waitForTimeout(300); // let the notifier take its baseline first
+  await baselineTaken(page);
   for (;;) {
     const id = await insertAlert(address, o);
     await expect(async () => {
@@ -300,8 +318,7 @@ test.describe('browser notification permission lifecycle', () => {
     await page.goto('/alerts');
     const tab2 = await ctx.newPage();
     await tab2.goto('/signals');
-    await page.waitForTimeout(500);
-    await tab2.waitForTimeout(100);
+    await Promise.all([baselineTaken(page), baselineTaken(tab2)]);
     const id = await insertAlert(address);
     await expect(async () => {
       await Promise.all([checkAlerts(page), checkAlerts(tab2)]);

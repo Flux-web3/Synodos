@@ -35,6 +35,9 @@ test('closed paper loop: forecast → durable execution → synthetic resolution
   // 1. Forecast at the explicit boundary: recorded once, however often the button is pressed.
   await page.goto(`/probability?marketId=${market}`);
   await expect(page.getByLabel('Limit price')).not.toHaveValue('');
+  // The synthetic price changes every minute. A limit above it keeps the trade possible if that happens here.
+  const ask = Number(await page.getByLabel('Limit price').inputValue());
+  await page.getByLabel('Limit price').fill((ask + 0.05).toFixed(2));
   await page.getByLabel(/Your probability/).fill('0.62');
   await page.getByRole('button', { name: 'Record forecast' }).click();
   await expect(page.getByTestId('forecast-recorded')).toContainText('0.62');

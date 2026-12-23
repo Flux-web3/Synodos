@@ -17,12 +17,14 @@ import {
   PROBABILITY_MODEL_VERSION,
   SCALP_STRATEGY_VERSION,
   signalActionability,
+  scalpConditions,
   signalDedupeKey,
   signalVersionHash,
   thresholdProbability,
   ThresholdTerms,
   BinaryEventTerms,
   type UnderlyingFeatures,
+  VALUE_STOP,
   VALUE_STRATEGY_VERSION,
   venueActionHash,
   type CanonicalMarket,
@@ -85,7 +87,7 @@ export const VALUE_CONFIG = {
   minFillRatio: '0.5',
   minSecondsToResolution: 86_400,
   minSampleSize: 48,
-  stopDistance: '0.10',
+  stopDistance: VALUE_STOP.distance,
 } as const;
 export const SCALP_PLANNED_QUANTITY = '10';
 
@@ -608,43 +610,17 @@ async function scalpCandidate(
     strategyReasonCodes: strategyReasons,
   });
   const venueName = anchor.listing.venueId;
-  const entry: SignalCondition[] = a.entryLimit
-    ? [
-        {
-          kind: 'ASK_AT_OR_BELOW',
-          value: a.entryLimit.toFixed(),
-          text: `Buy ${outcomeId.toUpperCase()} on ${venueName} at or below ${a.entryLimit.toFixed()} (momentum ${a.momentumTicks?.toFixed() ?? '?'} ticks on that venue's own contract path); other venues are evaluated on their own paths`,
-        },
-      ]
-    : [];
-  const exit: SignalCondition[] = a.targetExitPrice
-    ? [
-        {
-          kind: 'BID_AT_OR_ABOVE',
-          value: a.targetExitPrice.toFixed(),
-          text: `Take profit when the ${venueName} bid reaches ${a.targetExitPrice.toFixed()}`,
-        },
-        {
-          kind: 'TIME_ELAPSED',
-          value: String(DEFAULT_SCALP_PARAMS.maxHoldSeconds),
-          text: `Exit after ${DEFAULT_SCALP_PARAMS.maxHoldSeconds / 60} minutes whatever the price`,
-        },
-      ]
-    : [];
-  const invalidation: SignalCondition[] = a.stopExitPrice
-    ? [
-        {
-          kind: 'BID_AT_OR_BELOW',
-          value: a.stopExitPrice.toFixed(),
-          text: `Stop when the ${venueName} bid falls to ${a.stopExitPrice.toFixed()}`,
-        },
-        {
-          kind: 'MOMENTUM_REVERSAL',
-          value: String(DEFAULT_SCALP_PARAMS.triggerTicks),
-          text: 'Invalidated if the contract price path reverses',
-        },
-      ]
-    : [];
+  const { entry, exit, invalidation } = scalpConditions({
+    venueId: venueName,
+    outcomeId,
+    entryLimit: a.entryLimit?.toFixed() ?? null,
+    targetPrice: a.targetExitPrice?.toFixed() ?? null,
+    stopPrice: a.stopExitPrice?.toFixed() ?? null,
+    momentumTicks: a.momentumTicks?.toFixed() ?? null,
+    maxHoldSeconds: DEFAULT_SCALP_PARAMS.maxHoldSeconds,
+    reversalTicks: DEFAULT_SCALP_PARAMS.triggerTicks,
+  });
+  for (const e of entry) e.text += '; other venues are evaluated on their own paths';
   const content: SignalVersionContent = {
     schema: 'signal-version-v1',
     strategy: 'PRICE_SCALP',

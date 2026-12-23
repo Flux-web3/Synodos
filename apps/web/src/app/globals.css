@@ -100,6 +100,11 @@ th.num {
   font-size: 12px;
   word-break: break-all;
 }
+/* Names, not ids: they may break after a hyphen, and the column is at least as wide as the longest part. */
+.mono-words {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -241,6 +246,11 @@ main:focus {
   align-items: center;
   flex-wrap: wrap;
 }
+/* A market id has no place to break. */
+.row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .kpi-label {
   font-size: 12px;
   color: var(--muted);
@@ -252,7 +262,7 @@ main:focus {
 }
 .kv {
   display: grid;
-  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 4px 16px;
   margin: 0;
 }
@@ -261,6 +271,8 @@ main:focus {
 }
 .kv dt {
   color: var(--muted);
+  min-width: 8rem;
+  overflow-wrap: anywhere;
 }
 .kv dd {
   margin: 0;
@@ -282,6 +294,10 @@ main:focus {
   letter-spacing: 0.03em;
   border: 1px solid transparent;
   white-space: nowrap;
+}
+/* A long code in a narrow value column wraps instead of widening the page. */
+.kv dd .badge {
+  white-space: normal;
 }
 .badge-paper {
   background: var(--warn-bg);
@@ -600,7 +616,7 @@ input[aria-invalid='true'] {
   .grid-2,
   .grid-3,
   .grid-4 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .content {
     padding: 16px;
@@ -727,4 +743,11 @@ input[aria-invalid='true'] {
     box-shadow: none;
     break-inside: avoid;
   }
+}
+
+.breakdown-nav {
+  margin-bottom: 12px;
+}
+tfoot td {
+  border-top: 2px solid var(--border);
 }

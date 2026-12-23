@@ -167,6 +167,61 @@ export function isMaterialChange(prev: SignalVersionContent, next: SignalVersion
 }
 
 /** Deterministic de-duplication key: one live signal per (strategy, proposition, outcome, window). */
+/**
+ * Entry, exit and stop of a price scalp in words, for ONE venue's own levels. The signal uses its anchor
+ * venue; a position must use the plan it was opened on, never the levels of another venue.
+ */
+export function scalpConditions(a: {
+  venueId: string;
+  outcomeId: string;
+  entryLimit: string | null;
+  targetPrice: string | null;
+  stopPrice: string | null;
+  momentumTicks: string | null;
+  maxHoldSeconds: number;
+  reversalTicks: number;
+}): Pick<SignalVersionContent, 'entry' | 'exit' | 'invalidation'> {
+  return {
+    entry: a.entryLimit
+      ? [
+          {
+            kind: 'ASK_AT_OR_BELOW',
+            value: a.entryLimit,
+            text: `Buy ${a.outcomeId.toUpperCase()} on ${a.venueId} at or below ${a.entryLimit} (momentum ${a.momentumTicks ?? '?'} ticks on that venue's own contract path)`,
+          },
+        ]
+      : [],
+    exit: a.targetPrice
+      ? [
+          {
+            kind: 'BID_AT_OR_ABOVE',
+            value: a.targetPrice,
+            text: `Take profit when the ${a.venueId} bid reaches ${a.targetPrice}`,
+          },
+          {
+            kind: 'TIME_ELAPSED',
+            value: String(a.maxHoldSeconds),
+            text: `Exit after ${a.maxHoldSeconds / 60} minutes whatever the price`,
+          },
+        ]
+      : [],
+    invalidation: a.stopPrice
+      ? [
+          {
+            kind: 'BID_AT_OR_BELOW',
+            value: a.stopPrice,
+            text: `Stop when the ${a.venueId} bid falls to ${a.stopPrice}`,
+          },
+          {
+            kind: 'MOMENTUM_REVERSAL',
+            value: String(a.reversalTicks),
+            text: 'Invalidated if the contract price path reverses',
+          },
+        ]
+      : [],
+  };
+}
+
 export function signalDedupeKey(
   c: Pick<SignalVersionContent, 'strategy' | 'propositionId' | 'outcomeId' | 'expiresAt'>,
 ): string {
