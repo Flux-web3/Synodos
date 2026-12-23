@@ -129,6 +129,9 @@ was missing from the table.)
 day when it is not active. PR #10's untouched base fails in the same way. PR #11 corrected its tests later (`5463fe9` and four more). With those
 tests, all 79 pass on this branch; on the merged code all 91 pass. So expect a red browser job until `main` is merged into PR #10.
 
+**Dependency audit on this branch alone:** fails with 1 critical and 2 high advisories in `cross-spawn` 7.0.6, which only ESLint uses. `main` has them
+too. PR #11 updated it (`8866f31`), so they also go away with that merge; the merged code has 1 low advisory.
+
 Hosted CI has not run.
 
 **New tests:** a right withdrawn while an observation or an event is being written stops that write; six sources that report one event at once make one

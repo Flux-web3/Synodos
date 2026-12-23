@@ -87,8 +87,8 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 
 **C. PR #10**
 1. Push the four commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
-2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job is expected: the
-   branch still has older tests that depend on the time of day ([review](pr10-migration-review.md) section 7).
+2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job and a
+   red dependency audit are expected: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.
 4. CI green on that head; owner review; out of draft; merge commit.
 
