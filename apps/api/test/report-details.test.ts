@@ -15,12 +15,12 @@ import { recordSourcePolicy } from '../src/intel/currentRights';
 import { TradeReportRepository, type EntryReportRecord } from '../src/trading/repository';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
 import {
+  Client,
   exitRequest,
   makeApp,
   PASSWORD,
   probabilityEntry,
   registeredClient,
-  type Client,
   type TestContext,
 } from './helpers';
 import {
@@ -29,6 +29,7 @@ import {
   faults,
   nextMarket,
   now,
+  pausingDb,
   provider,
   resolve,
   setClock,
@@ -180,15 +181,16 @@ const withoutSources = async (patch: Partial<SourceRightsPolicy>, run: () => Pro
     await setSources({});
   }
 };
-const withVenue = async (patch: Json, run: () => Promise<void>) => {
+const withVenue = async (patch: Json, run: () => Promise<void>, venue = 'mock') => {
   const { rows } = await admin.query<{ policy: Json }>(
-    `SELECT policy FROM venue_data_rights_policies WHERE venue_id = 'mock' ORDER BY recorded_at DESC LIMIT 1`,
+    `SELECT policy FROM venue_data_rights_policies WHERE venue_id = $1 ORDER BY recorded_at DESC LIMIT 1`,
+    [venue],
   );
   const put = (policy: Json) =>
     admin.query(
       `INSERT INTO venue_data_rights_policies (policy_id, version, venue_id, status, policy, recorded_at)
-       VALUES ($1, $2, 'mock', $3, $4, clock_timestamp())`,
-      [policy.policyId, policy.version, policy.status, JSON.stringify(policy)],
+       VALUES ($1, $2, $3, $4, $5, clock_timestamp())`,
+      [policy.policyId, policy.version, venue, policy.status, JSON.stringify(policy)],
     );
   await put({ ...rows[0]!.policy, version: randomUUID(), ...patch });
   try {
@@ -482,6 +484,31 @@ describe('what an export contains', () => {
     expect(JSON.stringify(await get(client, '/decisions'))).not.toContain(userId);
   });
 
+  it('withdrawn venue rights hide the momentum and exit levels of a scalp signal', async () => {
+    const { client } = await registeredClient(t.app);
+    await allowScalps(client);
+    const r = await (await fromSignal(client, 'PRICE_SCALP')).post();
+    expect(r.statusCode, r.body).toBe(201);
+    const id = r.json().reportId;
+    const before = (await report(client, id)).preTrade;
+    expect(before.marketSignals.momentum).not.toBeNull();
+    const venue = before.market.venue;
+    await withVenue(
+      { status: 'BLOCKED_BY_TERMS' },
+      async () => {
+        const s = (await report(client, id)).preTrade;
+        expect(s.marketSignals).toEqual({ momentum: null, volatility: null });
+        expect(s.expectedValue.scalp).toBeNull();
+        expect(s.conditions).toMatchObject({ takeProfitPrice: null, stopLossPrice: null });
+        expect(
+          s.unavailable.find((u: Json) => u.field === 'marketSignals.momentum').reason,
+        ).toMatch(/withheld/);
+        expect((await client.get(`/reports/${id}/export.json`)).statusCode).toBe(403);
+      },
+      venue,
+    );
+  });
+
   it('has a fixed set of parts, so a new one cannot appear unnoticed', async () => {
     const { client } = await registeredClient(t.app);
     const id = await buy(client, nextMarket());
@@ -671,6 +698,8 @@ describe('snapshot version 2', () => {
       'expectedValue.scalp.netAtTarget',
       'expectedValue.scalp.immediateExitNet',
       'conditions.takeProfitPrice',
+      'costs.maxLoss',
+      'liquidity.bidsTop',
       'conditions.stopLossPrice',
       'conditions.maxHoldSeconds',
     ]);
@@ -842,6 +871,36 @@ describe('later changes', () => {
     const diff = dec(won.postTrade.realizedPnl).minus(lost.postTrade.realizedPnl);
     expect(toDecimalString(diff)).toBe('6');
     expect(lost.postTrade.settlement.correctionsRealizedPnl).toBe('-6');
+  });
+
+  it('a settlement during the read is either all in the report or not in it at all', async () => {
+    const paused = pausingDb('reports');
+    const reader = await makeApp({ now, provider, universe, env, db: paused.db });
+    try {
+      const { client } = await registeredClient(t.app);
+      const mine = new Client(reader.app);
+      mine.cookie = client.cookie;
+      const market = nextMarket();
+      const id = await buy(client, market);
+      const facts = (r: Body) => [
+        r.report.status,
+        r.postTrade.position.status,
+        r.postTrade.settlement.records.length,
+        r.timeline.some((e: Json) => e.event_type === 'TradeReportSettled'),
+      ];
+      let settled = false;
+      paused.pauseOnce(async () => {
+        await resolve(t, market, 'RESOLVED', 'yes');
+        await settle(t);
+        settled = true;
+      });
+      expect(facts(await report(mine, id))).toEqual(['OPEN', 'OPEN', 0, false]);
+      expect(settled).toBe(true);
+      expect(facts(await report(mine, id))).toEqual(['SETTLED', 'CLOSED', 1, true]);
+    } finally {
+      await reader.close();
+      await paused.end();
+    }
   });
 
   it('v1 and v2 reports together reconcile by portfolio, venue, market, strategy and version', async () => {
