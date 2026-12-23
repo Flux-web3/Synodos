@@ -364,9 +364,17 @@ describe('decision details', () => {
       expect(d.priceDisplay.allowed).toBe(false);
       expect(d.evaluation).toMatchObject({ book: null, probability: null, sizing: null });
       expect(d.inputs.quantity).toBe('5000'); // the user's own words stay
-      expect(d.checks.find((c: Json) => c.code === 'SPREAD_WITHIN_LIMIT').detail).toMatch(
-        /withheld/,
-      );
+      // Every check that quotes a price or a figure from which one follows, and no other.
+      const withheld = d.checks.filter((c: { detail: string }) => /withheld/.test(c.detail));
+      expect(withheld.map((c: Json) => c.code).sort()).toEqual([
+        'CAPITAL_AVAILABLE',
+        'DEPTH_SUFFICIENT',
+        'MARKET_EXPOSURE_LIMIT',
+        'MAX_LOSS_LIMIT',
+        'NET_EDGE_ABOVE_FLOOR',
+        'POSITION_NOTIONAL_LIMIT',
+        'SPREAD_WITHIN_LIMIT',
+      ]);
     });
   });
 });
@@ -635,6 +643,8 @@ describe('what an export contains', () => {
           expect(withheld.map((x: Json) => x.field)).toEqual(
             expect.arrayContaining(['marketSignals.momentum', 'alternativeSide.netEv']),
           );
+          const missing = s.unavailable.map((x: Json) => x.field);
+          expect(missing, 'each missing field is listed once').toEqual([...new Set(missing)]);
           const text = JSON.stringify(body);
           for (const secret of [
             before.alternativeSide.netEv,
