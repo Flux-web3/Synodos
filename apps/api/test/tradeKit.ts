@@ -61,7 +61,13 @@ export const provider = new Proxy(inner, {
         if (f === 'NO_ASKS') return { ...book, asks: [] };
         if (f === 'WRONG_BOOK') return { ...book, outcomeId: 'someone-else' };
         if (f === 'MALFORMED') return { ...book, asks: [{ price: 'NaN', quantity: '1' }] };
-        if (f === 'THIN') return { ...book, bids: [{ price: book.bids[0]!.price, quantity: '1' }] };
+        // A different book is a different snapshot: what was sold on the real one is not taken from it.
+        if (f === 'THIN')
+          return {
+            ...book,
+            snapshotId: `${book.snapshotId}:thin`,
+            bids: [{ price: book.bids[0]!.price, quantity: '1' }],
+          };
         const shift = f === 'STALE' ? -30_001 : f === 'FUTURE' ? 1 : 0;
         const receivedAt = new Date(now().getTime() + shift).toISOString();
         return shift ? { ...book, provenance: { ...book.provenance, receivedAt } } : book;

@@ -15,6 +15,29 @@ describe('MockMarketDataProvider', () => {
   it('passes the provider conformance harness', async () => {
     expect(await checkProviderConformance(provider)).toEqual([]);
   });
+  it('fails conformance when the snapshot id does not identify the book', async () => {
+    // Exits share the bids of one snapshot id, so an id per request would offer the same bids again.
+    let n = 0;
+    const withBook = (change: (n: number) => object) =>
+      new Proxy(provider, {
+        get(target, prop) {
+          if (prop === 'getOrderBook')
+            return async (m: string, o: string) => ({
+              ...(await target.getOrderBook(m, o)),
+              ...change((n += 1)),
+            });
+          const v = Reflect.get(target, prop, target) as unknown;
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+    for (const change of [
+      (k: number) => ({ snapshotId: `request-${k}` }),
+      (k: number) => ({ bids: [{ price: '0.01', quantity: String(k) }] }),
+    ])
+      expect((await checkProviderConformance(withBook(change))).join(' ')).toContain(
+        'snapshot id does not identify the book',
+      );
+  });
   it('labels every datum SYNTHETIC and only describes fictional entities', async () => {
     const markets = await provider.discoverMarkets();
     expect(markets.every((m) => m.provenance.dataClass === 'SYNTHETIC')).toBe(true);

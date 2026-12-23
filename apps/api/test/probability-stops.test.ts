@@ -347,3 +347,81 @@ describe('buyers shared with other positions', () => {
     ).toBe(1);
   });
 });
+
+describe.each(['yes', 'no'] as const)('several stops reached on the same bids (%s)', (outcome) => {
+  it('sells to each buyer once, first opened first, next to a manual exit, and goes on later', async () => {
+    const o = plain(outcome);
+    const stop = stopOf(o);
+    // Positions that earlier tests left in this outcome are sold first.
+    setBook(o, [lv(stop, '100000')], '0.99');
+    await monitor();
+    setBook(o, [lv(bidOf(o))]);
+    const [a, b, c] = [await trader(), await trader(), await trader()];
+    const ids = [await opened(a, o), await opened(b, o), await opened(c, o)];
+    const soldOf = async (id: string) => {
+      const { rows } = await admin.query<{ quantity: string; price: string }>(
+        `SELECT price, quantity FROM fills WHERE report_id = $1 AND side = 'SELL' ORDER BY occurred_at, sequence`,
+        [id],
+      );
+      return rows.map((f) => [dec(f.price).toFixed(), dec(f.quantity).toFixed()]);
+    };
+    const orders = () =>
+      count(
+        admin,
+        `SELECT count(*) AS n FROM orders WHERE side = 'SELL' AND report_id = ANY ($1)`,
+        [ids],
+      );
+
+    setBook(o, [lv(stop, '15'), lv(add(stop, '-0.01'), '500')], '0.99');
+    const manual = await b.post(`/paper/reports/${ids[1]}/exit`, {
+      reason: 'USER_ACTION',
+      quantity: null,
+      limitPrice: stop,
+      timeInForce: 'IOC',
+      idempotencyKey: randomUUID(),
+      note: 'by hand, before the monitor runs',
+    });
+    expect(manual.json().order).toMatchObject({ status: 'FILLED', filledQuantity: '10' });
+    // The monitor sells at the best bid, not below it: 5 are left there, for the position opened first.
+    const first = await monitor();
+    expect(first.errors).toEqual([]);
+    expect(first.exited.filter((x) => ids.includes(x.reportId))).toEqual([
+      { reportId: ids[0], reason: 'STOP_LOSS', status: 'OPEN' },
+      { reportId: ids[2], reason: 'STOP_LOSS', status: 'OPEN' },
+    ]);
+    expect(await Promise.all(ids.map(soldOf))).toEqual([[[stop, '5']], [[stop, '10']], []]);
+    // A second pass in the same minute repeats the same requests: no new orders, nothing more is sold.
+    await monitor();
+    expect(await orders()).toBe(3);
+    expect(await Promise.all(ids.map(soldOf))).toEqual([[[stop, '5']], [[stop, '10']], []]);
+    const r = await report(c, ids[2]!);
+    expect(r.execution.orders.at(-1)).toMatchObject({
+      status: 'CANCELLED',
+      cancel_reason: 'BIDS_TAKEN_BY_OTHER_EXITS',
+    });
+    expect(r.postTrade.realizedPnl).toBe('0');
+    expect((await report(a, ids[0]!)).execution.exit.quantity).toBe('5');
+
+    // The next book: the stop is still reached, so what is left goes to its buyers.
+    const next = add(stop, '-0.01');
+    setBook(o, [lv(next, '100')], '0.99');
+    const later = await monitor();
+    expect(later.exited.map((x) => [x.reportId, x.status])).toEqual(
+      expect.arrayContaining([
+        [ids[0], 'CLOSED'],
+        [ids[2], 'CLOSED'],
+      ]),
+    );
+    expect(await soldOf(ids[0]!)).toEqual([
+      [stop, '5'],
+      [next, '5'],
+    ]);
+    expect(await soldOf(ids[2]!)).toEqual([[next, '10']]);
+    for (const [who, id] of [
+      [a, ids[0]],
+      [b, ids[1]],
+      [c, ids[2]],
+    ] as const)
+      expect((await report(who, id!)).integrity.status).toBe('VERIFIED');
+  });
+});

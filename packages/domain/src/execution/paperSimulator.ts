@@ -1,4 +1,4 @@
-import type { OrderBookSnapshot } from '../contracts/market';
+import type { BookLevel, OrderBookSnapshot } from '../contracts/market';
 import type { OrderCapabilityProfile, OrderRequest } from '../capability/profile';
 import { validateOrderAgainstProfile } from '../capability/profile';
 import { ONE, type Decimal } from '../decimal';
@@ -6,10 +6,14 @@ import type { OrderStatus } from '../orders/stateMachine';
 import { walkBook } from './book';
 import { computeFees, type FeeLine, type FeeSchedule } from './fees';
 
-export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v1';
+/**
+ * v2: a sell is filled only with the bids allocated to it (sharedBids.ts); v1 let every sell use the whole
+ * book again. Buying is the same in both. Fills recorded by v1 keep their version.
+ */
+export const PAPER_FILL_MODEL_VERSION = 'paper-book-walk-v2';
 
 export interface PaperAssumptions {
-  /** Informational: recorded in reports. The snapshot is not advanced in v1. */
+  /** Informational: recorded in reports. The snapshot is not advanced. */
   simulatedLatencyMs: number;
   /** Fraction (0,1] of displayed depth assumed obtainable. */
   depthHaircut: Decimal;
@@ -50,29 +54,40 @@ export class CapabilityRejectedError extends Error {
 /**
  * Deterministic taker simulation against a book snapshot. Same inputs → same output.
  * Supports IOC (remainder cancelled) and FOK (all-or-nothing). Resting orders (GTC/GTD) are not
- * simulated in v1 and are rejected by the paper capability profile.
+ * simulated and are rejected by the paper capability profile.
+ *
+ * A BUY walks the asks of the book. A SELL walks `allocatedBids`, its own part of the shared bids with the
+ * depth haircut already applied; without an allocation it is refused. The book is then only the reference
+ * for slippage and for the reason why less was sold.
  */
 export function simulateTakerOrder(args: {
   order: OrderRequest;
   book: OrderBookSnapshot;
+  /** null for a BUY. */
+  allocatedBids: readonly BookLevel[] | null;
   profile: OrderCapabilityProfile;
   feeSchedule: FeeSchedule;
   assumptions: PaperAssumptions;
 }): SimulationResult {
-  const { order, book, profile, feeSchedule, assumptions } = args;
+  const { order, book, allocatedBids, profile, feeSchedule, assumptions } = args;
   const check = validateOrderAgainstProfile(order, profile);
   if (!check.ok) throw new CapabilityRejectedError(check.violations);
   if (order.timeInForce !== 'IOC' && order.timeInForce !== 'FOK') {
     throw new CapabilityRejectedError(['TIME_IN_FORCE_NOT_SIMULATED']);
   }
-  const levels = order.side === 'BUY' ? book.asks : book.bids;
-  const walk = walkBook(
-    levels,
+  if (order.side === 'SELL' && !allocatedBids)
+    throw new Error('a sell can only be filled with the bids allocated to it');
+  const displayed = walkBook(
+    order.side === 'BUY' ? book.asks : book.bids,
     order.side,
     order.quantity,
     order.limitPrice,
     assumptions.depthHaircut ?? ONE,
   );
+  const walk =
+    order.side === 'BUY'
+      ? displayed
+      : walkBook(allocatedBids!, 'SELL', order.quantity, order.limitPrice);
   const fullyFillable = walk.filledQuantity.equals(order.quantity);
   const base = {
     modelVersion: PAPER_FILL_MODEL_VERSION,
@@ -90,9 +105,11 @@ export function simulateTakerOrder(args: {
       remainingQuantity: order.quantity,
       averagePrice: null,
       slippagePerUnit: null,
-      cancelReason: walk.filledQuantity.isZero()
+      cancelReason: displayed.filledQuantity.isZero()
         ? 'NO_LIQUIDITY_WITHIN_LIMIT'
-        : 'FOK_NOT_FULLY_FILLABLE',
+        : order.timeInForce === 'FOK' && displayed.filledQuantity.lessThan(order.quantity)
+          ? 'FOK_NOT_FULLY_FILLABLE'
+          : 'BIDS_TAKEN_BY_OTHER_EXITS',
     };
   }
 
@@ -104,7 +121,7 @@ export function simulateTakerOrder(args: {
     fees: computeFees(feeSchedule, 'TAKER', s.price, s.quantity),
   }));
   const avg = walk.averagePrice!;
-  const best = walk.bestPrice!;
+  const best = displayed.bestPrice!;
   const slippage = order.side === 'BUY' ? avg.minus(best) : best.minus(avg);
   const statusPath: OrderStatus[] = ['SUBMITTING'];
   if (fills.length > 1 || !fullyFillable) statusPath.push('PARTIALLY_FILLED');

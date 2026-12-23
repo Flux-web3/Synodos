@@ -1,5 +1,6 @@
 import {
   dec,
+  type BookLevel,
   type PortfolioInput,
   type RiskPolicy,
   type VenueDataRightsPolicy,
@@ -8,6 +9,7 @@ import {
 import { withSnapshot, type Db } from '../db/pool';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { getPortfolio, loadRiskPolicy, type PortfolioRow } from '../trading/repository';
+import { recentlyTakenBids } from '../trading/sharedBids';
 import {
   REPORT_FACTS_COLUMNS,
   REPORT_FACTS_SQL,
@@ -29,6 +31,8 @@ export interface PortfolioFacts {
   snapshotAt: Date;
   accounting: Omit<PortfolioInput, 'valuations'>;
   openPositions: OpenPositionDetail[];
+  /** Already used bids by snapshot id (`recentlyTakenBids`). */
+  takenBids: Map<string, BookLevel[]>;
   recentLedger: Record<string, unknown>[];
   riskPolicy: RiskPolicy;
   rights: VenueDataRightsPolicy | null;
@@ -76,6 +80,7 @@ export async function readPortfolioFacts(
         WHERE p.portfolio_id = $1 AND p.quantity > 0 ORDER BY p.opened_at DESC, p.id`,
       [portfolio.id],
     );
+    const takenBids = await recentlyTakenBids(tx, portfolio.id, openPositions);
     const { rows: recentLedger } = await tx.query(
       `SELECT id, entry_type, fee_type, amount, realized_pnl, currency, report_id, memo, created_at FROM ledger_entries
         WHERE portfolio_id = $1 ORDER BY id DESC LIMIT 50`,
@@ -100,6 +105,7 @@ export async function readPortfolioFacts(
         reports: reports.map(toReportFacts),
       },
       openPositions,
+      takenBids,
       recentLedger,
       riskPolicy,
       rights,

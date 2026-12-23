@@ -1,6 +1,7 @@
 import {
   dec,
   simulateTakerOrder,
+  type BookLevel,
   type FeeSchedule,
   type OrderBookSnapshot,
   type OrderCapabilityProfile,
@@ -27,6 +28,8 @@ export interface ExecutionPort {
   execute(args: {
     order: OrderRequest;
     book: OrderBookSnapshot;
+    /** For a SELL: the part of the shared bids it was allocated when it was authorized. */
+    allocatedBids: readonly BookLevel[] | null;
     profile: OrderCapabilityProfile;
     feeSchedule: FeeSchedule;
   }): Promise<SimulationResult>;
@@ -38,6 +41,7 @@ export class PaperExecutionEngine implements ExecutionPort {
   async execute(args: {
     order: OrderRequest;
     book: OrderBookSnapshot;
+    allocatedBids: readonly BookLevel[] | null;
     profile: OrderCapabilityProfile;
     feeSchedule: FeeSchedule;
   }): Promise<SimulationResult> {

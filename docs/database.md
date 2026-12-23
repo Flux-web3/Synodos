@@ -194,6 +194,26 @@ Design and accounting equations: [paper-loop.md](paper-loop.md).
 - Positions stay final once CLOSED (`positions_guard`): a settlement correction never edits a position; it
   posts a compensating ledger entry and a `CORRECTION` record.
 
+## Shared buyers of simulated exits (migration 0017)
+
+Rule and algorithm: [ADR-007](adr/007-paper-fill-model.md), fill model v2.
+
+**`exit_bid_allocations`**
+- Which bids an exit was given: one row per order, snapshot and price. Append-only (row trigger, TRUNCATE guard, no
+  UPDATE/DELETE grant).
+- `exit_bid_allocations_guard` takes the lock of the snapshot and refuses a row that goes beyond the displayed bid less what
+  is taken, or whose order is not an AUTHORIZED sell on the same market outcome.
+
+**`taken_bids`** (view): sell fills, plus the allocations of orders in AUTHORIZED, SUBMITTING or UNKNOWN. An order that ends
+leaves the view with its status; nothing has to be released.
+
+**`fills_allocation_guard`**: a sell fill must be covered by the order's allocation. Fills from before 0017 are not
+touched. An application version from before 0017 can therefore no longer record exits: replace all API and worker
+processes together with the migration.
+
+**Number.** 0017 follows the rule in [next-build-plan](next-build-plan.md) section 7: this build merges first, and PR #10 moves its
+own 0017–0026. The file replaces `apply_app_grants()` with the full list of 0015 plus the new table and view.
+
 ## Not yet implemented (deliberately)
 
 - PostgreSQL RLS policies / a Supabase-specific tenancy layer (pending DEC-011, ADR-004 and a deployed

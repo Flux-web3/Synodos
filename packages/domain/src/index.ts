@@ -3,6 +3,7 @@ export * from './contracts/index';
 export * from './execution/fees';
 export * from './execution/book';
 export * from './execution/ev';
+export * from './execution/sharedBids';
 export * from './execution/paperSimulator';
 export * from './portfolio/position';
 export * from './portfolio/breakdown';

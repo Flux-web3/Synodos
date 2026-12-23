@@ -79,6 +79,10 @@ DECLARE
     'TRUNCATE market_settlements',
     'UPDATE trade_reports SET forecast_id = forecast_id WHERE false',
     'UPDATE positions SET report_id = report_id WHERE false',
+    -- 0017: which bids an exit was given is append-only.
+    'UPDATE exit_bid_allocations SET quantity = quantity WHERE false',
+    'DELETE FROM exit_bid_allocations WHERE false',
+    'TRUNCATE exit_bid_allocations',
     'INSERT INTO market_resolution_events (event_id, market_id, status, outcome_id, source, data_class, evidence_ref, dedupe_key, recorded_by, resolved_at) VALUES (gen_random_uuid(), ''neg'', ''VOID'', NULL, ''VENUE'', ''VENUE_API'', ''x'', ''neg-probe'', ''x'', now())',
     'INSERT INTO user_forecasts (id, user_id, idempotency_key, market_id, outcome_id, probability_yes, probability_no, forecast_type, source, model_id, model_version, request_hash, category, horizon_seconds, data_class, created_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ''neg'', ''yes'', ''NaN'', 0, ''USER_ESTIMATE'', ''PAPER_ENTRY'', ''m'', ''1'', repeat(''a'', 64), ''x'', 1, ''SYNTHETIC'', now(), now() + interval ''1 hour'')',
     'INSERT INTO user_forecasts (id, user_id, idempotency_key, market_id, outcome_id, probability_yes, probability_no, forecast_type, source, model_id, model_version, request_hash, category, horizon_seconds, data_class, created_at, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ''neg'', ''yes'', 0.3, 0.6, ''USER_ESTIMATE'', ''PAPER_ENTRY'', ''m'', ''1'', repeat(''a'', 64), ''x'', 1, ''SYNTHETIC'', now(), now() + interval ''1 hour'')',

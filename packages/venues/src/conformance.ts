@@ -64,6 +64,15 @@ export async function checkProviderConformance(provider: MarketDataProvider): Pr
       failures.push(`${market.marketId}: profile family mismatch`);
     for (const outcome of market.outcomes) {
       const book = await provider.getOrderBook(market.marketId, outcome.outcomeId);
+      // Exits share the bids of one snapshot id (ADR-007). A new id for the same book would offer its bids
+      // again; one id for two books would mix up theirs.
+      const again = await provider.getOrderBook(market.marketId, outcome.outcomeId);
+      const contents = (b: OrderBookSnapshot) =>
+        JSON.stringify([b.provenance.sequence, b.bids, b.asks]);
+      if ((again.snapshotId === book.snapshotId) !== (contents(again) === contents(book)))
+        failures.push(
+          `${market.marketId}/${outcome.outcomeId}: snapshot id does not identify the book`,
+        );
       if (!OrderBookSnapshot.safeParse(book).success) {
         failures.push(`${market.marketId}/${outcome.outcomeId}: invalid book`);
         continue;

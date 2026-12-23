@@ -15,6 +15,7 @@ import { AppError } from '../errors';
 import { markView, valuePositions, type OpenPositionRow } from '../portfolio/valuation';
 import { loadDataRightsPolicy } from '../trading/referenceData';
 import { loadRiskPolicy } from '../trading/repository';
+import { recentlyTakenBids } from '../trading/sharedBids';
 import { toCsv } from './csv';
 import { readHistoryExport, type HistoryFilter, type HistoryItem } from './history';
 import {
@@ -52,6 +53,7 @@ export class ReportService {
     const valued = await valuePositions(
       { provider: this.provider, timeoutMs: this.providerTimeoutMs, now: this.now },
       valuation.held,
+      valuation.takenBids,
       valuation.rights,
       valuation.policy,
     );
@@ -300,6 +302,7 @@ export class ReportService {
     return {
       held,
       open,
+      takenBids: await recentlyTakenBids(tx, r.portfolio_id, held),
       rights: await loadDataRightsPolicy(tx, this.provider.venue),
       policy: await loadRiskPolicy(tx, userId),
     };

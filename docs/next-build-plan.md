@@ -107,7 +107,7 @@ Tests are in `apps/api/test/` unless a path is given.
 | **Realized P&L** | Sum of `ledger_entries.realized_pnl`: sale proceeds and settlement payouts, less exit fees, less the released cost including its entry fees, plus corrections. Net of fees |
 | **Open position** | A position with quantity above zero, whatever the report status. A disputed market or a partial exit leaves it open |
 | **Open cost basis** | Sum of `cost_basis` over open positions. Includes their entry fees |
-| **Sale value** | What an open position would bring now: sold into the current bids, less exit fees, to 10 decimals, half-even. **Positions in the same market outcome share its bids:** their combined quantity is sold once and the proceeds are split by quantity, exactly and independent of order |
+| **Sale value** | What an open position would bring now: sold into the current bids, less exit fees, to 10 decimals, half-even. **Positions in the same market outcome share its bids:** their combined quantity is sold once and the proceeds are split by quantity, exactly and independent of order. Bids that exits already used on the same order book are gone ([ADR-007](adr/007-paper-fill-model.md), v2) |
 | **Unrealized P&L** | Sale value − open cost basis. Always an estimate |
 | **Net P&L** | Realized + unrealized. **Nothing else is added or subtracted** |
 
@@ -122,7 +122,7 @@ A required price is **missing** when, for any open position:
 - the order book or the fee schedule cannot be read in time;
 - the price is older than `maxQuoteAgeMs` in the user's risk policy, or has a time in the future;
 - the venue's data rights do not allow display;
-- the book has no bids at all.
+- the book has no bids at all, or earlier exits used all of them.
 
 | Level | Unrealized and net |
 | --- | --- |

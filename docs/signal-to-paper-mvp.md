@@ -130,6 +130,8 @@ to 0.05 a stop 2 ticks under the bid would sell on noise and change the planned 
     already holds or has ordered in that outcome;
   - `STOP_LOSS_WITHIN_PLAN`: `average entry price − stop ≥ 0.10 + 1 tick`. The entry limit follows from the edge and can
     be far above the ask, so without this check the loss down to the frozen stop could be several times the planned one.
+  These checks read the bids the book displays, also if exits already used some of them on this snapshot: the stop would
+  be sold on a later book. Only the execution of an exit allocates bids.
 - A plan made by v1 is refused (`SUPERSEDED_STRATEGY`) until the next pass replaces it.
 - A manual Probability trade has no stop price. Nothing is checked or claimed about one.
 
@@ -358,6 +360,10 @@ rights at all. A policy that expired or was restricted after generation therefor
    - RISK_CONTROL (cancelled / kill switch) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
      or TAKE_PROFIT) > TIME_EXIT > SIGNAL_REVERSAL (scalp).
    - It exits at the current bid, IOC, with deterministic idempotency keys.
+   - Positions are taken by opening time. Exits on one order book, automatic and manual, share its bids: each bid is sold
+     to once ([ADR-007](adr/007-paper-fill-model.md), fill model v2). What is not sold stays open and is tried again
+     the next minute, on the next book. An exit is never recorded as filled for contracts that had no buyer.
+   - The limit is the best bid. If earlier exits took it, this exit sells nothing now, even if lower bids are left.
    - Exits are **system-attributed**: report event actor `system:exit-monitor`, audit actor SYSTEM
      with no user id.
 6. Settlement (`SETTLE_PROPOSITIONS`) runs after the observation instant plus a 5-min finality delay:

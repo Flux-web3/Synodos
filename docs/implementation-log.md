@@ -710,8 +710,34 @@ The owner accepted the portfolio breakdown and the Probability report. The Scalp
   them Probability v1 trades, were opened by the new code on the same database: same content, hash check and page text.
 - **Tests that had to change.** `rights-current.test.ts` and three browser tests entered a plan after its price had risen;
   the refusal is right. They now enter while the price is still the plan's. No check was loosened.
-- **Known limit, not changed:** the paper simulator fills every order on the whole snapshot. Two positions sold on the same
+- **Known limit then, fixed next (see the next section):** the paper simulator fills every order on the whole snapshot. Two positions sold on the same
   snapshot can both be filled by the same bids, so realized exits can be too good when the bids are thin. Tried: two
   positions of 10, bids for 10 in total; both exits filled 10, while the valuation gave each 5 and marked it partial. The portfolio
   valuation does not do this: it sells all positions of an outcome once. Correcting the simulator is a change of the fill
   model (`paper-book-walk-v1`) and is open for the owner.
+
+## 23 December 2026: one bid is sold to once (fill model v2, local)
+
+- **Defect.** Every simulated exit walked the whole order book. On the code before this change, two exits of 10 on bids for 10
+  sold 20, within one portfolio and between two. In the running application, `e01b16a` sold 272 contracts to a bid for 136.
+- **Fix.** Exits get their part of the bids when they are authorized, under a lock per snapshot, and are filled with that part
+  only. Rule, algorithm, release and limits: [ADR-007](adr/007-paper-fill-model.md). Tables and guards: [database](database.md)
+  (migration 0017). The portfolio valuation leaves out the bids that exits already used.
+- **Paths.** Manual, stop, target, time, invalidation and risk exits all use `PaperTradingService.exit` and the same job.
+  Settlement needs no buyers.
+- **Crash and retry.** A repeated request returns the first result. A repeated job, a killed worker or a cut connection sells
+  nothing twice. An exit that expires, fails or rolls back frees its bids with the status change, once.
+- **Unchanged.** Stop rules, the 0.10 loss limit, scalp distances, fees, limits and price order.
+- **Old records.** 13 reports and 17 v1 fills written by `e01b16a`, with Probability, Scalp, settled, corrected and void
+  trades: all rows were identical after the migration, all hashes verified, and report content and P&L were the same. Only the
+  current estimate of two open positions had moved with the market.
+- **Evidence.** `packages/domain/test/shared-bids.test.ts` (three properties on 2,000 generated books each),
+  `apps/api/test/shared-buyers.test.ts`, `apps/api/test/probability-stops.test.ts` ("several stops reached on the same bids").
+  33 deliberate faults: the first run caught 31 of 32. Removing the lock survived, because exits of one market also meet
+  at its row. Two tests of the locks were added; with them that fault and one new fault (no lock in the database guard) are caught.
+- **Local checks:** format, lint, type check and build pass; 318 unit, 417 API, 26 script and 88 browser tests pass, none skipped;
+  `verify-lockdown.sql` and `verify-runtime-negative.sql` pass. Hosted CI has not run (GitHub billing).
+- **Open, not changed:**
+  - Entries on one snapshot can still be filled by the same *sellers*. The same defect exists on the buying side.
+  - The capability profile of the mock venue still names `paper-book-walk-v1` in its source reference; it is a frozen version.
+  - Users share buyers within a snapshot (see ADR-007). The owner has not confirmed this scope.

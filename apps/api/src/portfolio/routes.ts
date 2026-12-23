@@ -49,6 +49,7 @@ export function registerPortfolioRoutes(
     const valued = await valuePositions(
       { provider, timeoutMs, now },
       openPositions,
+      facts.takenBids,
       facts.rights,
       facts.riskPolicy,
     );

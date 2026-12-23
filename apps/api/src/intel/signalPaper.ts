@@ -288,7 +288,7 @@ export async function monitorPaperExits(d: {
        JOIN trade_reports r ON r.id = l.report_id AND r.status = 'OPEN'
        JOIN signal_venue_actions a ON a.action_id = l.action_id
        JOIN signals s ON s.signal_id = l.signal_id
-      ORDER BY p.opened_at`,
+      ORDER BY p.opened_at, p.report_id`,
   );
   const res: ExitMonitorResult = { checked: rows.length, exited: [], errors: [] };
   for (const r of rows) {

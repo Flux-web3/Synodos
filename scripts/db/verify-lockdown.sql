@@ -197,7 +197,9 @@ FROM unnest(ARRAY['audit_events', 'trade_decisions', 'trade_report_versions', 't
                   -- 0014
                   'queue_limit_events',
                   -- 0015
-                  'user_forecasts', 'market_resolution_events', 'market_settlements']) t
+                  'user_forecasts', 'market_resolution_events', 'market_settlements',
+                  -- 0017
+                  'exit_bid_allocations']) t
 WHERE to_regclass('public.' || t) IS NOT NULL
   AND (has_any_column_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE')
        OR has_table_privilege(:'runtime_role', ('public.' || t)::regclass, 'UPDATE'));

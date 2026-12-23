@@ -2,8 +2,10 @@ import {
   combineRightsDecisions,
   dec,
   evaluateDataRights,
+  remainingBids,
   toDecimalString,
   valueSharedPositions,
+  type BookLevel,
   type FeeSchedule,
   type OrderBookSnapshot,
   type PositionState,
@@ -57,12 +59,14 @@ function mayShow(policy: VenueDataRightsPolicy | null, provider: MarketDataProvi
 
 /**
  * Values open positions at current bids. `positions` must hold EVERY open position of the portfolio in the
- * outcomes it contains: they share one order book and its bids are counted once. A failed, stale or
+ * outcomes it contains: they share one order book and its bids are counted once. Bids that recorded exits
+ * already used (`taken`, by snapshot id) are gone here as they are for the next exit. A failed, stale or
  * unlicensed price is UNAVAILABLE with a reason, never zero.
  */
 export async function valuePositions(
   deps: { provider: MarketDataProvider; timeoutMs: number; now: () => Date },
   positions: readonly OpenPositionRow[],
+  taken: ReadonlyMap<string, readonly BookLevel[]>,
   rights: VenueDataRightsPolicy | null,
   policy: Pick<RiskPolicy, 'maxQuoteAgeMs'>,
 ): Promise<Map<string, ValuedPosition>> {
@@ -108,7 +112,10 @@ export async function valuePositions(
       try {
         valuations = valueSharedPositions(
           held.map((p) => ({ id: p.report_id, quantity: dec(p.quantity) })),
-          { bids: q.book.bids, receivedAt: q.book.provenance.receivedAt },
+          {
+            bids: remainingBids(q.book.bids, taken.get(q.book.snapshotId) ?? []),
+            receivedAt: q.book.provenance.receivedAt,
+          },
           q.fees,
           { now, maxQuoteAgeMs: policy.maxQuoteAgeMs },
         );
