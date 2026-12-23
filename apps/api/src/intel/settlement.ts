@@ -26,6 +26,7 @@ import {
 import { audit } from '../audit';
 import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
+import { executionModelSql } from '../portfolio/reportFacts';
 import { appendReportEvent } from '../trading/repository';
 import { insertProposition, loadSourcePolicy } from './catalog';
 import type { IntelUniverse } from './universe';
@@ -458,16 +459,18 @@ export async function performance(db: Db, userId: string) {
   const { rows: paper } = await db.query<{
     strategy: string;
     status: string;
+    model: string | null;
     n: string;
     realized: string | null;
   }>(
-    `SELECT s.strategy, r.status, count(*)::text AS n, sum(COALESCE(ps.realized_pnl, p.realized_pnl))::text AS realized
+    `SELECT s.strategy, r.status, ${executionModelSql('r.id', 'v.snapshot')} AS model, count(*)::text AS n, sum(COALESCE(ps.realized_pnl, p.realized_pnl))::text AS realized
        FROM signal_paper_links l JOIN signals s ON s.signal_id = l.signal_id
        JOIN trade_reports r ON r.id = l.report_id
+       LEFT JOIN trade_report_versions v ON v.report_id = r.id AND v.version = 1
        LEFT JOIN positions p ON p.report_id = l.report_id
        LEFT JOIN paper_settlements ps ON ps.report_id = l.report_id
       WHERE l.user_id = $1
-      GROUP BY s.strategy, r.status ORDER BY s.strategy, r.status`,
+      GROUP BY 1, 2, 3 ORDER BY 1, 3, 2`,
     [userId],
   );
   return {
@@ -488,6 +491,7 @@ export async function performance(db: Db, userId: string) {
     paper: paper.map((p) => ({
       strategy: p.strategy,
       status: p.status,
+      executionModel: p.model,
       count: Number(p.n),
       realizedPnl: p.realized ?? '0',
     })),

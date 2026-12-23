@@ -4,7 +4,14 @@ import Link from 'next/link';
 import { Fragment, useState } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { PortfolioBreakdown } from '@/components/PortfolioBreakdown';
-import { EmptyState, ErrorNotice, Kpi, Loading, TableScroll } from '@/components/ui';
+import {
+  EmptyState,
+  ErrorNotice,
+  ExecutionModelsNotice,
+  Kpi,
+  Loading,
+  TableScroll,
+} from '@/components/ui';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
 import { coverageText, totalText, unpricedText } from '@/lib/portfolio';
 import type { Portfolio } from '@/lib/types';
@@ -30,6 +37,9 @@ export default function PortfolioPage() {
         <Loading />
       ) : p ? (
         <>
+          <ExecutionModelsNotice m={p.executionModels}>
+            “Simulator version” below shows each on its own.
+          </ExecutionModelsNotice>
           <div className="grid grid-4">
             <Kpi label="Paper cash" value={money(p.cash)} />
             <Kpi

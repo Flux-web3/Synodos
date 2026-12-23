@@ -29,7 +29,12 @@ const figures = (f: FigureSet) => ({
   corrections: toDecimalString(f.corrections),
   openCostBasis: toDecimalString(f.openCostBasis),
 });
-const group = (g: BreakdownGroup) => ({ key: g.key, label: g.label, ...figures(g) });
+const group = (g: BreakdownGroup) => ({
+  key: g.key,
+  label: g.label,
+  executionModels: g.executionModels,
+  ...figures(g),
+});
 
 export function registerPortfolioRoutes(
   app: FastifyInstance,
@@ -86,6 +91,7 @@ export function registerPortfolioRoutes(
       feesPaid: total.feesPaid,
       corrections: total.corrections,
       netPnl: total.netPnl,
+      executionModels: result.executionModels,
       unrealizedPnl: {
         value: total.unrealizedPnl,
         complete: totals.unpriced === 0,
@@ -101,6 +107,7 @@ export function registerPortfolioRoutes(
           venue: result.venue.map(group),
           market: result.market.map(group),
           strategy: result.strategy.map((s) => ({ ...group(s), versions: s.versions.map(group) })),
+          executionModel: result.executionModel.map(group),
         },
       }),
     };

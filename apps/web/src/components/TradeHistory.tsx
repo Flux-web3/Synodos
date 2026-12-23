@@ -3,10 +3,10 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { LoadMore } from '@/components/Paging';
 import { ReportTable } from '@/components/ReportTable';
-import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
+import { EmptyState, ErrorNotice, ExecutionModelsNotice, Loading } from '@/components/ui';
 import { money, signClass } from '@/lib/format';
 import { HISTORY_FILTERS, NO_FILTERS, RESULT_TEXT, historyQuery } from '@/lib/history';
-import type { HistoryFacets, HistoryTotals, ReportListItem } from '@/lib/types';
+import type { ExecutionModels, HistoryFacets, HistoryTotals, ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 import { usePaged } from '@/lib/usePaged';
 
@@ -72,6 +72,9 @@ function Results({ query }: { query: string }) {
   return (
     <section className="card" aria-label="Matching trades">
       <ErrorNotice error={error} />
+      <ExecutionModelsNotice m={meta.executionModels as ExecutionModels | undefined}>
+        Filter by simulator version to see one at a time.
+      </ExecutionModelsNotice>
       {totals && <Totals t={totals} />}
       {!totals ? (
         loading && <Loading />
@@ -139,6 +142,13 @@ export function TradeHistory() {
             options={facets?.strategy.find((s) => s.id === filters.strategy)?.versions ?? []}
             disabled={!filters.strategy}
             onChange={set('strategyVersion')}
+          />
+          <Select
+            id="f-model"
+            text="Simulator version"
+            value={filters.executionModel}
+            options={facets?.executionModel ?? []}
+            onChange={set('executionModel')}
           />
           {HISTORY_FILTERS.map(([k, text, options]) => (
             <Select

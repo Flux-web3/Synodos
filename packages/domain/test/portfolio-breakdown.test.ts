@@ -45,6 +45,7 @@ function rng(seed: number) {
   };
 }
 
+const [V1, V3] = ['paper-book-walk-v1', 'paper-book-walk-v3'] as const;
 const facts = (o: Partial<ReportFacts> & { reportId: string }): ReportFacts => ({
   status: 'OPEN',
   venueId: 'v1',
@@ -52,6 +53,7 @@ const facts = (o: Partial<ReportFacts> & { reportId: string }): ReportFacts => (
   marketLabel: 'Market 1',
   strategyId: 's1',
   strategyVersion: '1',
+  executionModel: 'paper-book-walk-v3',
   ledgerAmount: ZERO,
   ledgerRealized: ZERO,
   ledgerFees: ZERO,
@@ -512,6 +514,23 @@ describe('unattributed amounts', () => {
   });
 });
 
+describe('execution models', () => {
+  it('a trade that was never filled has no result, so its model makes nothing incomparable', () => {
+    const p = computePortfolio(
+      input([
+        open('a', '1', { executionModel: V3 }),
+        facts({ reportId: 'b', status: 'UNFILLED', executionModel: V1 }),
+      ]),
+    );
+    expect(p.executionModels.comparable).toBe(true);
+    expect(p.venue[0]!.executionModels).toEqual([V3]);
+    expect(p.executionModel.map((g) => [g.key, g.reports, g.executionModels])).toEqual([
+      [V1, 1, []],
+      [V3, 1, [V3]],
+    ]);
+  });
+});
+
 describe('versions', () => {
   it('the same version text in two strategies stays separate', () => {
     const p = computePortfolio(
@@ -572,9 +591,13 @@ describe('property: 1,000 generated portfolios reconcile exactly', () => {
       won: 0,
       lost: 0,
       exits: 0,
+      comparable: 0,
+      incomparable: 0,
     };
     for (let seed = 1; seed <= 1000; seed += 1) {
       const r = rng(seed);
+      const model = rng(seed + 1_000_000);
+      const old = model(3) > 0;
       const reports: ReportFacts[] = [];
       const valuations: Record<string, PositionValuation> = {};
       let expectedNet: Decimal | null = ZERO;
@@ -634,6 +657,7 @@ describe('property: 1,000 generated portfolios reconcile exactly', () => {
           marketId: `m${r(5)}`,
           strategyId: `s${r(3)}`,
           strategyVersion: `${r(3)}`,
+          executionModel: old ? [V1, V3, `${V1} + ${V3}`, null][model(4)]! : V3,
           ledgerAmount: cash,
           ledgerRealized: pos.realizedPnl.plus(corrections),
           ledgerFees: pos.feesPaid,
@@ -680,9 +704,25 @@ describe('property: 1,000 generated portfolios reconcile exactly', () => {
       const i = input(reports, valuations);
       const p = computePortfolio(i);
       const totals = plain(resum([p.totals]));
-      for (const dim of [p.venue, p.market, p.strategy]) {
+      for (const dim of [p.venue, p.market, p.strategy, p.executionModel]) {
         expect(plain(resum(dim)), `seed ${seed}`).toEqual(totals);
       }
+      // No figure of old and new results without saying so, and no result under another model's name.
+      const modelsIn = (xs: ReportFacts[]) =>
+        [...new Set(xs.flatMap((x) => x.executionModel?.split(' + ') ?? []))].sort();
+      for (const g of p.venue)
+        expect(g.executionModels).toEqual(modelsIn(reports.filter((x) => x.venueId === g.key)));
+      for (const g of p.executionModel) {
+        const own = reports.filter((x) => x.executionModel === g.key);
+        expect([g.reports, g.executionModels]).toEqual([own.length, modelsIn(own)]);
+        expect(g.realized.equals(own.reduce((n, x) => n.plus(x.ledgerRealized), ZERO))).toBe(true);
+      }
+      const onlyNew = reports.every((x) => x.executionModel === V3);
+      expect([p.executionModels.comparable, p.executionModels.note === null]).toEqual([
+        onlyNew,
+        onlyNew,
+      ]);
+      seen[onlyNew ? 'comparable' : 'incomparable'] += 1;
       for (const s of p.strategy)
         expect(plain(resum(s.versions)), `seed ${seed} ${s.key}`).toEqual(plain(resum([s])));
       expect(p.totals.net === null, `seed ${seed}`).toBe(expectedNet === null);

@@ -9,6 +9,7 @@ import {
 import { withTimeout, type MarketDataProvider } from '@synodos/venues';
 import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
+import { executionModelSql } from '../portfolio/reportFacts';
 
 /**
  * Signal & forecast evaluation (SYN-86 / SYN-24; Workstream H).
@@ -463,6 +464,7 @@ export async function evaluationReport(
 export async function paperExecutionReport(q: Queryable, userId: string) {
   const { rows } = await q.query<{
     strategy: string;
+    model: string | null;
     report_id: string;
     status: string;
     limit_price: string | null;
@@ -475,7 +477,7 @@ export async function paperExecutionReport(q: Queryable, userId: string) {
     opened_at: Date | null;
     closed_at: Date | null;
   }>(
-    `SELECT s.strategy, r.id AS report_id, r.status,
+    `SELECT s.strategy, r.id AS report_id, r.status, ${executionModelSql('r.id', 'v.snapshot')} AS model,
             eo.limit_price::text, eo.quantity::text AS requested, eo.filled_quantity::text AS filled, eo.average_fill_price::text AS avg_fill,
             (SELECT o2.average_fill_price::text FROM orders o2 WHERE o2.report_id = r.id AND o2.purpose = 'EXIT' AND o2.average_fill_price IS NOT NULL ORDER BY o2.created_at DESC LIMIT 1) AS exit_avg,
             (SELECT COALESCE(-SUM(le.amount), 0)::text FROM ledger_entries le WHERE le.report_id = r.id AND le.entry_type = 'FEE') AS fees,
@@ -483,6 +485,7 @@ export async function paperExecutionReport(q: Queryable, userId: string) {
        FROM signal_paper_links l
        JOIN signals s ON s.signal_id = l.signal_id
        JOIN trade_reports r ON r.id = l.report_id
+       LEFT JOIN trade_report_versions v ON v.report_id = r.id AND v.version = 1
        LEFT JOIN LATERAL (SELECT * FROM orders o WHERE o.report_id = r.id AND o.purpose = 'ENTRY' ORDER BY o.created_at LIMIT 1) eo ON true
        LEFT JOIN positions p ON p.report_id = r.id
        LEFT JOIN paper_settlements ps ON ps.report_id = r.id
@@ -490,9 +493,14 @@ export async function paperExecutionReport(q: Queryable, userId: string) {
       ORDER BY COALESCE(p.closed_at, r.closed_at, l.created_at)`,
     [userId],
   );
-  const byStrategy = new Map<string, typeof rows>();
-  for (const r of rows) byStrategy.set(r.strategy, [...(byStrategy.get(r.strategy) ?? []), r]);
-  return [...byStrategy.entries()].map(([strategy, g]) => {
+  // Never one figure for results of different versions of the simulator (ADR-007).
+  const cohorts = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const key = JSON.stringify([r.strategy, r.model]);
+    cohorts.set(key, [...(cohorts.get(key) ?? []), r]);
+  }
+  return [...cohorts.values()].map((g) => {
+    const { strategy, model } = g[0]!;
     const fillRatios = g
       .filter((x) => x.requested && x.filled !== null)
       .map((x) => dec(x.filled!).dividedBy(x.requested!));
@@ -518,8 +526,10 @@ export async function paperExecutionReport(q: Queryable, userId: string) {
     const f = cohortFlags(g.length);
     return {
       strategy,
+      executionModel: model,
       ...f,
       reports: g.length,
+      filled: g.filter((x) => x.opened_at).length,
       unfilled: g.filter((x) => x.status === 'UNFILLED').length,
       partialFills: g.filter(
         (x) =>

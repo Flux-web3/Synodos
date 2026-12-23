@@ -5,6 +5,7 @@ export * from './execution/book';
 export * from './execution/ev';
 export * from './execution/sharedBook';
 export * from './execution/paperSimulator';
+export * from './execution/fillModels';
 export * from './portfolio/position';
 export * from './portfolio/breakdown';
 export * from './orders/stateMachine';

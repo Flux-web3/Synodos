@@ -185,6 +185,8 @@ export interface ReportListItem {
   category: string | null;
   strategyId: string | null;
   strategyVersion: string | null;
+  executionModel: string | null;
+  executionModelIsCurrent: boolean;
   result: string;
   corrections: string;
   openCostBasis: string;
@@ -204,6 +206,7 @@ export interface HistoryFacets {
   venue: string[];
   category: string[];
   strategy: { id: string; versions: string[] }[];
+  executionModel: string[];
 }
 
 export interface DecisionItem {
@@ -299,10 +302,19 @@ export interface DecisionDetail extends DecisionItem {
   signalRights: { allowed: boolean } | null;
 }
 
+/** Which versions of the paper simulator produced the results shown, and whether they can be compared. */
+export interface ExecutionModels {
+  current: string;
+  models: string[];
+  comparable: boolean;
+  note: string | null;
+}
+
 /** One row of a portfolio breakdown. `null` P&L = at least one open position has no usable price. */
 export interface PortfolioGroup {
   key: string | null;
   label: string;
+  executionModels: string[];
   reports: number;
   openPositions: number;
   unpricedPositions: number;
@@ -324,6 +336,7 @@ export interface Portfolio {
   feesPaid: string;
   corrections: string;
   netPnl: string | null;
+  executionModels: ExecutionModels;
   snapshotAt: string;
   unrealizedPnl: {
     value: string | null;
@@ -337,6 +350,7 @@ export interface Portfolio {
     venue: PortfolioGroup[];
     market: PortfolioGroup[];
     strategy: (PortfolioGroup & { versions: PortfolioGroup[] })[];
+    executionModel: PortfolioGroup[];
   };
   positions: {
     id: string;

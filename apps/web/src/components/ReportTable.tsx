@@ -64,6 +64,9 @@ export function ReportTable({ items }: { items: ReportListItem[] }) {
                 {r.corrections !== '0' && (
                   <div className="small muted">corrected by {money(r.corrections)}</div>
                 )}
+                {!r.executionModelIsCurrent && r.result !== 'NO_FILL' && r.result !== 'PENDING' && (
+                  <div className="small muted">older simulator</div>
+                )}
               </td>
               <td className="num">{money(r.feesPaid)}</td>
             </tr>

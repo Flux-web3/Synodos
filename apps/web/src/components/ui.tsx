@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, REASON_TEXT } from '@/lib/api';
+import type { ExecutionModels } from '@/lib/types';
 
 export function PaperBadge() {
   return (
@@ -18,6 +19,22 @@ export function SyntheticDataNotice({ text }: { text?: string }) {
       <strong>Simulated market data.</strong>{' '}
       {text ??
         'All markets shown come from the SYNODOS mock adapter and describe fictional events. No venue integration is approved yet, so this is not real market data.'}
+    </div>
+  );
+}
+
+/** Shown wherever results of an older simulator version are part of what is on the page. */
+export function ExecutionModelsNotice({
+  m,
+  children,
+}: {
+  m?: ExecutionModels;
+  children?: ReactNode;
+}) {
+  if (!m?.note) return null;
+  return (
+    <div className="notice notice-warn" role="note" data-testid="execution-models">
+      <strong>Not directly comparable.</strong> {m.note} {children}
     </div>
   );
 }

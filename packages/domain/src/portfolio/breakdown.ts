@@ -1,6 +1,12 @@
 import type { BookLevel } from '../contracts/market';
 import { ACCOUNTING_SCALE, assertAccountingScale, dec, Decimal, sum, ZERO } from '../decimal';
 import type { FeeSchedule } from '../execution/fees';
+import {
+  describeExecutionModels,
+  executionModelKey,
+  modelsOfKey,
+  type ExecutionModels,
+} from '../execution/fillModels';
 import { EMPTY_POSITION, markToExecutableBid, type PositionState } from './position';
 
 /**
@@ -119,6 +125,11 @@ export interface ReportFacts {
   /** From the frozen entry snapshot; null only if it is unreadable. */
   strategyId: string | null;
   strategyVersion: string | null;
+  /**
+   * `executionModelKey` of the fills. Without fills, the model the entry was authorized under. It is a
+   * group of its own if entry and exits were executed by different versions.
+   */
+  executionModel: string | null;
   ledgerAmount: Decimal;
   ledgerRealized: Decimal;
   ledgerFees: Decimal;
@@ -155,6 +166,8 @@ export interface BreakdownGroup extends FigureSet {
   /** null = unattributed. */
   key: string | null;
   label: string;
+  /** Versions of the execution model behind this group's results; more than one: not comparable. */
+  executionModels: string[];
 }
 export interface StrategyGroup extends BreakdownGroup {
   versions: BreakdownGroup[];
@@ -164,6 +177,9 @@ export interface PortfolioBreakdown {
   venue: BreakdownGroup[];
   market: BreakdownGroup[];
   strategy: StrategyGroup[];
+  executionModel: BreakdownGroup[];
+  /** Whether all of the results above can be compared, and why not. */
+  executionModels: ExecutionModels;
 }
 
 export class PortfolioInvariantError extends Error {
@@ -254,6 +270,9 @@ interface Row {
   facts: ReportFacts | null;
   figures: FigureSet;
 }
+/** Of the trades that were filled: the others have no result that a model could have changed. */
+const modelKeys = (rows: readonly Row[]) =>
+  rows.flatMap((r) => (r.facts?.position ? [r.facts.executionModel] : []));
 
 /** Groups sorted by key, unattributed last. Labels come from the first report of the group. */
 function groupBy(
@@ -274,6 +293,7 @@ function groupBy(
       group: {
         key: k,
         label: k === null ? 'Unattributed' : label(members[0]!.facts!),
+        executionModels: modelsOfKey(executionModelKey(modelKeys(members).flatMap(modelsOfKey))),
         ...total(members.map((m) => m.figures)),
       },
       rows: members,
@@ -339,8 +359,21 @@ export function computePortfolio(input: PortfolioInput): PortfolioBreakdown {
     assertSame('I8', versions, group, `version of ${group.label}`);
     return { ...group, versions };
   });
+  const executionModel = groupBy(
+    rows,
+    (r) => r.executionModel,
+    (r) => r.executionModel!,
+  ).map((g) => g.group);
   assertSame('I6', venue, totals, 'venue');
   assertSame('I6', market, totals, 'market');
   assertSame('I6', strategy, totals, 'strategy');
-  return { totals, venue, market, strategy };
+  assertSame('I6', executionModel, totals, 'execution model');
+  return {
+    totals,
+    venue,
+    market,
+    strategy,
+    executionModel,
+    executionModels: describeExecutionModels(modelKeys(rows)),
+  };
 }

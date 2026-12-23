@@ -197,6 +197,48 @@ describe('a repeated signal entry', () => {
   });
 });
 
+describe('performance of signal trades', () => {
+  it('has a row per version of the simulator, never one figure for both', async () => {
+    const { client, userId } = await registeredClient(t.app);
+    const service = new SignalPaperService({ db: t.db, trading, now }); // Not over HTTP, see above.
+    const ids: string[] = [];
+    for (const o of [plain('yes'), plain('no')]) {
+      const body = { idempotencyKey: randomUUID(), quantity: '5' };
+      ids.push((await service.enter(userId, o.signal_id, o.action_id, body, 'test')).reportId);
+    }
+    const rows = async () => {
+      const p: Body = (await client.get('/performance')).json();
+      const of = (xs: Body[], n: string) => xs.map((x) => [x.executionModel, x[n]]);
+      return {
+        models: p.executionModels,
+        by: [of(p.paperExecution, 'reports'), of(p.paper, 'count')],
+      };
+    };
+    const now3 = await rows();
+    expect(now3.models.comparable).toBe(true);
+    expect(now3.by).toEqual([[['paper-book-walk-v3', 2]], [['paper-book-walk-v3', 2]]]);
+    // Fixture only: a fill keeps its version for good, so an old one needs the guards off.
+    const c = await admin.connect();
+    await c.query('SET session_replication_role = replica');
+    await c.query(
+      `UPDATE fills SET fill_model_version = 'paper-book-walk-v1' WHERE report_id = $1`,
+      [ids[0]],
+    );
+    await c.query('RESET session_replication_role');
+    c.release();
+    const mixed = await rows();
+    expect(mixed.models).toMatchObject({
+      comparable: false,
+      models: ['paper-book-walk-v1', 'paper-book-walk-v3'],
+    });
+    const apart = [
+      ['paper-book-walk-v1', 1],
+      ['paper-book-walk-v3', 1],
+    ];
+    expect(mixed.by.map((x) => x.sort())).toEqual([apart, apart]);
+  });
+});
+
 describe.each(['yes', 'no'] as const)('entry on a book that has moved (%s)', (outcome) => {
   it('is refused with the reason, stored as a rejected decision, and orders nothing', async () => {
     const o = plain(outcome);

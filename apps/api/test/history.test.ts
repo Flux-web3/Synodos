@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { dec, toDecimalString, TRADE_RESULTS, ZERO, type Decimal } from '@synodos/domain';
+import {
+  dec,
+  PAPER_FILL_MODEL_VERSION,
+  toDecimalString,
+  TRADE_RESULTS,
+  ZERO,
+  type Decimal,
+  type ExecutionModels,
+} from '@synodos/domain';
 import { createPool, type Db } from '../src/db/pool';
 import { REPORT_STATUSES } from '../src/reports/history';
 import { TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, isolatedUrl, testConfig } from './env';
@@ -53,6 +61,8 @@ interface Item {
   category: string;
   strategyId: string;
   strategyVersion: string;
+  executionModel: string;
+  executionModelIsCurrent: boolean;
   result: string;
   realizedPnl: string;
   feesPaid: string;
@@ -71,6 +81,7 @@ interface Totals {
 interface PageBody {
   items: Item[];
   totals: Totals;
+  executionModels: ExecutionModels;
   nextCursor: string | null;
 }
 type Filter = Record<string, string>;
@@ -693,5 +704,95 @@ describe('access', () => {
       [userId],
     );
     expect(log.rows.map((r) => r.action)).toEqual(['report.export_denied', 'report.exported']);
+  });
+});
+
+// Last: the generated histories above depend on which markets have been used before them.
+describe('results of several versions of the simulator', () => {
+  const [V1, V2, V3] = ['paper-book-walk-v1', 'paper-book-walk-v2', PAPER_FILL_MODEL_VERSION];
+  /** Fixture only: a fill keeps its version for good, so an old one can be written only with the guards off. */
+  const filledBy = async (reportId: string, side: 'BUY' | 'SELL', model: string) => {
+    const c = await admin.connect();
+    try {
+      await c.query('SET session_replication_role = replica');
+      const r = await c.query(
+        'UPDATE fills SET fill_model_version = $3 WHERE report_id = $1 AND side = $2',
+        [reportId, side, model],
+      );
+      expect(r.rowCount).toBeGreaterThan(0);
+    } finally {
+      await c.query('RESET session_replication_role');
+      c.release();
+    }
+  };
+
+  it('new trades alone are comparable, and every figure says by which version it was made', async () => {
+    const { client, id } = await everyResult();
+    const own = { current: V3, models: [V3], comparable: true, note: null };
+    const [p, all] = [await portfolio(client), await list(client)];
+    expect([p.executionModels, all.executionModels]).toEqual([own, own]);
+    expect(p.breakdown.executionModel).toHaveLength(1);
+    // Nothing was filled here; the trade still names the version it was authorized under.
+    expect(all.items.find((i) => i.reportId === id.none)!.executionModel).toBe(V3);
+    const report = (await client.get(`/reports/${id.none}`)).json();
+    expect(report.execution.models).toEqual({ ...own, models: [] });
+    expect(
+      report.execution.orders.map((o: { fill_model_version: string }) => o.fill_model_version),
+    ).toEqual([V3]);
+  });
+
+  it('old and new results are kept apart, add up to the same totals, and are said to differ', async () => {
+    const { client, id } = await everyResult();
+    const before = await portfolio(client);
+    await filledBy(id.won!, 'BUY', V1);
+    await filledBy(id.lost!, 'BUY', V2);
+    await filledBy(id.part!, 'BUY', V1); // bought by the old version, sold by the new one
+    const p = await portfolio(client);
+    const mixed = `${V1} + ${V3}`;
+    const all = await list(client);
+
+    // Which version made a result changes nothing about the result.
+    for (const k of ['cash', 'netPnl', 'realizedPnl', 'feesPaid', 'corrections', 'unrealizedPnl'])
+      expect(p[k], k).toEqual(before[k]);
+    expect(all.totals).toEqual(total(all.items));
+
+    expect(p.executionModels).toMatchObject({ comparable: false, models: [V1, V2, V3] });
+    expect(all.executionModels).toEqual(p.executionModels);
+    expect(p.breakdown.venue[0].executionModels).toEqual([V1, V2, V3]);
+    type Group = Totals & { key: string; executionModels: string[] };
+    const groups: Group[] = p.breakdown.executionModel;
+    expect(groups.map((g) => [g.key, g.reports, g.executionModels])).toEqual([
+      [V1, 1, [V1]],
+      [mixed, 1, [V1, V3]],
+      [V2, 1, [V2]],
+      [V3, 5, [V3]],
+    ]);
+    for (const g of groups) {
+      const some = await list(client, { executionModel: g.key });
+      expect(some.items.map((i) => i.executionModel)).toEqual(Array(g.reports).fill(g.key));
+      expect(some.executionModels.comparable, g.key).toBe(g.key === V3);
+      expect(some.totals).toMatchObject({
+        realizedPnl: g.realizedPnl,
+        feesPaid: g.feesPaid,
+        openCostBasis: g.openCostBasis,
+      });
+      const csv = await exported(client, { executionModel: g.key });
+      expect(csvTotal(csv)).toEqual(some.totals);
+      for (const r of csv)
+        expect([r.execution_model, r.execution_model_is_current]).toEqual([
+          g.key,
+          String(g.key === V3),
+        ]);
+    }
+    const facets = (await client.get('/reports?limit=1&facets=true')).json().facets;
+    expect(facets.executionModel).toEqual([V1, mixed, V2, V3].sort());
+
+    // The single report: on the page and in the file, with the stored snapshot untouched.
+    for (const url of [`/reports/${id.won}`, `/reports/${id.won}/export.json`]) {
+      const r = (await client.get(url)).json();
+      expect(r.execution.models).toMatchObject({ comparable: false, models: [V1] });
+      expect(r.execution.models.note).toMatch(/not directly comparable with new ones/);
+      expect(r.integrity.status).toBe('VERIFIED');
+    }
   });
 });

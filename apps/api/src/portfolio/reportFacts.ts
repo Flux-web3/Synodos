@@ -7,6 +7,15 @@ import {
 } from '@synodos/domain';
 
 /**
+ * `executionModelKey` in SQL: the model or models that filled this report; if nothing was filled, the one it
+ * was authorized under, from the frozen snapshot.
+ */
+export const executionModelSql = (reportId: string, snapshot: string) =>
+  `COALESCE((SELECT string_agg(DISTINCT f.fill_model_version COLLATE "C", ' + '
+                               ORDER BY f.fill_model_version COLLATE "C")
+               FROM fills f WHERE f.report_id = ${reportId}), ${snapshot}->'simulation'->>'fillModel')`;
+
+/**
  * One row per report of ONE portfolio, with its accounting figures and the keys fixed at entry. The
  * portfolio page, the trade history and the history export all read this, so they cannot disagree.
  *
@@ -35,7 +44,8 @@ export const REPORT_FACTS_SQL = `(
               WHEN s.realized < 0 THEN 'LOSS'
               ELSE 'BREAK_EVEN' END AS result,
          (SELECT COALESCE(SUM(f.quantity), 0) FROM fills f WHERE f.report_id = s.report_id AND f.side = 'BUY')
-           AS entry_filled_quantity
+           AS entry_filled_quantity,
+         ${executionModelSql('s.report_id', 'v.snapshot')} AS execution_model
     FROM (
       SELECT report_id, SUM(amount) AS amount, SUM(realized) AS realized, SUM(fees) AS fees,
              SUM(corrections) AS corrections
@@ -68,6 +78,7 @@ export interface ReportFactsRow {
   question: string;
   strategy_id: string | null;
   strategy_version: string | null;
+  execution_model: string | null;
   amount: string;
   realized: string;
   fees: string;
@@ -81,7 +92,7 @@ export interface ReportFactsRow {
 
 /** Columns of ReportFactsRow; amounts as text, so no driver setting can turn them into numbers. */
 export const REPORT_FACTS_COLUMNS = `x.id, x.status, x.market_id, x.venue_id, x.question, x.strategy_id,
-  x.strategy_version, x.amount::text, x.realized::text, x.fees::text, x.corrections::text, x.quantity::text,
+  x.strategy_version, x.execution_model, x.amount::text, x.realized::text, x.fees::text, x.corrections::text, x.quantity::text,
   x.cost_basis::text, x.realized_pnl::text, x.fees_paid::text, x.result`;
 
 export function toReportFacts(r: ReportFactsRow): ReportFacts {
@@ -93,6 +104,7 @@ export function toReportFacts(r: ReportFactsRow): ReportFacts {
     marketLabel: r.question,
     strategyId: r.strategy_id,
     strategyVersion: r.strategy_version,
+    executionModel: r.execution_model,
     ledgerAmount: dec(r.amount),
     ledgerRealized: dec(r.realized),
     ledgerFees: dec(r.fees),

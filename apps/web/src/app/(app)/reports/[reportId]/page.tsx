@@ -7,6 +7,7 @@ import { OrderBook } from '@/components/OrderBook';
 import { SharedOffers } from '@/components/SharedOffers';
 import {
   ErrorNotice,
+  ExecutionModelsNotice,
   KV,
   Loading,
   PaperBadge,
@@ -16,7 +17,7 @@ import {
 } from '@/components/ui';
 import { dateTime, duration, fmt, money, pct, signClass } from '@/lib/format';
 import { unpricedText } from '@/lib/portfolio';
-import type { FeeLine, Level, RiskCheck } from '@/lib/types';
+import type { ExecutionModels, FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 interface Snapshot {
@@ -240,6 +241,7 @@ interface ReportView {
       status: string;
       cancel_reason: string | null;
       created_at: string;
+      fill_model_version: string | null;
       events: {
         from_status: string | null;
         to_status: string;
@@ -258,6 +260,7 @@ interface ReportView {
       fill_model_version: string;
       occurred_at: string;
     }[];
+    models: ExecutionModels;
     entry: { quantity: string; averagePrice: string | null; fees: string; notional: string };
     exit: { quantity: string; averagePrice: string | null; fees: string; notional: string };
   };
@@ -562,6 +565,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           performance.
         </div>
       )}
+
+      <ExecutionModelsNotice m={x.models} />
 
       <section className="card">
         <h2>Summary</h2>
@@ -975,7 +980,10 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             <tbody>
               {x.orders.map((o) => (
                 <tr key={o.id} id={`order-${o.id}`}>
-                  <td>{o.purpose}</td>
+                  <td>
+                    {o.purpose}
+                    <div className="small muted">{o.fill_model_version}</div>
+                  </td>
                   <td>
                     {o.side} · {o.time_in_force}
                   </td>

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   assertReportReconciles,
   dec,
+  describeExecutionModels,
+  PAPER_FILL_MODEL_VERSION,
   PortfolioInvariantError,
   sum,
   toDecimalString,
@@ -9,6 +11,7 @@ import {
   TradeType,
   ZERO,
   type ReportFacts,
+  type ExecutionModels,
   type TradeResult,
   type VenueDataRightsPolicy,
   type VenueId,
@@ -54,6 +57,8 @@ export const HistoryFilter = z.object({
   strategy: Text.optional(),
   strategyVersion: Text.optional(),
   result: z.enum(TRADE_RESULTS).optional(),
+  /** As in the portfolio breakdown: the version, or several joined by " + ". */
+  executionModel: Text.optional(),
   /** Entry time: from (inclusive) up to `to` (exclusive). */
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
@@ -78,6 +83,7 @@ const COLUMN = {
   strategy: 'x.strategy_id',
   strategyVersion: 'x.strategy_version',
   result: 'x.result',
+  executionModel: 'x.execution_model',
 } as const satisfies Partial<Record<keyof HistoryFilter, string>>;
 
 /** WHERE clause and parameters; $1 and $2 are the portfolio and the user (REPORT_FACTS_SQL). */
@@ -148,6 +154,9 @@ function toItem(r: HistoryRow) {
       category: r.category,
       strategyId: r.strategy_id,
       strategyVersion: r.strategy_version,
+      executionModel: facts.executionModel,
+      /** Filled by the rules that apply to new orders. If not, the result is not comparable with new ones. */
+      executionModelIsCurrent: facts.executionModel === PAPER_FILL_MODEL_VERSION,
       result: r.result satisfies TradeResult,
       corrections: toDecimalString(facts.corrections),
       openCostBasis: toDecimalString(facts.position?.costBasis ?? ZERO),
@@ -166,7 +175,10 @@ export interface HistoryTotals {
 }
 
 /** Totals over EVERY matching report, whatever the page. Reports that break I1–I3 are refused. */
-async function readTotals(tx: Tx, m: ReturnType<typeof matching>): Promise<HistoryTotals> {
+async function readTotals(
+  tx: Tx,
+  m: ReturnType<typeof matching>,
+): Promise<{ totals: HistoryTotals; executionModels: ExecutionModels }> {
   const { rows } = await tx.query<{
     reports: number;
     open_positions: number;
@@ -175,6 +187,7 @@ async function readTotals(tx: Tx, m: ReturnType<typeof matching>): Promise<Histo
     corrections: string;
     cost: string;
     broken: number;
+    models: (string | null)[] | null;
   }>(
     `SELECT COUNT(*)::int AS reports,
             COUNT(*) FILTER (WHERE x.quantity > 0)::int AS open_positions,
@@ -182,6 +195,7 @@ async function readTotals(tx: Tx, m: ReturnType<typeof matching>): Promise<Histo
             COALESCE(SUM(x.fees), 0)::text AS fees,
             COALESCE(SUM(x.corrections), 0)::text AS corrections,
             COALESCE(SUM(x.cost_basis), 0)::text AS cost,
+            array_agg(DISTINCT x.execution_model) FILTER (WHERE x.quantity IS NOT NULL) AS models,
             COUNT(*) FILTER (WHERE x.realized <> COALESCE(x.realized_pnl, 0) + x.corrections
                                 OR x.amount <> x.realized - COALESCE(x.cost_basis, 0)
                                 OR x.fees <> COALESCE(x.fees_paid, 0))::int AS broken
@@ -191,12 +205,15 @@ async function readTotals(tx: Tx, m: ReturnType<typeof matching>): Promise<Histo
   const t = rows[0]!;
   if (t.broken > 0) throw new PortfolioInvariantError('I1', `${t.broken} matching reports`);
   return {
-    reports: t.reports,
-    openPositions: t.open_positions,
-    realizedPnl: toDecimalString(dec(t.realized)),
-    feesPaid: toDecimalString(dec(t.fees)),
-    corrections: toDecimalString(dec(t.corrections)),
-    openCostBasis: toDecimalString(dec(t.cost)),
+    totals: {
+      reports: t.reports,
+      openPositions: t.open_positions,
+      realizedPnl: toDecimalString(dec(t.realized)),
+      feesPaid: toDecimalString(dec(t.fees)),
+      corrections: toDecimalString(dec(t.corrections)),
+      openCostBasis: toDecimalString(dec(t.cost)),
+    },
+    executionModels: describeExecutionModels(t.models ?? []),
   };
 }
 
@@ -208,6 +225,8 @@ const CursorKey = z.tuple([z.iso.datetime(), z.uuid()]);
 export interface HistoryPage {
   items: HistoryItem[];
   totals: HistoryTotals;
+  /** Of all matching reports: whether the totals add up results that can be compared. */
+  executionModels: ExecutionModels;
   nextCursor: string | null;
   snapshotAt: string;
 }
@@ -227,7 +246,10 @@ export async function readHistoryPage(
   return withSnapshot(db, async (tx) => {
     const portfolio = await getPortfolio(tx, userId);
     const snapshotAt = await snapshotTime(tx);
-    const totals = await readTotals(tx, matching(portfolio.id, userId, filter));
+    const { totals, executionModels } = await readTotals(
+      tx,
+      matching(portfolio.id, userId, filter),
+    );
 
     // Ids first, then the details of these ids only: the entry snapshots are large.
     const m = matching(portfolio.id, userId, filter);
@@ -251,6 +273,7 @@ export async function readHistoryPage(
     return {
       items: rows.map((r) => toItem(r).item),
       totals,
+      executionModels,
       nextCursor:
         ids.length > page.limit && last
           ? encodeCursor([last.created_at_text, last.id], hash)
@@ -281,7 +304,7 @@ export async function readHistoryExport(
     const portfolio = await getPortfolio(tx, userId);
     const snapshotAt = await snapshotTime(tx);
     const m = matching(portfolio.id, userId, filter);
-    const totals = await readTotals(tx, m);
+    const { totals } = await readTotals(tx, m);
     const { rows } = await tx.query<HistoryRow>(
       `SELECT ${ROW} FROM ${REPORT_FACTS_SQL} x ${m.sql()} ${ORDER}`,
       m.params,
@@ -318,15 +341,19 @@ export interface HistoryFacets {
   venue: string[];
   category: string[];
   strategy: { id: string; versions: string[] }[];
+  executionModel: string[];
 }
 
 /** The values a filter can take for this user, for the filter menus. */
 export async function readHistoryFacets(db: Db, userId: string): Promise<HistoryFacets> {
   return withSnapshot(db, async (tx) => {
     const portfolio = await getPortfolio(tx, userId);
-    const { rows } = await tx.query<Record<'venue' | 'category' | 'strategy' | 'version', string>>(
+    const { rows } = await tx.query<
+      Record<'venue' | 'category' | 'strategy' | 'version' | 'model', string>
+    >(
       `SELECT DISTINCT COALESCE(x.venue_id, $3) AS venue, COALESCE(x.category, $3) AS category,
-              COALESCE(x.strategy_id, $3) AS strategy, COALESCE(x.strategy_version, $3) AS version
+              COALESCE(x.strategy_id, $3) AS strategy, COALESCE(x.strategy_version, $3) AS version,
+              COALESCE(x.execution_model, $3) AS model
          FROM ${REPORT_FACTS_SQL} x`,
       [portfolio.id, userId, UNATTRIBUTED],
     );
@@ -338,6 +365,7 @@ export async function readHistoryFacets(db: Db, userId: string): Promise<History
         id,
         versions: distinct(rows.filter((r) => r.strategy === id).map((r) => r.version)),
       })),
+      executionModel: distinct(rows.map((r) => r.model)),
     };
   });
 }

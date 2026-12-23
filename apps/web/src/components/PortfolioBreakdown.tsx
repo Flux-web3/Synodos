@@ -10,7 +10,14 @@ const VIEWS = [
   ['venue', 'Venue'],
   ['market', 'Market'],
   ['strategy', 'Strategy'],
+  ['executionModel', 'Simulator version'],
 ] as const;
+
+/** Results of old and new simulator versions in one figure. */
+const mixed = (g: PortfolioGroup) =>
+  g.executionModels.length > 1 && (
+    <div className="small muted">{g.executionModels.length} simulator versions</div>
+  );
 
 function Cells({ g }: { g: PortfolioGroup }) {
   return (
@@ -101,6 +108,10 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                   <tr key={`g:${id}`}>
                     <td>
                       {g.label}
+                      {view === 'executionModel' && g.key === p.executionModels.current && (
+                        <div className="small muted">Used for new trades</div>
+                      )}
+                      {view !== 'executionModel' && mixed(g)}
                       {versions && (
                         <div>
                           <button
@@ -121,6 +132,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                     <tr key={`v:${id}:${v.key ?? ''}`}>
                       <td className="muted">
                         {v.key === null ? 'Unknown version' : `Version ${v.label}`}
+                        {mixed(v)}
                       </td>
                       <Cells g={v} />
                     </tr>
@@ -137,6 +149,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                   g={{
                     key: null,
                     label: 'Portfolio',
+                    executionModels: p.executionModels.models,
                     reports: rows.reduce((n, g) => n + g.reports, 0),
                     openPositions: p.unrealizedPnl.openPositions,
                     unpricedPositions: p.unrealizedPnl.unpricedPositions,

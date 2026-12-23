@@ -1,7 +1,9 @@
 import {
   dec,
   DecisionSnapshot,
+  describeExecutionModels,
   evaluateDataRights,
+  executionModelKey,
   verifySnapshotIntegrity,
   toDecimalString,
   ZERO,
@@ -115,7 +117,8 @@ export class ReportService {
     // One after the other: a connection runs one query at a time.
     const orders = await tx.query(
       `SELECT id, purpose, side, order_type, time_in_force, limit_price, quantity, filled_quantity, average_fill_price, status, cancel_reason,
-                            capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version, created_at, updated_at
+                            capability_profile_id, capability_version, fee_schedule_id, fee_schedule_version, fill_model_version,
+                            created_at, updated_at
                        FROM orders WHERE report_id = $1 ORDER BY created_at`,
       [reportId],
     );
@@ -237,6 +240,12 @@ export class ReportService {
           events: orderEvents.rows.filter((e) => e.order_id === o.id),
         })),
         fills: fills.rows,
+        /** By whom this trade was filled, and whether that can be compared with new trades. */
+        models: describeExecutionModels(
+          fills.rows.length
+            ? [executionModelKey(fills.rows.map((f) => f.fill_model_version as string))]
+            : [],
+        ),
         entry,
         exit,
       },
@@ -488,4 +497,6 @@ const HISTORY_COLUMNS: [name: string, value: (l: HistoryItem) => unknown][] = [
   ['result', (l) => l.result],
   ['corrections_included_in_realized', (l) => l.corrections],
   ['open_cost_basis', (l) => l.openCostBasis],
+  ['execution_model', (l) => l.executionModel],
+  ['execution_model_is_current', (l) => l.executionModelIsCurrent],
 ];

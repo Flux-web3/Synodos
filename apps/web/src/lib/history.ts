@@ -13,6 +13,7 @@ export const NO_FILTERS = {
   category: '',
   strategy: '',
   strategyVersion: '',
+  executionModel: '',
   status: '',
   engine: '',
   tradeType: '',
