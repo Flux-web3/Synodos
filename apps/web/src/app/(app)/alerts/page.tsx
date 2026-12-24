@@ -46,6 +46,13 @@ const KINDS: [keyof Prefs, string][] = [
   ['expired', 'Signal expired'],
 ];
 
+const PERMISSION_TEXT: Record<string, string> = {
+  unsupported: 'not supported',
+  default: 'not allowed yet',
+  granted: 'allowed',
+  denied: 'blocked',
+};
+
 const toHHMM = (m: number | null) =>
   m === null
     ? ''
@@ -61,6 +68,7 @@ export default function AlertsPage() {
   const [draft, setDraft] = useState<Prefs | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [inboxError, setInboxError] = useState<unknown>(null);
   const p = draft ?? prefs.data;
   const { permission: perm, refresh: refreshPermission } = useNotificationPermission();
 
@@ -93,8 +101,13 @@ export default function AlertsPage() {
     await save({ ...p, browserPermission: r === 'granted' || r === 'denied' ? r : 'default' });
   }
   async function markRead(id: string) {
-    await api(`/alerts/${id}/read`, { method: 'POST', body: {} });
-    inbox.reload();
+    setInboxError(null);
+    try {
+      await api(`/alerts/${id}/read`, { method: 'POST', body: {} });
+      inbox.reload();
+    } catch (e) {
+      setInboxError(e);
+    }
   }
   const quiet = p && p.quietStartMinute !== null;
 
@@ -116,7 +129,10 @@ export default function AlertsPage() {
             Inbox{' '}
             {typeof inbox.meta.unreadCount === 'number' ? `(${inbox.meta.unreadCount} unread)` : ''}
           </h2>
-          <ErrorNotice error={inbox.error} />
+          <ErrorNotice
+            error={inbox.error ?? inboxError}
+            onRetry={inbox.error ? inbox.reload : undefined}
+          />
           {inbox.loading && inbox.items.length === 0 ? (
             <SkeletonList rows={3} label="Loading alerts" />
           ) : inbox.items.length ? (
@@ -142,7 +158,7 @@ export default function AlertsPage() {
                   </div>
                   <div className="small">{a.body}</div>
                   <div className="small muted">
-                    {dateTime(a.created_at)} · version {a.version}
+                    {dateTime(a.created_at)} · signal version {a.version}
                     {a.browser_status !== 'NOT_ATTEMPTED' && (
                       <span data-testid="alert-browser-status" data-status={a.browser_status}>
                         {' · '}
@@ -159,7 +175,7 @@ export default function AlertsPage() {
               ))}
             </ul>
           ) : (
-            <EmptyState>
+            <EmptyState unless={inbox.error}>
               No alerts yet. <Link href="/discover">Watch an event</Link> and enable alerts to
               receive them.
             </EmptyState>
@@ -259,7 +275,7 @@ export default function AlertsPage() {
                 aria-live="polite"
               >
                 Browser notifications on this device:{' '}
-                <strong>{perm === 'unsupported' ? 'not supported' : perm}</strong>{' '}
+                <strong>{PERMISSION_TEXT[perm] ?? perm}</strong>.{' '}
                 {perm === 'default' && (
                   <button
                     type="button"
@@ -270,9 +286,12 @@ export default function AlertsPage() {
                     Allow browser notifications
                   </button>
                 )}
+                {perm === 'default' && !p.enabled && (
+                  <span className="muted"> Enable alerts first.</span>
+                )}
                 {perm === 'denied' && (
                   <span className="muted">
-                    — blocked in your browser settings; alerts still arrive in this inbox.
+                    Change this in your browser settings; alerts still arrive in this inbox.
                   </span>
                 )}
               </p>

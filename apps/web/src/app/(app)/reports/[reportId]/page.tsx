@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { use, useEffect } from 'react';
 import { ExitForm } from '@/components/ExitForm';
 import { OrderBook } from '@/components/OrderBook';
 import {
-  ErrorNotice,
+  Coded,
+  LoadFailure,
   Loading,
   PaperBadge,
   RiskChecks,
@@ -12,6 +14,7 @@ import {
   TableScroll,
 } from '@/components/ui';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
+import { duration, label, readable } from '@/lib/labels';
 import type { FeeLine, Level, RiskCheck } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -291,10 +294,12 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
     );
   if (error || !data)
     return (
-      <>
-        <h1>Trade Decision Report</h1>
-        <ErrorNotice error={error} />
-      </>
+      <LoadFailure
+        error={error}
+        what="Trade report"
+        back={['/reports', 'All trade reports']}
+        onRetry={reload}
+      />
     );
   const { report, integrity, preTrade: s, execution: x, postTrade: post } = data;
   const isScalp = s.strategy.engine === 'SCALP';
@@ -303,7 +308,16 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
     <>
       <div className="page-head">
         <div>
-          <div className="row">
+          <p className="small no-print">
+            <Link href="/reports">← Trade reports</Link>
+          </p>
+          <h1>{s.market.question}</h1>
+          <p className="muted">
+            Bought {s.instrument.outcomeLabel} · {label(s.strategy.tradeType)} · decided{' '}
+            {dateTime(s.decidedAt)}{' '}
+            {s.strategy.initiation === 'USER_MANUAL' ? 'by you' : 'by a strategy'}
+          </p>
+          <div className="row report-badges">
             <PaperBadge />
             <StatusBadge status={report.status} />
             <span
@@ -313,12 +327,6 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               Snapshot integrity: {integrity.status}
             </span>
           </div>
-          <h1>{s.market.question}</h1>
-          <p className="muted">
-            {s.strategy.engine} · {s.strategy.tradeType} · BUY {s.instrument.outcomeLabel} · decided{' '}
-            {dateTime(s.decidedAt)} · initiated by{' '}
-            {s.strategy.initiation === 'USER_MANUAL' ? 'you (manual)' : 'strategy'}
-          </p>
         </div>
         <div className="row no-print">
           <a className="btn btn-secondary" href={`/api/reports/${reportId}/export.json`}>
@@ -359,21 +367,24 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         <div className="grid grid-3">
           <dl className="kv">
             <div className="sr-contents">
-              <dt>Requested / filled</dt>
+              <dt>Requested and filled</dt>
               <dd>
-                {fmt(s.order.requestedQuantity, 0)} / {fmt(x.entry.quantity, 0)}
+                {fmt(s.order.requestedQuantity, 0)} requested, {fmt(x.entry.quantity, 0)} filled
               </dd>
             </div>
             <div className="sr-contents">
-              <dt>Est. vs actual entry</dt>
+              <dt>Entry price</dt>
               <dd>
-                {fmt(s.order.expectedAveragePrice, 4)} → {fmt(x.entry.averagePrice, 4)}
+                {fmt(x.entry.averagePrice, 4)}{' '}
+                <span className="small muted">expected {fmt(s.order.expectedAveragePrice, 4)}</span>
               </dd>
             </div>
             <div className="sr-contents">
-              <dt>Exit filled</dt>
+              <dt>Exit</dt>
               <dd>
-                {fmt(x.exit.quantity, 0)} @ {fmt(x.exit.averagePrice, 4)}
+                {x.exit.averagePrice
+                  ? `${fmt(x.exit.quantity, 0)} at ${fmt(x.exit.averagePrice, 4)}`
+                  : 'None sold'}
               </dd>
             </div>
           </dl>
@@ -404,7 +415,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             </div>
             <div className="sr-contents">
               <dt>Exit reason</dt>
-              <dd>{post.exitReason ?? '—'}</dd>
+              <dd>{label(post.exitReason)}</dd>
             </div>
           </dl>
         </div>
@@ -460,11 +471,13 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               <dt>Estimate</dt>
               <dd>
                 {s.estimatedProbability.value ? pct(s.estimatedProbability.value) : 'Not provided'}{' '}
-                <span className="badge badge-neutral">{s.estimatedProbability.source}</span>
+                <div className="small muted">
+                  <Coded code={s.estimatedProbability.source} />
+                </div>
               </dd>
             </div>
             <div className="sr-contents">
-              <dt>Uncertainty</dt>
+              <dt>Range</dt>
               <dd>
                 {s.estimatedProbability.uncertaintyLow
                   ? `${pct(s.estimatedProbability.uncertaintyLow)} – ${pct(s.estimatedProbability.uncertaintyHigh)}`
@@ -472,9 +485,14 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               </dd>
             </div>
             <div className="sr-contents">
-              <dt>Market proxy (best ask / mid)</dt>
+              <dt>Market ask</dt>
+              <dd>{fmt(s.marketImplied.bestAskProxy, 3)}</dd>
+            </div>
+            <div className="sr-contents">
+              <dt>Market midpoint</dt>
               <dd>
-                {fmt(s.marketImplied.bestAskProxy, 3)} / {fmt(s.marketImplied.midProxy, 3)}
+                {fmt(s.marketImplied.midProxy, 3)}{' '}
+                <span className="small muted">not a price you can trade</span>
               </dd>
             </div>
           </dl>
@@ -552,17 +570,17 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           )}
           <p className="small muted">
             Method: {s.expectedValue.method}. Costs charged:{' '}
-            {s.expectedValue.costsChargedInNetEv.join(', ') || 'none'}.
+            {s.expectedValue.costsChargedInNetEv.map(label).join(', ').toLowerCase() || 'none'}.
           </p>
           <h3>Costs</h3>
           <dl className="kv">
             <div className="sr-contents">
-              <dt>Notional</dt>
+              <dt>Cost before fees</dt>
               <dd>{money(s.costs.expectedNotional)}</dd>
             </div>
             {s.costs.expectedFees.map((f) => (
               <div className="sr-contents" key={f.type}>
-                <dt>{f.type}</dt>
+                <dt>{label(f.type)}</dt>
                 <dd>
                   {money(f.amount)} <span className="small muted">{f.basis}</span>
                 </dd>
@@ -579,10 +597,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           </dl>
         </section>
         <section className="card">
-          <h3>Liquidity at decision</h3>
           <OrderBook
-            level={4}
-            title="Decision-time book (top 5)"
+            title="Order book at decision, top 5"
             bids={s.liquidity.bidsTop}
             asks={s.liquidity.asksTop}
             caption={`Snapshot ${s.liquidity.bookSnapshotId} · ${s.liquidity.bookProvenance.dataClass} · ${dateTime(s.liquidity.bookProvenance.receivedAt)}`}
@@ -605,8 +621,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <p className="small">{s.sizing.method}</p>
           <p className="small mono">{s.sizing.formula}</p>
           <p className="small">
-            Max within limits: {fmt(s.sizing.maxQuantityWithinLimits, 0)} (binding:{' '}
-            {s.sizing.bindingConstraint})
+            Max within limits: {fmt(s.sizing.maxQuantityWithinLimits, 0)} (set by{' '}
+            {label(s.sizing.bindingConstraint).toLowerCase()})
           </p>
         </section>
       </div>
@@ -621,9 +637,9 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <List items={s.rationale.uncertainties} />
           <h3>Confidence</h3>
           <p>
-            {s.rationale.confidence.userStated}{' '}
+            {label(s.rationale.confidence.userStated)}{' '}
             <span className="small muted">
-              (user-stated) · {s.rationale.confidence.dataQuality}
+              as you stated it. {s.rationale.confidence.dataQuality}
             </span>
           </p>
         </section>
@@ -649,7 +665,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             {s.conditions.maxHoldSeconds && (
               <div className="sr-contents">
                 <dt>Max hold</dt>
-                <dd>{Math.round(s.conditions.maxHoldSeconds / 60)} min</dd>
+                <dd>{duration(s.conditions.maxHoldSeconds)}</dd>
               </div>
             )}
           </dl>
@@ -663,7 +679,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           <ul>
             {s.research.evidence.map((e, i) => (
               <li key={i}>
-                <span className="badge badge-neutral">{e.stance}</span>{' '}
+                <strong>{label(e.stance)}:</strong>{' '}
                 {e.url ? (
                   <a href={e.url} rel="noopener noreferrer nofollow" target="_blank">
                     {e.title}
@@ -673,7 +689,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                 )}
                 {e.publisher && <span className="muted"> — {e.publisher}</span>}{' '}
                 <span className="small muted">
-                  retrieved {dateTime(e.retrievedAt)} · {e.provenance}
+                  retrieved {dateTime(e.retrievedAt)} · {label(e.provenance).toLowerCase()}
                 </span>
                 {e.note && <div className="small">{e.note}</div>}
               </li>
@@ -686,7 +702,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
 
       <section className="card">
         <h3>Risk controls at entry</h3>
-        <RiskChecks checks={s.risk.checks} />
+        <RiskChecks checks={s.risk.checks} full />
         <p className="small muted">
           Risk policy {s.risk.policyId.slice(0, 8)}… v{s.risk.policyVersion} ·{' '}
           {s.risk.serviceVersion} · data rights {s.risk.dataRights.outcome} (
@@ -700,7 +716,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         <dl className="kv">
           {Object.entries(s.versions).map(([k, v]) => (
             <div className="sr-contents" key={k}>
-              <dt>{k}</dt>
+              <dt>{label(k)}</dt>
               <dd className="mono">{v ?? 'none'}</dd>
             </div>
           ))}
@@ -730,12 +746,12 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
       <h2>Execution (simulated)</h2>
       <section className="card">
         <h3>Orders</h3>
-        <TableScroll label="Orders">
+        <TableScroll label="Orders" records>
           <table>
             <thead>
               <tr>
                 <th scope="col">Purpose</th>
-                <th scope="col">Side / TIF</th>
+                <th scope="col">Side</th>
                 <th scope="col" className="num">
                   Limit
                 </th>
@@ -746,7 +762,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                   Filled
                 </th>
                 <th scope="col" className="num">
-                  Avg
+                  Average
                 </th>
                 <th scope="col">Status path</th>
               </tr>
@@ -754,17 +770,17 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             <tbody>
               {x.orders.map((o) => (
                 <tr key={o.id}>
-                  <td>{o.purpose}</td>
+                  <td>{label(o.purpose)}</td>
                   <td>
-                    {o.side} · {o.time_in_force}
+                    {label(o.side)} · {o.time_in_force}
                   </td>
                   <td className="num">{fmt(o.limit_price)}</td>
                   <td className="num">{fmt(o.quantity, 0)}</td>
                   <td className="num">{fmt(o.filled_quantity, 0)}</td>
                   <td className="num">{fmt(o.average_fill_price, 4)}</td>
-                  <td className="small">
-                    {o.events.map((e) => e.to_status).join(' → ')}
-                    {o.cancel_reason ? ` (${o.cancel_reason})` : ''}
+                  <td className="small cell-wide">
+                    {o.events.map((e) => label(e.to_status)).join(' → ')}
+                    {o.cancel_reason ? ` (${label(o.cancel_reason)})` : ''}
                   </td>
                 </tr>
               ))}
@@ -772,7 +788,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
           </table>
         </TableScroll>
         <h3>Fills</h3>
-        <TableScroll label="Fills">
+        <TableScroll label="Fills" records>
           <table>
             <thead>
               <tr>
@@ -795,8 +811,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
               {x.fills.map((f) => (
                 <tr key={f.id}>
                   <td>{dateTime(f.occurred_at)}</td>
-                  <td>{f.purpose}</td>
-                  <td>{f.side}</td>
+                  <td>{label(f.purpose)}</td>
+                  <td>{label(f.side)}</td>
                   <td className="num">{fmt(f.price, 4)}</td>
                   <td className="num">{fmt(f.quantity, 0)}</td>
                   <td className="num">{money(f.fee_total)}</td>
@@ -828,7 +844,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
         </div>
       )}
 
-      <h2>Post-trade</h2>
+      <h2>Result</h2>
       {post.settlement && (post.settlement.resolution || post.settlement.records.length > 0) && (
         <section className="card" data-testid="settlement">
           <h3>
@@ -844,7 +860,7 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
             </p>
           )}
           {post.settlement.records.length > 0 && (
-            <TableScroll label="Settlement records">
+            <TableScroll label="Settlement records" records>
               <table>
                 <thead>
                   <tr>
@@ -866,8 +882,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                   {post.settlement.records.map((r) => (
                     <tr key={`${r.kind}-${r.created_at}`}>
                       <td>{dateTime(r.created_at)}</td>
-                      <td>{r.kind}</td>
-                      <td>{r.basis}</td>
+                      <td>{label(r.kind)}</td>
+                      <td>{label(r.basis)}</td>
                       <td className="num">
                         {r.payout_target === null ? '—' : money(r.payout_target)}
                       </td>
@@ -890,12 +906,11 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
       <section className="card">
         <ul>
           {post.analysis.map((a) => (
-            <li key={a}>{a}</li>
+            <li key={a}>{readable(a)}</li>
           ))}
         </ul>
         <p className="small muted">
-          {post.analysisMethod} Thesis outcome: {post.thesisOutcome}. Narrative:{' '}
-          {report.narrativeStatus.replaceAll('_', ' ').toLowerCase()}.
+          {post.analysisMethod} Thesis outcome: {label(post.thesisOutcome).toLowerCase()}.
         </p>
         {post.mark && (
           <p className="small muted">
@@ -907,8 +922,8 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
       </section>
 
       <section className="card">
-        <h3>Timeline (append-only)</h3>
-        <TableScroll label="Report timeline">
+        <h3>Timeline</h3>
+        <TableScroll label="Report timeline" records>
           <table>
             <thead>
               <tr>
@@ -924,10 +939,10 @@ export default function ReportDetailPage({ params }: { params: Promise<{ reportI
                 <tr key={e.sequence}>
                   <td className="num">{e.sequence}</td>
                   <td>{dateTime(e.occurred_at)}</td>
-                  <td>
-                    <span className="badge badge-neutral">{e.phase.replace('_', '-')}</span>
+                  <td>{label(e.phase)}</td>
+                  <td className="cell-key">
+                    <Coded code={e.event_type} />
                   </td>
-                  <td>{e.event_type}</td>
                   <td className="small mono">{e.actor.startsWith('user:') ? 'you' : e.actor}</td>
                 </tr>
               ))}

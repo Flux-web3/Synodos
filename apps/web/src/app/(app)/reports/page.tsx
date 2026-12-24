@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState, type FormEvent } from 'react';
 import { ReportTable } from '@/components/ReportTable';
 import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
+import { label } from '@/lib/labels';
 import type { ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -44,7 +46,7 @@ export default function ReportsPage() {
     if (applied.to) q.set('to', new Date(`${applied.to}T23:59:59`).toISOString());
     return `/reports?${q.toString()}`;
   }, [applied]);
-  const { data, error, loading } = useApi<{ items: ReportListItem[] }>(query);
+  const { data, error, loading, reload } = useApi<{ items: ReportListItem[] }>(query);
   const set = (k: keyof typeof filters) => (e: { target: { value: string } }) =>
     setFilters({ ...filters, [k]: e.target.value });
 
@@ -73,7 +75,9 @@ export default function ReportsPage() {
             <select id="f-status" value={filters.status} onChange={set('status')}>
               <option value="">All</option>
               {STATUSES.map((s) => (
-                <option key={s}>{s}</option>
+                <option key={s} value={s}>
+                  {label(s)}
+                </option>
               ))}
             </select>
           </div>
@@ -81,8 +85,8 @@ export default function ReportsPage() {
             <label htmlFor="f-engine">Engine</label>
             <select id="f-engine" value={filters.engine} onChange={set('engine')}>
               <option value="">All</option>
-              <option>PROBABILITY</option>
-              <option>SCALP</option>
+              <option value="PROBABILITY">Probability</option>
+              <option value="SCALP">Scalp</option>
             </select>
           </div>
           <div className="field field-inline">
@@ -90,7 +94,9 @@ export default function ReportsPage() {
             <select id="f-type" value={filters.tradeType} onChange={set('tradeType')}>
               <option value="">All</option>
               {TYPES.map((t) => (
-                <option key={t}>{t}</option>
+                <option key={t} value={t}>
+                  {label(t)}
+                </option>
               ))}
             </select>
           </div>
@@ -107,14 +113,23 @@ export default function ReportsPage() {
           </button>
         </div>
       </form>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onRetry={reload} />
       <section className="card">
         {loading && !data ? (
           <Loading />
         ) : data?.items.length ? (
           <ReportTable items={data.items} />
         ) : (
-          <EmptyState>No reports match these filters.</EmptyState>
+          <EmptyState unless={error}>
+            {Object.values(applied).some(Boolean) ? (
+              'No reports match these filters.'
+            ) : (
+              <>
+                No reports yet. One is created with every paper trade.{' '}
+                <Link href="/probability">Open the probability workspace</Link>.
+              </>
+            )}
+          </EmptyState>
         )}
       </section>
     </>

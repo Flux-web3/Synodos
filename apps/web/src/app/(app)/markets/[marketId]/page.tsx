@@ -4,14 +4,17 @@ import Link from 'next/link';
 import { use } from 'react';
 import { OrderBook } from '@/components/OrderBook';
 import { PriceChart } from '@/components/PriceChart';
-import { ErrorNotice, Loading, StatusBadge, SyntheticDataNotice } from '@/components/ui';
+import { LoadFailure, Loading, StatusBadge, SyntheticDataNotice } from '@/components/ui';
 import { dateTime, fmt } from '@/lib/format';
+import { label } from '@/lib/labels';
 import type { MarketDetail } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 export default function MarketDetailPage({ params }: { params: Promise<{ marketId: string }> }) {
   const { marketId } = use(params);
-  const { data, error, loading } = useApi<MarketDetail>(`/markets/${encodeURIComponent(marketId)}`);
+  const { data, error, loading, reload } = useApi<MarketDetail>(
+    `/markets/${encodeURIComponent(marketId)}`,
+  );
   if (loading && !data)
     return (
       <>
@@ -21,10 +24,12 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
     );
   if (error || !data)
     return (
-      <>
-        <h1>Market</h1>
-        <ErrorNotice error={error} />
-      </>
+      <LoadFailure
+        error={error}
+        what="Market"
+        back={['/markets', 'All markets']}
+        onRetry={reload}
+      />
     );
   const m = data.market;
   const tradable = m.status === 'OPEN' && m.instrumentFamily === 'BINARY_OUTCOME';
@@ -40,7 +45,7 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
           <div className="row">
             <StatusBadge status={m.status} />
             <span className="badge badge-neutral">{m.category}</span>
-            <span className="badge badge-neutral">{m.instrumentFamily}</span>
+            <span className="badge badge-neutral">{label(m.instrumentFamily)}</span>
             <span className="small muted">Closes {dateTime(m.closeTime)}</span>
           </div>
         </div>
@@ -60,13 +65,13 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
           )}
         </div>
       </div>
-      <SyntheticDataNotice text={data.dataNotice} />
+      <SyntheticDataNotice text={data.dataNotice?.replace(/^SIMULATED DATA — g/, 'G')} />
       {!tradable && (
         <div className="notice notice-info">
           This market cannot be paper traded:{' '}
           {m.status !== 'OPEN'
-            ? `status is ${m.status}`
-            : `${m.instrumentFamily} instruments are not supported yet`}
+            ? `it is ${m.status.toLowerCase()}`
+            : `${label(m.instrumentFamily).toLowerCase()}s are not supported yet`}
           .
         </div>
       )}
@@ -84,7 +89,7 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
                     <>
                       <OrderBook
                         level={2}
-                        title={`${o.label} token`}
+                        title={`${o.label} order book`}
                         bids={b.bids}
                         asks={b.asks}
                         caption={`Snapshot ${b.snapshotId} · received ${dateTime(b.provenance.receivedAt)} · ${b.provenance.dataClass}`}
@@ -95,14 +100,14 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
                           <dd>{fmt(b.metrics.spread)}</dd>
                         </div>
                         <div className="sr-contents">
-                          <dt>Mid (proxy only)</dt>
+                          <dt>Midpoint (not a price you can trade)</dt>
                           <dd>{fmt(b.metrics.mid, 3)}</dd>
                         </div>
                         <div className="sr-contents">
-                          <dt>Top-5 imbalance</dt>
+                          <dt>Bid/ask balance, top 5</dt>
                           <dd>
                             {fmt(b.metrics.imbalanceTop5, 3)}{' '}
-                            <span className="small muted">(descriptive, not a signal)</span>
+                            <span className="small muted">(context, not a signal)</span>
                           </dd>
                         </div>
                       </dl>
@@ -129,10 +134,10 @@ export default function MarketDetailPage({ params }: { params: Promise<{ marketI
             </p>
           </section>
           <section className="card">
-            <h2>Execution parameters</h2>
+            <h2>Contract terms</h2>
             <dl className="kv">
               <div className="sr-contents">
-                <dt>Tick size</dt>
+                <dt>Price step</dt>
                 <dd>{m.tickSize}</dd>
               </div>
               <div className="sr-contents">

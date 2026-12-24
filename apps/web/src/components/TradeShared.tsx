@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { fmt, money, pct, signClass } from '@/lib/format';
 import type { MarketDetail, MarketListItem, Preview } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
+import { label } from '@/lib/labels';
 import { RiskChecks, StatusBadge } from './ui';
 
 export interface EvidenceRow {
@@ -105,14 +106,14 @@ export function MarketOutcomeSelect(props: {
             <option key={m.marketId} value={m.marketId}>
               {m.question}{' '}
               {m.instrumentFamily !== 'BINARY_OUTCOME'
-                ? `(${m.instrumentFamily} — unsupported)`
+                ? `(${label(m.instrumentFamily).toLowerCase()}, not supported)`
                 : ''}
             </option>
           ))}
         </select>
       </div>
       <div className="field">
-        <label htmlFor="outcome">Outcome token to buy</label>
+        <label htmlFor="outcome">Outcome to buy</label>
         <select
           id="outcome"
           value={outcomeId}
@@ -220,9 +221,9 @@ export function RationaleEditor({
           value={value.confidence}
           onChange={(e) => set('confidence', e.target.value as Rationale['confidence'])}
         >
-          <option>LOW</option>
-          <option>MEDIUM</option>
-          <option>HIGH</option>
+          <option value="LOW">Low</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="HIGH">High</option>
         </select>
       </div>
       <div className="grid grid-3">
@@ -291,9 +292,9 @@ export function RationaleEditor({
                   setEvidence(i, { stance: x.target.value as EvidenceRow['stance'] })
                 }
               >
-                <option>SUPPORTS</option>
-                <option>CONTRADICTS</option>
-                <option>CONTEXT</option>
+                <option value="SUPPORTS">Supports</option>
+                <option value="CONTRADICTS">Contradicts</option>
+                <option value="CONTEXT">Context</option>
               </select>
             </div>
           </div>
@@ -370,7 +371,7 @@ export function ProbabilityPreviewPanel({ preview }: { preview: Preview }) {
             <dd>{fmt(p.expectedAveragePrice, 4)}</dd>
           </div>
           <div className="sr-contents">
-            <dt>Market price proxy (best ask)</dt>
+            <dt>Market ask</dt>
             <dd>
               {fmt(p.impliedProbabilityProxy, 3)}{' '}
               <span className="small muted">not a fair probability</span>
@@ -387,7 +388,7 @@ export function ProbabilityPreviewPanel({ preview }: { preview: Preview }) {
         </dl>
         <dl className="kv">
           <div className="sr-contents">
-            <dt>Notional</dt>
+            <dt>Cost before fees</dt>
             <dd>{money(p.expectedNotional)}</dd>
           </div>
           <div className="sr-contents">
@@ -420,8 +421,8 @@ export function ProbabilityPreviewPanel({ preview }: { preview: Preview }) {
       {preview.sizing && (
         <p className="small">
           Largest size within your risk caps:{' '}
-          <strong>{fmt(preview.sizing.maxQuantityWithinLimits, 0)}</strong> (binding:{' '}
-          {preview.sizing.bindingConstraint}).
+          <strong>{fmt(preview.sizing.maxQuantityWithinLimits, 0)}</strong> (set by{' '}
+          {label(preview.sizing.bindingConstraint).toLowerCase()}).
         </p>
       )}
     </section>

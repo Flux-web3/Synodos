@@ -173,11 +173,11 @@ function ScalpWorkspace() {
       <SyntheticDataNotice />
       <div className="notice notice-info">
         Scalp entries are <strong>off by default</strong> until you enable them in{' '}
-        <Link href="/settings#risk">Settings → Risk policy</Link> (DEC-012). A low price is not
-        evidence of value: the thesis must be a specific, evidenced repricing catalyst.
+        <Link href="/settings#risk">Settings → Risk policy</Link>. A low price is not evidence of
+        value: the thesis must be a specific, evidenced repricing catalyst.
       </div>
       <section className="card">
-        <h2>Market microstructure</h2>
+        <h2>Market and order book</h2>
         <MarketOutcomeSelect
           marketId={marketId}
           outcomeId={outcomeId}
@@ -206,13 +206,13 @@ function ScalpWorkspace() {
                 <dd>{fmt(book.metrics.spread)}</dd>
               </div>
               <div className="sr-contents">
-                <dt>Top-5 imbalance</dt>
+                <dt>Bid/ask balance, top 5</dt>
                 <dd>{fmt(book.metrics.imbalanceTop5, 3)}</dd>
               </div>
               <div className="sr-contents">
                 <dt>Note</dt>
                 <dd className="small muted">
-                  Imbalance is descriptive context, not a trading signal on its own.
+                  Balance is context, not a trading signal on its own.
                 </dd>
               </div>
             </dl>

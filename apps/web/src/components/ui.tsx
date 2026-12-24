@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { ApiError, REASON_TEXT } from '@/lib/api';
+import { count, label, trimZeros } from '@/lib/labels';
 
 export function PaperBadge() {
   return (
@@ -38,7 +40,7 @@ const STATUS_TONE: Record<string, string> = {
   DENY: 'badge-bad',
   VERIFIED: 'badge-ok',
   MISMATCH: 'badge-bad',
-  HALTED: 'badge-bad',
+  HALTED: 'badge-warn',
   RESOLVED: 'badge-neutral',
 };
 
@@ -58,7 +60,9 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
+/** `unless`: the load error, if any. A list that failed to load is not an empty list. */
+export function EmptyState({ children, unless }: { children: ReactNode; unless?: unknown }) {
+  if (unless) return null;
   return <p className="empty">{children}</p>;
 }
 
@@ -76,7 +80,7 @@ function reasonCodesOf(details: unknown): string[] {
   return [];
 }
 
-export function ErrorNotice({ error }: { error: unknown }) {
+export function ErrorNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   if (!error) return null;
   const e = error instanceof ApiError ? error : null;
   const codes = e ? reasonCodesOf(e.details) : [];
@@ -106,25 +110,88 @@ export function ErrorNotice({ error }: { error: unknown }) {
         </ul>
       )}
       {e?.body?.error.requestId && <div className="small">Reference: {e.body.error.requestId}</div>}
+      {onRetry && (
+        <div className="row retry">
+          <button type="button" className="btn btn-secondary" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-export function RiskChecks({ checks }: { checks: Check[] }) {
+/** For a detail page whose record does not exist, or could not be loaded: says which, and offers a way on. */
+export function LoadFailure({
+  error,
+  what,
+  back,
+  onRetry,
+}: {
+  error: unknown;
+  what: string;
+  back: [href: string, name: string];
+  onRetry: () => void;
+}) {
+  const missing = error instanceof ApiError && error.status === 404;
   return (
-    <TableScroll label="Risk checks">
+    <>
+      <h1>{missing ? `${what} not found` : what}</h1>
+      {missing ? (
+        <p className="muted" role="alert">
+          The link may be old or mistyped, or this {what.toLowerCase()} is not available to you.
+        </p>
+      ) : (
+        <ErrorNotice error={error} onRetry={onRetry} />
+      )}
+      <div className="row">
+        <Link className="btn btn-secondary" href={back[0]}>
+          {back[1]}
+        </Link>
+      </div>
+    </>
+  );
+}
+
+/** Failed checks are always open. Passed ones collapse unless the page is a record of the decision. */
+export function RiskChecks({ checks, full = false }: { checks: Check[]; full?: boolean }) {
+  const failed = checks.filter((c) => !c.passed);
+  const passed = checks.filter((c) => c.passed);
+  if (full) return <CheckTable checks={checks} />;
+  return (
+    <>
+      {failed.length > 0 && <CheckTable checks={failed} />}
+      {passed.length > 0 && (
+        <details>
+          <summary>
+            {failed.length === 0
+              ? `All ${count(passed.length, 'check')} passed`
+              : `${count(passed.length, 'check')} passed`}
+          </summary>
+          <CheckTable checks={passed} name="Passed risk checks" />
+        </details>
+      )}
+    </>
+  );
+}
+
+function CheckTable({ checks, name = 'Risk checks' }: { checks: Check[]; name?: string }) {
+  return (
+    <TableScroll label={name} records>
       <table>
         <thead>
           <tr>
             <th scope="col">Check</th>
             <th scope="col">Result</th>
-            <th scope="col">Detail</th>
+            <th scope="col">Recorded values</th>
           </tr>
         </thead>
         <tbody>
           {checks.map((c) => (
             <tr key={c.code}>
-              <td>{REASON_TEXT[c.code] ? <span title={c.code}>{c.code}</span> : c.code}</td>
+              <td className="cell-key">
+                <Coded code={c.code} />
+              </td>
               <td>
                 {c.passed ? (
                   <span className="badge badge-ok">PASS</span>
@@ -132,15 +199,26 @@ export function RiskChecks({ checks }: { checks: Check[] }) {
                   <span className="badge badge-bad">FAIL</span>
                 )}
               </td>
-              <td className="small">
-                {c.detail}
+              <td className="small cell-wide">
                 {!c.passed && REASON_TEXT[c.code] && <div>{REASON_TEXT[c.code]}</div>}
+                <span className="muted">{trimZeros(c.detail)}</span>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
     </TableScroll>
+  );
+}
+
+/** A plain label with the recorded code under it, for audit rows. */
+export function Coded({ code }: { code: string }) {
+  const text = label(code);
+  return (
+    <>
+      {text}
+      {text !== code && <div className="tiny muted mono">{code}</div>}
+    </>
   );
 }
 
@@ -182,8 +260,20 @@ export function Kpi({
  * Horizontally scrollable table container. When its content overflows it becomes a labelled, focusable
  * region so keyboard users can scroll it (WCAG 2.1.1; axe `scrollable-region-focusable`). When it does not
  * overflow it adds no tab stop.
+ *
+ * `records` is for tables read one row at a time: on phones each row becomes a labelled block instead of a
+ * squeezed grid. Labels come from the column headers. The table roles are set explicitly because changing
+ * `display` on table elements removes their semantics in some browsers.
  */
-export function TableScroll({ label, children }: { label: string; children: ReactNode }) {
+export function TableScroll({
+  label,
+  children,
+  records = false,
+}: {
+  label: string;
+  children: ReactNode;
+  records?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
   useEffect(() => {
@@ -196,10 +286,27 @@ export function TableScroll({ label, children }: { label: string; children: Reac
     if (el.firstElementChild) ro?.observe(el.firstElementChild);
     return () => ro?.disconnect();
   }, []);
+  // Every render, because rows arrive after the first one. It writes attributes only, so it cannot loop.
+  useEffect(() => {
+    const table = records ? ref.current?.querySelector('table') : null;
+    if (!table) return;
+    table.setAttribute('role', 'table');
+    const heads = [...(table.tHead?.rows[0]?.cells ?? [])];
+    heads.forEach((h) => h.setAttribute('role', 'columnheader'));
+    for (const group of [table.tHead, ...table.tBodies]) group?.setAttribute('role', 'rowgroup');
+    for (const row of table.rows) {
+      row.setAttribute('role', 'row');
+      if (row.parentElement === table.tHead) continue;
+      [...row.cells].forEach((c, i) => {
+        c.setAttribute('role', 'cell');
+        c.dataset.label = c.colSpan > 1 ? '' : (heads[i]?.textContent ?? '');
+      });
+    }
+  });
   return (
     <div
       ref={ref}
-      className="table-wrap"
+      className={records ? 'table-wrap records' : 'table-wrap'}
       role="region"
       aria-label={`${label} (table)`}
       tabIndex={overflows ? 0 : undefined}

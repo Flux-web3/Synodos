@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { EmptyState, ErrorNotice, KV, Loading, TableScroll } from '@/components/ui';
+import { EmptyState, ErrorNotice, KV, Loading, TableScroll, LoadFailure } from '@/components/ui';
 import { ExperimentalNotice, ReasonList, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime, fmt, pct } from '@/lib/format';
+import { count, readable } from '@/lib/labels';
 import { useOnline } from '@/lib/online';
 import { STRATEGY_LABEL, timeLeft, VENUE_LABEL } from '@/lib/intel';
 import { useApi } from '@/lib/useApi';
@@ -111,8 +112,8 @@ function EstimatePanel({
       <section className="card" aria-labelledby="est-h">
         <h2 id="est-h">SYNODOS estimate</h2>
         <p>
-          <strong>No live estimate for this event.</strong> The current model covers price-threshold
-          events with usable reference data. It does not estimate other events yet.
+          <strong>No current estimate for this event.</strong> The current model covers
+          price-threshold events with usable reference data. It does not estimate other events yet.
         </p>
         {ask && (
           <p>
@@ -133,9 +134,15 @@ function EstimatePanel({
         <h2 id="est-h">SYNODOS estimate</h2>
         <Link href={`/signals/${best.signalId}`}>Full signal</Link>
       </div>
-      <Readout estimate={estimate} market={ask} outcome="that it resolves YES" marketNote={venue} />
+      <Readout
+        estimate={estimate}
+        market={ask}
+        outcome="that it resolves YES"
+        side="YES"
+        marketNote={venue}
+      />
       <ProbabilityScale estimate={estimate} market={ask} estimateName="SYNODOS estimate" />
-      <ScaleLegend estimateName="SYNODOS estimate" marketName="Market ask" />
+      <ScaleLegend estimateName="SYNODOS estimate" marketName="Market ask, YES" />
       <ErrorNotice error={d.error} />
       {c && (
         <>
@@ -151,7 +158,7 @@ function EstimatePanel({
               <ul key={k} className="small">
                 {evidence(k).map((e) => (
                   <li key={e.ref}>
-                    <strong>{label}:</strong> {e.text}
+                    <strong>{label}:</strong> {readable(e.text)}
                   </li>
                 ))}
               </ul>
@@ -173,7 +180,7 @@ function EstimatePanel({
             </>
           )}
           <h3>Revisions</h3>
-          <TableScroll label="Estimate revisions">
+          <TableScroll label="Estimate revisions" records>
             <table>
               <thead>
                 <tr>
@@ -224,10 +231,12 @@ export default function PropositionPage() {
     );
   if (d.error)
     return (
-      <>
-        <h1>Event</h1>
-        <ErrorNotice error={d.error} />
-      </>
+      <LoadFailure
+        error={d.error}
+        what="Event"
+        back={['/discover', 'All events']}
+        onRetry={d.reload}
+      />
     );
   if (!d.data) return null;
   const { proposition: p, listings, underlying, signals } = d.data;
@@ -272,13 +281,13 @@ export default function PropositionPage() {
           <section className="card" aria-labelledby="venues-h">
             <h2 id="venues-h">Venue comparison</h2>
             <p className="small muted">
-              Each listing is matched against the canonical terms. Activity is shown only where that
-              venue’s data may currently be displayed.
+              Each listing is matched against the event’s exact terms. Activity is shown only where
+              that venue’s data may currently be displayed.
             </p>
             {listings.length === 0 ? (
-              <EmptyState>No venue lists this proposition.</EmptyState>
+              <EmptyState>No venue lists this event.</EmptyState>
             ) : (
-              <TableScroll label="Venue comparison">
+              <TableScroll label="Venue comparison" records>
                 <table>
                   <thead>
                     <tr>
@@ -293,17 +302,17 @@ export default function PropositionPage() {
                       const v = l.versions[0];
                       return (
                         <tr key={l.listingId} data-testid={`listing-${l.venueId}`}>
-                          <td>{VENUE_LABEL[l.venueId] ?? l.venueId}</td>
-                          <td>
+                          <td className="cell-key">{VENUE_LABEL[l.venueId] ?? l.venueId}</td>
+                          <td className="cell-wide">
                             {v?.wording ?? '—'}
                             <div className="small muted">
                               v{v?.version ?? '?'} ·{' '}
                               {v?.status === 'DELISTED' ? 'delisted' : 'listed'}
                               {l.versions.length > 1 &&
-                                ` · ${l.versions.length - 1} earlier version(s) kept`}
+                                ` · ${count(l.versions.length - 1, 'earlier version')} kept`}
                             </div>
                           </td>
-                          <td>
+                          <td className="cell-wide">
                             {l.match ? (
                               <Tag value={l.match.grade} />
                             ) : (
@@ -338,7 +347,7 @@ export default function PropositionPage() {
           {underlying.length > 0 && (
             <section className="card" aria-labelledby="und-h">
               <h2 id="und-h">Underlying market context</h2>
-              <TableScroll label="Underlying market context">
+              <TableScroll label="Underlying market context" records>
                 <table>
                   <thead>
                     <tr>
@@ -351,7 +360,7 @@ export default function PropositionPage() {
                   <tbody>
                     {underlying.map((u) => (
                       <tr key={u.instrumentId} data-testid={`underlying-${u.instrumentId}`}>
-                        <td>
+                        <td className="cell-key">
                           {u.instrumentId}
                           <div className="small muted">
                             {u.kind.toLowerCase()} · {u.exchange}
@@ -422,9 +431,9 @@ export default function PropositionPage() {
             />
           </section>
           <section className="card" aria-labelledby="sig-h">
-            <h2 id="sig-h">Live signals</h2>
+            <h2 id="sig-h">Current signals</h2>
             {signals.length === 0 ? (
-              <EmptyState>No live signals for this proposition right now.</EmptyState>
+              <EmptyState>No current signals for this event.</EmptyState>
             ) : (
               <ul className="plain-list">
                 {signals.map((s) => (

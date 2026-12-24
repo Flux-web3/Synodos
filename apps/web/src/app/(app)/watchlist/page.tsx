@@ -3,10 +3,24 @@
 import Link from 'next/link';
 import { EmptyState, ErrorNotice, TableScroll } from '@/components/ui';
 import { LoadMore, SkeletonList } from '@/components/Paging';
-import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
+import { ExperimentalNotice, SignalEstimate, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
-import { timeLeft, VENUE_LABEL, type CatalogItem } from '@/lib/intel';
+import { timeLeft, VENUE_LABEL, type CatalogItem, type SignalListItem } from '@/lib/intel';
+import { count } from '@/lib/labels';
+import { useApi } from '@/lib/useApi';
 import { usePaged } from '@/lib/usePaged';
+
+/** The event's current estimate against its price, from the same signal the event page reads. */
+function WatchedEstimate({ propositionId }: { propositionId: string }) {
+  const { data, error, loading } = useApi<{ items: SignalListItem[] }>(
+    `/signals?proposition=${encodeURIComponent(propositionId)}&strategy=PROBABILITY_VALUE&limit=1`,
+  );
+  const s = data?.items[0];
+  if (loading && !data) return <p className="small muted">Loading estimate…</p>;
+  if (error) return <p className="small muted">The estimate could not be loaded.</p>;
+  if (!s) return <p className="small muted">No current SYNODOS estimate.</p>;
+  return <SignalEstimate s={s} />;
+}
 
 export default function WatchlistPage() {
   const list = usePaged<CatalogItem>(
@@ -25,11 +39,11 @@ export default function WatchlistPage() {
         </div>
       </div>
       <ExperimentalNotice />
-      <ErrorNotice error={list.error} />
+      <ErrorNotice error={list.error} onRetry={list.reload} />
       {list.loading && list.items.length === 0 ? (
         <SkeletonList rows={3} label="Loading watchlist" />
       ) : list.items.length === 0 ? (
-        <EmptyState>
+        <EmptyState unless={list.error}>
           You are not watching anything yet. <Link href="/discover">Find an event</Link> and choose
           ☆ Watch.
         </EmptyState>
@@ -48,39 +62,42 @@ export default function WatchlistPage() {
                 <p className="small muted">
                   {p.kind === 'BINARY_EVENT' ? 'Resolves' : 'Observed'} {dateTime(p.observeAt)} (
                   {timeLeft(p.observeAt)})
-                  {p.resolution ? ` · resolved ${p.resolution} (synthetic)` : ''} · {p.liveSignals}{' '}
-                  live signal(s)
+                  {p.resolution ? ` · resolved ${p.resolution} (synthetic)` : ''} ·{' '}
+                  {count(p.liveSignals, 'current signal')}
                 </p>
               </div>
               <WatchToggle propositionId={p.propositionId} watched={p.watched} />
             </div>
-            <TableScroll label={`Listings for ${p.title}`}>
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Venue</th>
-                    <th scope="col">Listing wording</th>
-                    <th scope="col">Match</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.listings.map((l) => (
-                    <tr key={l.listingId}>
-                      <td>{VENUE_LABEL[l.venueId] ?? l.venueId}</td>
-                      <td>
-                        {l.wording}
-                        {l.status === 'DELISTED' && (
-                          <span className="small muted"> (delisted)</span>
-                        )}
-                      </td>
-                      <td>
-                        {l.grade ? <Tag value={l.grade} /> : <span className="muted">—</span>}
-                      </td>
+            <div className="signal-body">
+              <WatchedEstimate propositionId={p.propositionId} />
+              <TableScroll label={`Listings for ${p.title}`} records>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Venue</th>
+                      <th scope="col">Listing wording</th>
+                      <th scope="col">Match</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
+                  </thead>
+                  <tbody>
+                    {p.listings.map((l) => (
+                      <tr key={l.listingId}>
+                        <td className="cell-key">{VENUE_LABEL[l.venueId] ?? l.venueId}</td>
+                        <td className="cell-wide">
+                          {l.wording}
+                          {l.status === 'DELISTED' && (
+                            <span className="small muted"> (delisted)</span>
+                          )}
+                        </td>
+                        <td>
+                          {l.grade ? <Tag value={l.grade} /> : <span className="muted">—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
+            </div>
           </article>
         ))
       )}

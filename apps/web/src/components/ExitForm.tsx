@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 import { isDecimalInput, newIdempotencyKey } from '@/lib/format';
+import { label } from '@/lib/labels';
 import type { TradeResult } from '@/lib/types';
 import { ErrorNotice } from './ui';
 import { useOnline } from '@/lib/online';
@@ -84,7 +85,9 @@ export function ExitForm({
           />
         </div>
         <div className="field">
-          <label htmlFor={`xp-${reportId}`}>Minimum price</label>
+          <label htmlFor={`xp-${reportId}`}>
+            Minimum price <span className="hint">least you accept, 0 to 1</span>
+          </label>
           <input
             id={`xp-${reportId}`}
             inputMode="decimal"
@@ -97,7 +100,7 @@ export function ExitForm({
           <select id={`xr-${reportId}`} value={reason} onChange={(e) => setReason(e.target.value)}>
             {REASONS.map((r) => (
               <option key={r} value={r}>
-                {r.replaceAll('_', ' ').toLowerCase()}
+                {label(r)}
               </option>
             ))}
           </select>
@@ -114,8 +117,13 @@ export function ExitForm({
       </div>
       <div>
         <button className="btn btn-danger" type="submit" disabled={!valid || busy || !online}>
-          {busy ? 'Exiting…' : 'Submit paper exit (IOC)'}
+          {busy ? 'Exiting…' : 'Submit paper exit'}
         </button>
+        <p className="small muted">
+          {valid
+            ? 'Fills what current bids allow at your price or better, and cancels the rest.'
+            : 'Enter a minimum price to submit.'}
+        </p>
       </div>
     </form>
   );

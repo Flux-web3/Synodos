@@ -18,7 +18,7 @@ import {
 } from '@/components/ui';
 import { useUserId } from '@/components/UserContext';
 import { listAnalyses, setPendingIntake } from '@/lib/analyses';
-import { dateTime, money, pct, points, signClass } from '@/lib/format';
+import { dateTime, money, pct, points, signClass, fmt } from '@/lib/format';
 import { STRATEGY_LABEL, timeLeft, type CatalogItem, type SignalListItem } from '@/lib/intel';
 import type {
   DecisionItem,
@@ -27,6 +27,7 @@ import type {
   ReportListItem,
   RiskPolicy,
 } from '@/lib/types';
+import { count } from '@/lib/labels';
 import { useApi } from '@/lib/useApi';
 
 function QuickAnalyse() {
@@ -296,7 +297,7 @@ export default function HomePage() {
       {ready && !hidden && steps.some((s) => !s.done) && (
         <GettingStarted steps={steps} onDismiss={dismiss} />
       )}
-      <ErrorNotice error={portfolio.error} />
+      <ErrorNotice error={portfolio.error} onRetry={portfolio.reload} />
       {portfolio.loading && !p ? (
         <Loading />
       ) : p ? (
@@ -335,7 +336,7 @@ export default function HomePage() {
               <h2 id="estimates-h">SYNODOS estimates against the market</h2>
               <Link href="/discover">All events</Link>
             </div>
-            <ErrorNotice error={estimates.error} />
+            <ErrorNotice error={estimates.error} onRetry={estimates.reload} />
             {estimates.loading && !estimates.data ? (
               <Loading />
             ) : estimates.data?.items.length ? (
@@ -346,7 +347,7 @@ export default function HomePage() {
                 </p>
               </>
             ) : (
-              <EmptyState>No live estimates right now.</EmptyState>
+              <EmptyState unless={estimates.error}>No current estimates.</EmptyState>
             )}
           </section>
           <section className="card" aria-labelledby="signals-h" data-testid="dashboard-signals">
@@ -354,7 +355,7 @@ export default function HomePage() {
               <h2 id="signals-h">Entry conditions met</h2>
               <Link href="/signals">All signals</Link>
             </div>
-            <ErrorNotice error={signals.error} />
+            <ErrorNotice error={signals.error} onRetry={signals.reload} />
             {signals.loading && !signals.data ? (
               <Loading />
             ) : signals.data?.items.length ? (
@@ -365,7 +366,7 @@ export default function HomePage() {
                 </p>
               </>
             ) : (
-              <EmptyState>
+              <EmptyState unless={signals.error}>
                 Nothing meets its entry conditions right now. Signals update every minute.
               </EmptyState>
             )}
@@ -375,7 +376,7 @@ export default function HomePage() {
               <h2 id="recent-reports">Recent paper trades</h2>
               <Link href="/reports">All reports</Link>
             </div>
-            <ErrorNotice error={reports.error} />
+            <ErrorNotice error={reports.error} onRetry={reports.reload} />
             {reports.loading && !reports.data ? (
               <Loading />
             ) : reports.data?.items.length ? (
@@ -409,7 +410,7 @@ export default function HomePage() {
                 </table>
               </TableScroll>
             ) : (
-              <EmptyState>
+              <EmptyState unless={reports.error}>
                 No paper trades yet. Open one from a <Link href="/signals">signal</Link> or from
                 your own estimate in the <Link href="/probability">probability workspace</Link>.
               </EmptyState>
@@ -423,8 +424,10 @@ export default function HomePage() {
               <h2 id="watched-h">Watched, closing soonest</h2>
               <Link href="/watchlist">Watchlist</Link>
             </div>
-            <ErrorNotice error={watched.error} />
-            {watched.data?.items.length ? (
+            <ErrorNotice error={watched.error} onRetry={watched.reload} />
+            {watched.loading && !watched.data ? (
+              <Loading />
+            ) : watched.data?.items.length ? (
               <ul className="line-list">
                 {watched.data.items.map((w) => (
                   <li key={w.propositionId}>
@@ -435,7 +438,7 @@ export default function HomePage() {
                       {w.title}
                     </Link>
                     <div className="small muted">
-                      {timeLeft(w.observeAt)}, {w.liveSignals} live signal(s)
+                      {timeLeft(w.observeAt)}, {count(w.liveSignals, 'current signal')}
                     </div>
                   </li>
                 ))}
@@ -443,7 +446,7 @@ export default function HomePage() {
             ) : watched.loading ? (
               <Loading />
             ) : (
-              <EmptyState>
+              <EmptyState unless={watched.error}>
                 Nothing watched. <Link href="/discover">Find an event</Link> to follow.
               </EmptyState>
             )}
@@ -464,10 +467,10 @@ export default function HomePage() {
               <h2 id="record-h">Your forecast record</h2>
               <Link href="/analytics">Details</Link>
             </div>
-            <ErrorNotice error={forecasts.error} />
+            <ErrorNotice error={forecasts.error} onRetry={forecasts.reload} />
             {forecasts.data &&
               (forecasts.data.counts.total === 0 ? (
-                <EmptyState>No forecasts recorded yet.</EmptyState>
+                <EmptyState unless={forecasts.error}>No forecasts recorded yet.</EmptyState>
               ) : (
                 <dl className="kv kv-end">
                   <dt>Recorded</dt>
@@ -476,7 +479,9 @@ export default function HomePage() {
                   <dd>{forecasts.data.counts.scored}</dd>
                   <dt>Brier score</dt>
                   <dd>
-                    {forecasts.data.summary.brier ?? 'not scored yet'}
+                    {forecasts.data.summary.brier
+                      ? fmt(forecasts.data.summary.brier, 4)
+                      : 'not scored yet'}
                     {forecasts.data.summary.brier && forecasts.data.summary.smallSample && (
                       <span className="muted"> (small sample)</span>
                     )}
@@ -489,8 +494,10 @@ export default function HomePage() {
               <h2 id="recent-decisions">Risk decisions</h2>
               <Link href="/trades?tab=decisions">Decision log</Link>
             </div>
-            <ErrorNotice error={decisions.error} />
-            {decisions.data?.items.length ? (
+            <ErrorNotice error={decisions.error} onRetry={decisions.reload} />
+            {decisions.loading && !decisions.data ? (
+              <Loading />
+            ) : decisions.data?.items.length ? (
               <ul className="line-list">
                 {decisions.data.items.map((d) => (
                   <li key={d.decisionId}>
@@ -508,7 +515,7 @@ export default function HomePage() {
                 ))}
               </ul>
             ) : (
-              <EmptyState>No decisions yet.</EmptyState>
+              <EmptyState unless={decisions.error}>No decisions yet.</EmptyState>
             )}
           </section>
           <section className="card" aria-labelledby="system-status">

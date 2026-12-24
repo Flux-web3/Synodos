@@ -4,7 +4,7 @@ import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { EmptyState, ErrorNotice, KV, Loading, TableScroll } from '@/components/ui';
+import { EmptyState, ErrorNotice, KV, LoadFailure, Loading, TableScroll } from '@/components/ui';
 import {
   ExperimentalNotice,
   Gates,
@@ -32,6 +32,7 @@ import {
   type Publication,
   type SignalContent,
 } from '@/lib/intel';
+import { duration, label, readable } from '@/lib/labels';
 import { useOnline } from '@/lib/online';
 import { useApi } from '@/lib/useApi';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
@@ -221,10 +222,12 @@ export default function SignalDetailPage() {
     );
   if (d.error)
     return (
-      <>
-        <h1>Signal</h1>
-        <ErrorNotice error={d.error} />
-      </>
+      <LoadFailure
+        error={d.error}
+        what="Signal"
+        back={['/signals', 'All signals']}
+        onRetry={d.reload}
+      />
     );
   if (!d.data) return null;
   const { signal, versions, actions, events, myPaper } = d.data;
@@ -295,6 +298,7 @@ export default function SignalDetailPage() {
                   estimate={estimate}
                   market={ask?.price ?? null}
                   outcome={`that ${signal.outcome_id.toUpperCase()} pays out`}
+                  side={signal.outcome_id.toUpperCase()}
                   marketNote={ask?.venue ?? 'no ask available'}
                 />
                 <ProbabilityScale
@@ -302,13 +306,24 @@ export default function SignalDetailPage() {
                   market={ask?.price ?? null}
                   estimateName="SYNODOS estimate"
                 />
-                <ScaleLegend estimateName="SYNODOS estimate" marketName="Market ask" />
+                <ScaleLegend
+                  estimateName="SYNODOS estimate"
+                  marketName={`Market ask, ${signal.outcome_id.toUpperCase()}`}
+                />
                 <p className="small muted">
                   Method: {c.modelProbability?.method}. Experimental and uncalibrated.
                 </p>
               </>
             ) : (
-              <ProbabilityBand item={{ content: c, withheld: current.withheld }} />
+              <>
+                <ProbabilityBand item={{ content: c, withheld: current.withheld }} />
+                {!current.withheld && signal.strategy === 'PRICE_SCALP' && (
+                  <p className="small muted">
+                    Price scalps follow a contract’s price path. They make no claim about how likely
+                    the event is.
+                  </p>
+                )}
+              </>
             )}
           </section>
           <section className="card" aria-labelledby="rules-h">
@@ -348,7 +363,7 @@ export default function SignalDetailPage() {
               <ul>
                 {c.evidence.map((e) => (
                   <li key={e.ref}>
-                    <span className="badge badge-neutral">{e.stance}</span> {e.text}
+                    <strong>{label(e.stance)}:</strong> {readable(e.text)}
                   </li>
                 ))}
               </ul>
@@ -357,7 +372,7 @@ export default function SignalDetailPage() {
 
           <section className="card">
             <h2>History</h2>
-            <TableScroll label="Signal history">
+            <TableScroll label="Signal history" records>
               <table>
                 <thead>
                   <tr>
@@ -373,8 +388,9 @@ export default function SignalDetailPage() {
                       <td>{dateTime(e.occurred_at)}</td>
                       <td>v{e.version}</td>
                       <td>
-                        {e.from_state ? `${e.from_state.replaceAll('_', ' ')} → ` : 'Created as '}
-                        {e.to_state.replaceAll('_', ' ')}
+                        {e.from_state
+                          ? `${label(e.from_state)} → ${label(e.to_state)}`
+                          : `Created: ${label(e.to_state).toLowerCase()}`}
                       </td>
                       <td className="mono small">{e.actor}</td>
                     </tr>
@@ -392,7 +408,8 @@ export default function SignalDetailPage() {
                 {myPaper.map((p) => (
                   <li key={p.report_id}>
                     Your paper position (v{p.version}):{' '}
-                    <Link href={`/reports/${p.report_id}`}>report</Link> · {p.status}
+                    <Link href={`/reports/${p.report_id}`}>report</Link> ·{' '}
+                    {label(p.status).toLowerCase()}
                   </li>
                 ))}
               </ul>
@@ -406,7 +423,7 @@ export default function SignalDetailPage() {
                     : `Paper entry is only available while the signal is ENTRY TRIGGERED (now ${signal.state.replaceAll('_', ' ')}).`}
               </EmptyState>
             ) : !chosen ? (
-              <EmptyState>No venue action is actionable.</EmptyState>
+              <EmptyState>No venue listing can be entered right now.</EmptyState>
             ) : (
               <>
                 {actionable.length > 1 && (
@@ -447,7 +464,7 @@ export default function SignalDetailPage() {
                 ],
                 ['Data', `${c.provenance.dataClass} · ${c.provenance.sources.join(', ')}`],
                 ['Expires', dateTime(c.expiresAt)],
-                ['Max hold', c.maxHoldSeconds ? `${Math.round(c.maxHoldSeconds / 60)} min` : '—'],
+                ['Max hold', duration(c.maxHoldSeconds)],
                 [
                   'Content hash',
                   <span key="h" className="mono small">

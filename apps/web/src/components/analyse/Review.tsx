@@ -1,5 +1,6 @@
 'use client';
 
+import { count } from '@/lib/labels';
 import { useState, type FormEvent } from 'react';
 import {
   EMPTY_OUTCOME,
@@ -76,7 +77,7 @@ export function AnalysisReview({
             with certainty was left blank.
             {unread.length > 0 && (
               <details>
-                <summary>{unread.length} line(s) not used</summary>
+                <summary>{count(unread.length, 'line')} not used</summary>
                 <ul>
                   {unread.map((l, i) => (
                     <li key={i}>{l}</li>

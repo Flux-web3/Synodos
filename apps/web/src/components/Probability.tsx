@@ -116,12 +116,15 @@ export function Readout({
   outcome,
   marketNote,
   estimateLabel = 'SYNODOS estimate',
+  side,
 }: {
   estimate: Estimate | null;
   market: string | null;
   outcome: string;
   marketNote: string;
   estimateLabel?: string;
+  /** The outcome whose ask is shown, so a YES price is never read as a NO price. */
+  side?: string;
 }) {
   const gap = difference(estimate?.value ?? null, market);
   return (
@@ -136,7 +139,7 @@ export function Readout({
         </dd>
       </div>
       <div>
-        <dt>Market ask</dt>
+        <dt>{side ? `Market ask, ${side}` : 'Market ask'}</dt>
         <dd className="readout-value">{market ? pct(market) : '—'}</dd>
         <dd className="small muted">
           {market ? `${fmt(market)} · ` : ''}

@@ -18,9 +18,10 @@ import {
   VENUE_LABEL,
   type CatalogItem,
 } from '@/lib/intel';
+import { label, count } from '@/lib/labels';
 import { usePaged } from '@/lib/usePaged';
 
-const same = (xs: string[]): [string, string][] => xs.map((x) => [x, x]);
+const same = (xs: string[]): [string, string][] => xs.map((x) => [x, label(x)]);
 
 function Discover() {
   const asked = useSearchParams().get('q') ?? '';
@@ -76,7 +77,7 @@ function Discover() {
           value={status}
           onChange={setStatus}
           any={null}
-          options={PROPOSITION_STATUSES.map((o) => [o, o === 'ALL' ? 'All' : o.toLowerCase()])}
+          options={PROPOSITION_STATUSES.map((o) => [o, o === 'ALL' ? 'All' : label(o)])}
         />
         <FilterSelect
           label="Venue"
@@ -102,14 +103,14 @@ function Discover() {
             checked={liveOnly}
             onChange={(e) => setLiveOnly(e.target.checked)}
           />
-          With live signals
+          With current signals
         </label>
       </Filters>
-      <ErrorNotice error={list.error} />
+      <ErrorNotice error={list.error} onRetry={list.reload} />
       {list.loading && list.items.length === 0 ? (
         <SkeletonList rows={6} label="Loading events" />
       ) : list.items.length === 0 ? (
-        <EmptyState>
+        <EmptyState unless={list.error}>
           No events match. Clear a filter, or <Link href="/analyse">analyse your own event</Link>.
         </EmptyState>
       ) : (
@@ -141,7 +142,7 @@ function Discover() {
                   <Tag value="ENTRY_TRIGGERED" label={`${p.entryTriggered} entry triggered`} />
                 )}
                 <span className="muted">
-                  {timeLeft(p.observeAt)}, {p.liveSignals} live signal(s)
+                  {timeLeft(p.observeAt)}, {count(p.liveSignals, 'current signal')}
                 </span>
                 {p.listings.map((l) => (
                   <span key={l.listingId} className="listing-chip">

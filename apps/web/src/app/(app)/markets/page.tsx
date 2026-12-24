@@ -15,6 +15,7 @@ import {
 } from '@/components/ui';
 import { dateTime, fmt } from '@/lib/format';
 import { qs, VENUE_LABEL } from '@/lib/intel';
+import { label } from '@/lib/labels';
 import type { MarketListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -45,7 +46,7 @@ export default function MarketsPage() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean } | null>(null);
   const q = useDebounced(search.trim(), 300);
-  const { data, error, loading } = useApi<{ items: MarketListItem[] }>(
+  const { data, error, loading, reload } = useApi<{ items: MarketListItem[] }>(
     `/markets${qs({ category, status, search: q })}`,
   );
   const all = useApi<{ items: MarketListItem[] }>('/markets');
@@ -56,6 +57,7 @@ export default function MarketsPage() {
     () => (data ? (sort ? sorted(data.items, sort.key, sort.asc) : data.items) : []),
     [data, sort],
   );
+  const labelOf = (key: SortKey) => COLUMNS.find(([k]) => k === key)?.[1] ?? 'Market';
   const header = (key: SortKey, label: string, num: boolean) => (
     <th
       key={key}
@@ -106,52 +108,89 @@ export default function MarketsPage() {
           options={['OPEN', 'HALTED', 'CLOSED', 'RESOLVED'].map((x) => [x, x.toLowerCase()])}
         />
       </Filters>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onRetry={reload} />
       <section className="card">
         {loading && !data ? (
           <Loading />
         ) : items.length ? (
-          <TableScroll label="Markets">
-            <table aria-label="Markets">
-              <thead>
-                <tr>
-                  {header('question', 'Market', false)}
-                  {COLUMNS.map((c) => header(...c))}
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((m) =>
-                  m.displayPermission !== 'ALLOW' ? (
-                    <tr key={m.marketId}>
-                      <td colSpan={6}>
-                        <span className="badge badge-neutral">Data permission pending</span>{' '}
-                        {m.venue} market. Showing it requires a written data-use grant for this
-                        venue. This does not mean the market is unavailable.
-                      </td>
-                    </tr>
-                  ) : (
-                    <tr key={m.marketId}>
-                      <td className="cell-title">
-                        <Link href={`/markets/${m.marketId}`}>{m.question}</Link>
-                        <div className="small muted">
-                          {m.category} · {VENUE_LABEL[m.venue] ?? m.venue}
-                          {m.instrumentFamily !== 'BINARY_OUTCOME' && ` · ${m.instrumentFamily}`}
-                        </div>
-                      </td>
-                      <td className="num">{fmt(m.quote?.bestBid)}</td>
-                      <td className="num">{fmt(m.quote?.bestAsk)}</td>
-                      <td className="num">{fmt(m.quote?.spread)}</td>
-                      <td className="nowrap">{dateTime(m.closeTime)}</td>
-                      <td>
-                        <StatusBadge status={m.status ?? 'UNKNOWN'} />
-                      </td>
-                    </tr>
-                  ),
-                )}
-              </tbody>
-            </table>
-          </TableScroll>
+          <>
+            {/* The sortable headers are not shown on phones, so sorting gets its own control there. */}
+            <div className="phone-only">
+              <div className="field">
+                <label htmlFor="sort-markets">Sort by</label>
+                <select
+                  id="sort-markets"
+                  value={sort ? `${sort.key}:${sort.asc}` : ''}
+                  onChange={(e) => {
+                    const [key, asc] = e.target.value.split(':');
+                    setSort(key ? { key: key as SortKey, asc: asc === 'true' } : null);
+                  }}
+                >
+                  <option value="">Default order</option>
+                  {(['question', ...COLUMNS.map(([k]) => k)] as SortKey[]).flatMap((k) => [
+                    <option key={`${k}a`} value={`${k}:true`}>
+                      {labelOf(k)},{' '}
+                      {k === 'question'
+                        ? 'A to Z'
+                        : k === 'closeTime'
+                          ? 'soonest first'
+                          : 'lowest first'}
+                    </option>,
+                    <option key={`${k}d`} value={`${k}:false`}>
+                      {labelOf(k)},{' '}
+                      {k === 'question'
+                        ? 'Z to A'
+                        : k === 'closeTime'
+                          ? 'latest first'
+                          : 'highest first'}
+                    </option>,
+                  ])}
+                </select>
+              </div>
+            </div>
+            <TableScroll label="Markets" records>
+              <table aria-label="Markets">
+                <thead>
+                  <tr>
+                    {header('question', 'Market', false)}
+                    {COLUMNS.map((c) => header(...c))}
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((m) =>
+                    m.displayPermission !== 'ALLOW' ? (
+                      <tr key={m.marketId}>
+                        <td colSpan={6}>
+                          <span className="badge badge-neutral">Data permission pending</span>{' '}
+                          {m.venue} market. Showing it requires a written data-use grant for this
+                          venue. This does not mean the market is unavailable.
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr key={m.marketId}>
+                        <td className="cell-title">
+                          <Link href={`/markets/${m.marketId}`}>{m.question}</Link>
+                          <div className="small muted">
+                            {m.category} · {VENUE_LABEL[m.venue] ?? m.venue}
+                            {m.instrumentFamily !== 'BINARY_OUTCOME' &&
+                              ` · ${label(m.instrumentFamily)}`}
+                          </div>
+                        </td>
+                        <td className="num">{fmt(m.quote?.bestBid)}</td>
+                        <td className="num">{fmt(m.quote?.bestAsk)}</td>
+                        <td className="num">{fmt(m.quote?.spread)}</td>
+                        <td className="nowrap">{dateTime(m.closeTime)}</td>
+                        <td>
+                          <StatusBadge status={m.status ?? 'UNKNOWN'} />
+                        </td>
+                      </tr>
+                    ),
+                  )}
+                </tbody>
+              </table>
+            </TableScroll>
+          </>
         ) : (
           !error && <EmptyState>No markets match these filters.</EmptyState>
         )}

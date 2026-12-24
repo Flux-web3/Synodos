@@ -15,4 +15,3 @@ export * from './venues/authorization';
 export * from './intel/index';
 export * from './forecasts/binary';
 export * from './settlement/market';
-export * from './analysis/event';

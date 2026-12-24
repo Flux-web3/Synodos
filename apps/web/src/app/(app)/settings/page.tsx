@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { RiskPolicy } from '@/lib/types';
+import { label } from '@/lib/labels';
 import { useApi } from '@/lib/useApi';
 import { ThemeControl } from '@/components/ThemeControl';
 import { InstallApp, usePwaEnabled } from '@/components/Pwa';
@@ -293,7 +294,7 @@ export default function SettingsPage() {
                 Allow paper scalp entries
                 <span className="hint">
                   {' '}
-                  — off by default (DEC-012) until simulation shows adequate execution and exits
+                  — off by default until simulation shows adequate execution and exits
                 </span>
               </label>
             </div>
@@ -367,7 +368,7 @@ export default function SettingsPage() {
             </p>
             <ErrorNotice error={venues.error} />
             {venues.data?.items.length ? (
-              <TableScroll label="Venue permissions">
+              <TableScroll label="Venue permissions" records>
                 <table>
                   <thead>
                     <tr>
@@ -382,17 +383,17 @@ export default function SettingsPage() {
                   <tbody>
                     {venues.data.items.map((v) => (
                       <tr key={v.venue}>
-                        <td>
+                        <td className="cell-key">
                           {v.displayName}
                           <div className="small muted">verified {v.lastVerified}</div>
                         </td>
-                        <td className="small">{v.role.replaceAll('_', ' ')}</td>
-                        <td className="small">{v.adapterStatus.replaceAll('_', ' ')}</td>
-                        <td className="small">{v.commercialDataUse.replaceAll('_', ' ')}</td>
+                        <td className="small">{label(v.role)}</td>
+                        <td className="small">{label(v.adapterStatus)}</td>
+                        <td className="small">{label(v.commercialDataUse)}</td>
                         <td>
                           <StatusBadge status={v.dataRights.customerDisplay.outcome} />
                         </td>
-                        <td className="small">
+                        <td className="small cell-wide">
                           <ul>
                             {v.openIssues.map((i) => (
                               <li key={i}>{i}</li>
@@ -405,7 +406,7 @@ export default function SettingsPage() {
                 </table>
               </TableScroll>
             ) : (
-              <EmptyState>Loading venues…</EmptyState>
+              !venues.error && <EmptyState>Loading venues…</EmptyState>
             )}
           </section>
           {pwa && (

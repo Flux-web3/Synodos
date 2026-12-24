@@ -16,17 +16,18 @@ import {
   type SignalListItem,
 } from '@/lib/intel';
 import { useOnline } from '@/lib/online';
+import { label } from '@/lib/labels';
 import { usePaged } from '@/lib/usePaged';
 
 const FILTERS = [
   { key: 'actionable', label: 'Entry triggered', state: 'ENTRY_TRIGGERED', live: 'true' },
   { key: 'watch', label: 'Watching', state: 'WATCH', live: 'true' },
-  { key: 'all', label: 'All live', state: undefined, live: 'true' },
+  { key: 'all', label: 'All current', state: undefined, live: 'true' },
   { key: 'notrade', label: 'No trade', state: 'NO_TRADE', live: 'true' },
   { key: 'history', label: 'History', state: undefined, live: 'false' },
 ] as const;
 
-const same = (xs: string[]): [string, string][] => xs.map((x) => [x, x]);
+const same = (xs: string[]): [string, string][] => xs.map((x) => [x, label(x)]);
 
 export default function SignalsPage() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('actionable');
@@ -135,13 +136,13 @@ export default function SignalsPage() {
           and are not current. States, prices and expiries may have changed.
         </p>
       )}
-      <ErrorNotice error={list.error} />
+      <ErrorNotice error={list.error} onRetry={list.reload} />
       {list.loading && list.items.length === 0 ? (
         <SkeletonList rows={5} label="Loading signals" />
       ) : list.items.length === 0 ? (
-        <EmptyState>
+        <EmptyState unless={list.error}>
           No signals match right now. They are recalculated every minute from the synthetic feed;
-          “All live” shows everything the engine is tracking.
+          “All current” shows everything the engine is tracking.
         </EmptyState>
       ) : (
         <div className={`signal-list${online ? '' : ' not-current'}`}>

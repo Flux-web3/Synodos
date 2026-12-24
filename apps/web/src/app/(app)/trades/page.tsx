@@ -7,6 +7,7 @@ import { ReportTable } from '@/components/ReportTable';
 import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime } from '@/lib/format';
+import { label } from '@/lib/labels';
 import type { DecisionItem, ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -57,13 +58,16 @@ function Trades() {
       </div>
       {tab === 'trades' ? (
         <section className="card" role="tabpanel">
-          <ErrorNotice error={trades.error} />
+          <ErrorNotice error={trades.error} onRetry={trades.reload} />
           {trades.loading && !trades.data ? (
             <Loading />
           ) : trades.data?.items.length ? (
             <ReportTable items={trades.data.items} />
           ) : (
-            <EmptyState>No paper trades yet.</EmptyState>
+            <EmptyState unless={trades.error}>
+              No paper trades yet. Start from a <Link href="/signals">signal</Link> or your own
+              estimate in the <Link href="/probability">probability workspace</Link>.
+            </EmptyState>
           )}
         </section>
       ) : (
@@ -71,11 +75,11 @@ function Trades() {
           <p className="small muted">
             Rejected candidates are decisions, not trades: no order was created for them.
           </p>
-          <ErrorNotice error={decisions.error} />
+          <ErrorNotice error={decisions.error} onRetry={decisions.reload} />
           {decisions.loading && !decisions.data ? (
             <Loading />
           ) : decisions.data?.items.length ? (
-            <TableScroll label="Decision log">
+            <TableScroll label="Decision log" records>
               <table aria-label="Decision log">
                 <thead>
                   <tr>
@@ -95,15 +99,20 @@ function Trades() {
                         <StatusBadge status={d.classification} />
                       </td>
                       <td>
-                        {d.purpose} · {d.engine}
+                        {label(d.purpose)}, {label(d.engine).toLowerCase()}
                       </td>
-                      <td className="small">
-                        {d.marketId} / {d.outcomeId}
+                      <td className="cell-key">
+                        <Link href={`/markets/${encodeURIComponent(d.marketId)}`}>
+                          {d.marketId}
+                        </Link>
+                        , {d.outcomeId.toUpperCase()}
                       </td>
-                      <td className="small">
+                      <td className="small cell-wide">
                         {d.reasonCodes.length
-                          ? d.reasonCodes.map((c) => <div key={c}>{REASON_TEXT[c] ?? c}</div>)
-                          : '—'}
+                          ? d.reasonCodes.map((c) => (
+                              <div key={c}>{REASON_TEXT[c] ?? label(c)}</div>
+                            ))
+                          : 'All checks passed'}
                         <div className="muted">Risk policy v{d.riskPolicyVersion}</div>
                       </td>
                       <td>
@@ -115,7 +124,9 @@ function Trades() {
               </table>
             </TableScroll>
           ) : (
-            <EmptyState>No decisions yet.</EmptyState>
+            <EmptyState unless={decisions.error}>
+              No decisions yet. Each paper entry or exit you submit is logged here.
+            </EmptyState>
           )}
         </section>
       )}

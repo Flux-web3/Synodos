@@ -232,8 +232,10 @@ a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-/* A link alone in its paragraph is a target, not inline text: at least 24 px (2.5.8). */
-p > a:only-child:not(.btn) {
+/* A link that stands alone is a target, not inline text: at least 24 px (2.5.8). */
+p > a:only-child:not(.btn),
+:is(.todo, .panel-head, .plain-list, .auth-card) .row > a:not(.btn),
+.panel-head > a {
   display: inline-block;
   min-height: 24px;
   padding-block: 2px;
@@ -542,10 +544,23 @@ main:focus {
   overflow-wrap: anywhere;
 }
 .kv {
+  align-content: start;
   display: grid;
   grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
   gap: 6px 16px;
   margin: 0;
+}
+/* Text that follows a list of facts or a table needs air above it. */
+:is(.kv, .table-wrap, .field, .legend) + p,
+.empty + .kv,
+p + .kv,
+.card > div + .kv,
+.table-wrap + .kv,
+.card > div + .kv,
+p + .table-wrap,
+.row + .field,
+.row + fieldset {
+  margin-top: 10px;
 }
 .kv dt {
   color: var(--muted);
@@ -674,8 +689,37 @@ tr:last-child td {
 tbody tr:hover td {
   background: color-mix(in srgb, var(--surface-2) 45%, transparent);
 }
-.cell-title {
+td.cell-title {
   min-width: 220px;
+}
+
+.alert-list a {
+  display: inline-block;
+  min-height: 24px;
+}
+.retry,
+.page-head h1 + .row,
+.report-badges {
+  margin-top: 8px;
+}
+.watch {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+.segment-by {
+  max-width: 260px;
+}
+.standalone {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 15vh 24px 48px;
+}
+.standalone .brand {
+  padding: 0 0 24px;
+}
+.standalone .row {
+  margin-top: 16px;
 }
 
 /* ----------------------------------------------------------------- forms */
@@ -725,7 +769,7 @@ label.row {
 .evidence-edit + .btn {
   margin-top: 12px;
 }
-.grid > div > h3:first-child {
+:is(.grid > div, .card, .card > div:first-child) > h3:first-child {
   margin-top: 0;
 }
 .drop + p,
@@ -967,6 +1011,10 @@ fieldset label.row {
   align-items: center;
   gap: 6px;
 }
+.kv .key {
+  margin-right: 5px;
+  vertical-align: middle;
+}
 .key {
   display: inline-block;
 }
@@ -990,9 +1038,15 @@ fieldset label.row {
 .readout {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 0 12px;
+}
+.readout > div {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
 }
 .readout dt {
+  align-self: end;
   font-size: 13px;
   color: var(--muted);
 }
@@ -1118,6 +1172,7 @@ details[open] > summary {
   font-weight: 600;
   font-size: 15px;
   display: inline-block;
+  min-height: 24px;
   margin-bottom: 4px;
   color: var(--text);
 }
@@ -1138,7 +1193,17 @@ details[open] > summary {
 }
 .venue-table td.num,
 .venue-table th {
-  white-space: nowrap;
+  white-space: normal;
+}
+/* Reasons read as part of the row above them. */
+tr:has(+ .row-note) td {
+  border-bottom: 0;
+}
+.row-note td {
+  padding-top: 0;
+}
+.row-note ul {
+  margin: 0;
 }
 .listing-chip {
   border: 1px solid var(--border);
@@ -1610,11 +1675,8 @@ dialog.menu::backdrop {
     flex: 1 0 auto;
   }
   .kv:not(.kv-end) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .kv:not(.kv-end) dd {
-    margin-bottom: 8px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 8px 12px;
   }
   .readout-value {
     font-size: 22px;
@@ -1626,8 +1688,16 @@ dialog.menu::backdrop {
   .outcome-edit {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* The remove button shares the first line with the name it removes. */
   .outcome-edit > :first-child {
+    grid-row: 1;
     grid-column: 1 / -1;
+    margin-right: 44px;
+  }
+  .outcome-edit > .icon-btn {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
   }
   .evidence-edit {
     grid-template-columns: minmax(0, 1fr);
@@ -1703,6 +1773,87 @@ dialog.menu::backdrop {
     display: none;
   }
   .panel-head > a {
+    white-space: nowrap;
+  }
+  .panel-head:has(> .tabs) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Row-by-row tables on phones: each row is a block of labelled values, two to a line. */
+@media (max-width: 720px) {
+  .records table,
+  .records tbody {
+    display: block;
+  }
+  .records thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .records tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .records tr:has(+ .row-note) {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .records tr:first-child {
+    padding-top: 0;
+  }
+  .records tr:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .records td,
+  .records td.num {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .records td::before {
+    content: attr(data-label);
+    /* The header row is still in the accessibility tree; do not announce the label twice. */
+    content: attr(data-label) / '';
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--muted);
+  }
+  /* Titles, explanations and full-width rows take the whole line. */
+  .records :is(.cell-title, .cell-key, .cell-wide, [colspan]) {
+    grid-column: 1 / -1;
+  }
+  .records :is(.cell-title, .cell-key, [colspan])::before {
+    content: none;
+  }
+  .records :is(.cell-title, .cell-key) {
+    order: -1;
+  }
+  .records .cell-key {
+    font-weight: 500;
+  }
+  .records .badge {
+    white-space: normal;
+  }
+  .records tbody tr:hover td {
+    background: none;
+  }
+}
+@media (max-width: 360px) {
+  .readout dd:nth-of-type(1) {
+    font-size: 18px;
     white-space: nowrap;
   }
 }

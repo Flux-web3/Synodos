@@ -43,7 +43,7 @@ function SynodosEstimate({ linked }: { linked: Draft['linkedEvent'] }) {
   if (!s || !mp)
     return (
       <p>
-        <strong>No live estimate for the linked event.</strong>{' '}
+        <strong>No current estimate for the linked event.</strong>{' '}
         <Link href={`/discover/${encodeURIComponent(linked.id)}`}>Open the event</Link>
       </p>
     );

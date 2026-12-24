@@ -35,7 +35,7 @@ const TITLES: [RegExp, string][] = [
 
 export function routeTitle(pathname: string): string {
   const hit = TITLES.find(([re]) => re.test(pathname));
-  return hit ? `${hit[1]} · SYNODOS` : 'SYNODOS';
+  return hit ? `${hit[1]} · SYNODOS` : 'Page not found · SYNODOS';
 }
 
 export function RouteTitle() {

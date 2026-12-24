@@ -116,7 +116,11 @@ export function PriceChart({
   const last = pts[pts.length - 1];
   const rows = pts.filter((_, i) => i % Math.max(1, Math.ceil(pts.length / 24)) === 0);
   const short = (iso: string) =>
-    minutes === '360' ? dateTime(iso).split(', ').at(-1)! : dateTime(iso).replace(/, \d{4}/, '');
+    minutes === '360'
+      ? dateTime(iso).split(', ').at(-1)!
+      : dateTime(iso)
+          .replace(/, \d{4}/, '')
+          .replace(width < 340 ? /, .*$/ : '', ''); // narrow: the day alone, times are in the readout
 
   return (
     <div ref={box}>

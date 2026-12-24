@@ -1,17 +1,18 @@
 import Link from 'next/link';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
+import { label } from '@/lib/labels';
 import type { ReportListItem } from '@/lib/types';
 import { StatusBadge, TableScroll } from './ui';
 
 export function ReportTable({ items }: { items: ReportListItem[] }) {
   return (
-    <TableScroll label="Trade reports">
+    <TableScroll label="Trade reports" records>
       <table aria-label="Trade reports">
         <thead>
           <tr>
             <th scope="col">Opened</th>
             <th scope="col">Market</th>
-            <th scope="col">Engine / type</th>
+            <th scope="col">Trade type</th>
             <th scope="col">Status</th>
             <th scope="col" className="num">
               Entry filled
@@ -31,16 +32,11 @@ export function ReportTable({ items }: { items: ReportListItem[] }) {
           {items.map((r) => (
             <tr key={r.reportId}>
               <td>{dateTime(r.createdAt)}</td>
-              <td>
+              <td className="cell-title">
                 <Link href={`/reports/${r.reportId}`}>{r.question}</Link>
-                <div className="small muted">
-                  {r.outcomeId.toUpperCase()} · <span className="badge badge-paper">PAPER</span>
-                </div>
+                <div className="small muted">{r.outcomeId.toUpperCase()} side, paper</div>
               </td>
-              <td>
-                {r.engine}
-                <div className="small muted">{r.tradeType}</div>
-              </td>
+              <td>{label(r.tradeType)}</td>
               <td>
                 <StatusBadge status={r.status} />
               </td>
