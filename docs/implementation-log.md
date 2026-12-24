@@ -970,3 +970,15 @@ the portfolio branch are unchanged. Details: [evidence manifest](ops/release-evi
   that nothing noticed are caught on the branch and on the candidate, with 56 further faults on each.
 - The tests found six defects in PR #10; they are corrected there. The most important: an unreadable answer of an official source counted as "no news".
 - API tests: 355 on the branch, 589 on the candidate. Browser tests: 90 and 102. Hosted CI has still not run.
+
+## 24 December 2026: official sources, event studies and `/discover` (local)
+
+Eight commits on `fix/pr10-migrations`, now `3a630d3`; new merged candidate `409a286`, the same files in both orders, the same 31 migrations. PR #11 and the
+portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 5.
+
+- A source that is down for longer than about 75 seconds is scanned again by itself, with pauses that grow to an hour. It stays one job, and it is visible.
+- An entry of a feed that cannot be read is named in a warning and no longer stops or silently leaves the scan.
+- Event studies calculate with decimals (`event-study-v3`); the API answer has the exact values in addition.
+- `/discover` no longer shows a failed request as an empty result.
+- API tests: 408 on the branch, 642 on the candidate. Browser tests: 103 and 115. 122 deliberate faults on each are caught. Hosted CI has still not run.
+- Old data was not migrated again; that result is from 23 December.

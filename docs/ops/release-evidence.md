@@ -1,14 +1,14 @@
 # Release candidate: evidence manifest
 
-24 December 2026, after the tests for PR #10 were completed. It replaces the manifests of 23 December. F and M are new commits, and the checks below were
+24 December 2026, after the corrections of section 5. It replaces the earlier manifests. F and M are new commits, and the checks below were
 run again on them; P is unchanged, and its results are those of 23 December. **Local checks only; hosted CI has not run** (GitHub billing).
 All data is synthetic. Release order and gates: [release candidate](release-candidate.md).
 
 | | Commit | Tree |
 | --- | --- | --- |
 | **P** `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | `cd79ca65a564e758356ad42cc1b4e48e443b6284` |
-| **F** `fix/pr10-migrations` | `8ff1445a098d71c9a95501fda619608de2bff797` | `c6890c8a214bd2f5a3d9e3fda2f907fb6bae4e52` |
-| **M** merged candidate | `f7c733e5bc9621cc9c9efcb432cbdd0036671223` | `0f4285b583b7d4f6cb164fe570c17a74905db905` |
+| **F** `fix/pr10-migrations` | `3a630d39331e6ccc47464ca9241bd540146fab76` | `05a3975d6827a55a08837996bc83dec2187dd6ef` |
+| **M** merged candidate | `409a2860e74e6a238434264a8f11713d435490eb` | `6bc1308390c8904fada162ba2dfac6f81006304e` |
 
 Patch identities (`git patch-id --stable`) of the commits after `7719560` and of the PR #10 corrections:
 
@@ -30,12 +30,20 @@ e44588b53e4ffa544e37d31ae5d894edd81d5e1b  adcffa171cf68891a8462e0c993fc47899a397
 f38c17f35a4b8281349035fbb49641c341f16a7f  e8643f72c8c6a583068ad79d745f6fc03f6a5c60  fix(intel): an unreadable official feed is a failed scan, an impossible event version a bad request
 25de03e2039cda40d0dc753c6c0bfdb47a50afe8  f5a4a9d32916169f590fa91ded1ab6ed57a29553  fix(web): the fundamentals page says what it shows
 8ff1445a098d71c9a95501fda619608de2bff797  e855a0ce0a0f7cb6b26a8b89bc9ffac396a6e7bc  test: the wiring of the fundamental event job, the event study route and the fundamentals page
+6f0eeec9da1d4f87835e1891bf71a31b653b09f3  9747f717245171ccf7157cd48bc5461de95d08bd  fix(web): a failed discovery request is not an empty result
+379d218e83ae1225453ce1d4478901c157e47f08  d16449dc55899019f7b15cfa83dd06ca0c2d863b  fix(intel): calculate event studies with decimals
+579a1465e506c512c1fb38bec2a5a51c94faaa32  f88d90e7017004c6ec3e2cf41c2f87dc19bc77f1  fix(intel): official sources recover from outages and report unreadable entries
+ea1d2e5ce947c29ff85f11f30d857874790adecc  bed0ab1036ac54a242883365152822d1d11c021e  fix(web): a new filter does not start with the failure or the items of the last one
+e3add5cc0449b62e2cd64d169e36b2bdc91993bf  40bdcfb59b18e3091c25c30edaf71dfa2f4a588c  test(intel): restarts of failed scans under waiting, repeated and simultaneous schedulers
+4e20f8069f180ae0778c316e716c17eb96e7322e  788b4267c56cfd8ffcf217447f971b76d5bd511f  refactor(intel): the checkpoint row already orders two scans that end together
+de691f28c25be1e61fec3309ba82ef60f427d322  338850a527dda02a1531bb2d992cca7be3e8a4f7  test(web): a retry of the next page does not load the first one again
+3a630d39331e6ccc47464ca9241bd540146fab76  67ab0e25648aef58daa7bf893f095f76d5f53f38  test(intel): the scheduler test needs no superuser
 ```
 
 ## 1. Checks
 
 Exit code 0 and no failed or skipped test, unless the table says otherwise. "Log" is under `evidence/local-checks/` in the complete archive for P, and
-under `results/` in `synodos-pr10-coverage.tar.gz` for F and M (`F_*`, `M_*`). The commit
+under `results/` in `synodos-reliability.tar.gz` for F and M (`F_*`, `M_*`, `*_F`, `*_M`). The commit
 of each run was printed by the command that ran it.
 
 | Check | Command | P | F | M | Log |
@@ -43,15 +51,15 @@ of each run was printed by the command that ran it.
 | Format, lint, types, build | `pnpm format:check`, `lint`, `typecheck`, `build` | pass | pass | pass | `{p,f,r}/` |
 | Unit | `pnpm test:unit` | 325 + 15 = 340 | 181 + 14 = 195 | 325 + 15 = 340 | `{p,f,r}/unit.log` |
 | Scripts | `pnpm test:scripts` | 26 | 26 | 26 | `{p,f,r}/scripts.log` |
-| API, restricted role | `vitest run`, P and M in two parts (`--shard`) | 279 + 223 = 502 | 355 | 309 + 280 = 589 | `*_api*.log` |
-| Neon-like and Supabase-like owner | `emurun.sh` | 502 / 502 | 355 / 355 | 589 / 589 | `emu_*/` |
-| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | not run | 355 | 589 | `pooler.log`, `f_pooler.log` |
+| API, restricted role | `vitest run`, P and M in two parts (`--shard`) | 279 + 223 = 502 | 408 | 346 + 296 = 642 | `*_api*.log` |
+| Neon-like and Supabase-like owner | `emurun.sh` | 502 / 502 | 408 / 408 | 642 / 642 | `emu_*/` |
+| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | not run | 408 | 642 | `pooler.log`, `f_pooler.log` |
 | Access rights | `verify-lockdown.sql`, `verify-runtime-negative.sql` | PASS | PASS | PASS | `access_*` |
-| Browser | `playwright test` | 91 | 90 (note 1) | 102 | `*_e2e.json` |
-| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | not run | not run | 89, 1 not applicable | `r_emb.json` |
+| Browser | `playwright test` | 91 | 103 (note 1) | 115 | `*_e2e.json` |
+| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | not run | not run | 102, 1 not applicable | `r_emb.json` |
 | Browser, staging configuration | `playwright.embedded-staging.config.ts` | not run | not run | 9 | `r_stg.txt` |
 | API and two workers, 5 starting schemas | `comb5.sh` | not run | not run | 5 of 5, on `1acb029` (note 5) | `processes.txt` |
-| Migration paths, both merge orders | `verify-merge-orders.ts` | 19 of 19 without data on 24 December; 80 of 80 with data on 23 December (note 5) | | | `merge-orders.txt` |
+| Migration paths, both merge orders | `verify-merge-orders.ts` | 19 of 19 **without data**, repeated for these commits; 80 of 80 with data on 23 December only, **not repeated** (note 5) | | | `merge-orders.txt` |
 | Simulator versions on old data | `attribution.mts` | not run | not run | 0 wrong, on `1acb029` (note 5) | `attribution_*.txt` |
 | Dependencies, high or critical | `pnpm audit --audit-level high` | exit 0 | **exit 1**: 1 critical, 2 high | exit 0 | `audit/audit-*` |
 | Dependencies, production only | the same with `--prod` | exit 0 | exit 0 | exit 0 | `audit/audit-*` |
@@ -61,14 +69,14 @@ of each run was printed by the command that ran it.
 Notes:
 
 1. F has older browser tests that depend on the time of day. It was run with the test files of PR #11 in place of its own and
-   its new `fundamentals.spec.ts` (79 + 11), so its working tree was not
+   its new `fundamentals.spec.ts` and `discover.spec.ts` (79 + 11 + 13), so its working tree was not
    clean in that run. All other runs had clean trees.
 2. In the emulation logs, one line "OVERALL: FAIL" per provider is intended: a counter-test that has to fail.
 3. The first manifest said that Gitleaks was not installed and that every run had a clean tree. The first is no longer true; the second was wrong for note 1.
 4. The run of all phone widths opened 93 views on P, with manual, Probability and Scalp reports. On M no Scalp signal could be traded at that minute, so
    the Scalp report was not opened at phone width there; the files of that page are the same as on P. M also opened PR #10's new page `/fundamentals`.
-5. Not repeated on 24 December: the 31 migration files are byte for byte those of `1acb029`, and the three commits change no trading, report or
-   portfolio code.
+5. Not repeated on 24 December: the 31 migration files are byte for byte those of `1acb029`, and the commits since then change no trading, report or
+   portfolio code. This is a reason, not a repetition: old data was not migrated again.
 
 ## 2. Deliberate faults
 
@@ -79,18 +87,18 @@ Notes:
 | Page layout | P | 2 of 2 caught by a test |
 | PR #10 corrections | F | 5 of 6 caught by a test; the sixth (0025 as pushed) stops the migration with `syntax error at or near ")"`, before any test starts |
 | Added by the audit (section 3) | `1acb029` | 14 faults: 11 caught by a test, 2 not noticed **then**; 0025 as pushed stops the migration again |
-| **New, 24 December** (section 4) | F | 58 of 58 caught by a test, both earlier misses among them |
-| **The same list** | M | 58 of 58 caught by a test |
+| **24 December** (sections 4 and 5) | F | 122 of 122 caught by a test, both earlier misses among them |
+| **The same list** | M | 122 of 122 caught by a test |
 
 | Outcome, each fault counted once per commit it ran on | Caught by a test | Stopped by the migration | Not noticed |
 | --- | ---: | ---: | ---: |
 | Lists of 22 and 23 December (254 + 6) | 259 | 1 | 0 |
 | Audit, 23 December | 11 | 1 | 2, both caught since 24 December |
-| New list, F and M | 116 | 0 | 0 |
+| List of 24 December, F and M | 244 | 0 | 0 |
 | **Today** | | | **0 known** |
 
-"Stopped by the migration" is not a catch by a test. The older lists were not repeated on the new commits; none of their faults is in a file that
-the three commits change.
+"Stopped by the migration" is not a catch by a test. The older lists were not repeated on the new commits; three of their files
+have changed since (`intel/jobs.ts`, `intel/processing.ts`, `intel/ops.ts`). The four faults in these ran again on the new M: 4 of 4 caught.
 
 The first two lines: 254 + 6. Seven entries of the older lists are left out, because the same fault is in another list. Names and catching tests: `faults_*.txt`.
 
@@ -141,16 +149,51 @@ They ran on copies of `a35f630` and `5376d62`. The final commits differ from the
 valid at the anchor, current rights, complete windows only, repeatable without a second study. A study is public research data without an owner, so
 users share it on purpose; there is no route to list or read studies.
 
-**Still open, not changed here:**
+The four points this section left open (dead sources, silent entries, JavaScript numbers, `/discover`) are the subject of section 5.
+No real feed was contacted, then or since.
 
-- A source that is down longer than about 75 seconds uses up its five attempts. Its job is then dead, which operators see, and it is **not scanned
-  again until an operator restarts it**.
-- A single entry of a Federal Reserve or BLS feed that cannot be read is left out without a message, as long as others can be read.
-- Event studies calculate with JavaScript numbers. They are research statistics and touch no order, price or ledger, but the repository rule asks for decimals.
-- `/discover` has the same misleading "nothing available" next to an error. It is not part of PR #10.
-- No real feed was contacted.
+## 5. Reliability, visible errors and exact numbers, 24 December
 
-## 5. Migrations and old data
+Eight commits on `fix/pr10-migrations`, `6f0eeec` to `3a630d3`. How it works: `docs/fundamental-intelligence-build3.md`, `-build7.md`, `-build8-9.md` there.
+
+| Subject | Before | Now |
+| --- | --- | --- |
+| Outage of an official source | after five attempts (about 75 seconds) the source was not scanned again until an operator acted | the scheduler of the API and of the worker starts the failed scan again after 5, 10, 20, 40, then every 60 minutes, in the same job. Permanent failures and sources that are switched off stay dead and visible |
+| Two scans of one source | a scan by hand or a retried job began a second endless chain | one chain is left |
+| Unreadable entry | left out without a message (Federal Reserve, BLS), or the whole scan ended for good (USGS, an entry too long to store) | named in one structured warning with source, entry and reason; the others are stored |
+| Dates that do not exist (30 February) | stored as another day | unreadable entry |
+| End of a scan | succeeded or failed | processed, partial, empty, unavailable, invalid, failed: in the log and in the operations status |
+| Event studies and matched controls | JavaScript numbers | decimals; `quality` in the answer is unchanged in form, `exact` with decimal strings is new. Methodology `event-study-v3`: stored studies stay, the same request makes a new one |
+| `/discover` | an error stood next to "No propositions match these filters" | separate states for loading, empty, partly loaded, failed and filled, with a retry |
+
+| Tests | Number |
+| --- | ---: |
+| `fundamental-recovery.test.ts` | 18 |
+| `feed-reading.test.ts` | 24 |
+| `event-study-decimal.test.ts` | 11 |
+| `apps/web/e2e/discover.spec.ts` | 13 |
+
+**Changes to earlier tests**, none weaker: candles in the unit tests are strings; the error category is more precise (`FeedUnavailableError`); the list of tables
+an ingestion may change has one more, `pipeline_checkpoints`, and only its rows `fundamental:*`; the study route also checks `exact`.
+
+**Faults, 122 on each commit:** the 58 of section 4 again, and 64 new ones: 16 recovery, 18 visible errors, 15 decimals, 15 `/discover`. All are caught by a test on F and on M.
+
+- First runs: seven new faults were **not** noticed. Six showed weak tests, among them a clock that stood still and so hid a second chain of scans; the tests are
+  sharper now. One showed that a lock was not needed; it is removed and the fault now attacks the one that is.
+- The API faults ran on `4e20f80` and `ab3f666`, the page faults on the same commits, the last page fault again on `de691f2` and `69fdfbf`. The final commits differ from
+  these only in two test files (`discover.spec.ts`, `fundamental-recovery.test.ts`); no product file differs.
+- The emulation of Neon and Supabase then found that one new test needed a superuser. Corrected; the numbers in section 1 are those of the final commits.
+
+**Not touched:** between `f7c733e` and M no file of paper execution, shared liquidity, settlement, ledger, reports or migrations differs. `intel/jobs.ts`, the queue all of them use,
+has one new function for official sources and an extra column when a job is claimed.
+
+**Still open:**
+
+- `/signals`, `/watchlist` and the alerts inbox still show an empty text next to an error, as `/discover` did. They were not part of this request.
+- `forecastResearch.ts` (Brier score, calibration) still calculates with JavaScript numbers. It is no part of event studies.
+- An event that the database refuses, for a reason the reader does not know, still fails the whole scan. It is repeated and visible as `FAILED`.
+
+## 6. Migrations and old data
 
 80 of 80 paths agree, 25 of them the required ones. 11,594 fills and 11,521 reports in 35 databases: 11,507 hashes verify, 14 were altered by a test on
 purpose, 0 are unexplained. **Five databases with earlier evidence were deleted and are lost; 12 of the 35 are recreated test data:**
@@ -193,7 +236,7 @@ be7fc79834e1  0029_runtime_grants_crypto_fundamentals.sql
 5a5c24cf9d77  0031_execution_integrity.sql
 ```
 
-## 6. Performance
+## 7. Performance
 
 `history-bench.ts`, medians in ms, two alternating runs of 15 samples, `e766969` (old) against P (new). Not measured on M:
 
