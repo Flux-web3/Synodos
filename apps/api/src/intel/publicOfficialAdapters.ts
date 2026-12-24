@@ -151,6 +151,15 @@ function parseIcsProperties(block: string): Map<string, { params: string; value:
   return map;
 }
 
+/**
+ * An answer that is not a complete feed, or whose entries can all not be read, is a failure of the scan. As an
+ * empty result it would look like a source without news, and nobody would notice that the source is lost.
+ */
+function assertReadableFeed(name: string, complete: boolean, entries: number, read: number): void {
+  if (!complete) throw new Error(`${name} answer is not a complete feed.`);
+  if (entries > 0 && read === 0) throw new Error(`${name} feed has entries, but none can be read.`);
+}
+
 export function parseBlsCalendarEvents(body: string, now: Date): unknown[] {
   if (body.length > 2_000_000 || /<!DOCTYPE|<!ENTITY/iu.test(body))
     throw new Error('BLS calendar payload is invalid or too large.');
@@ -216,6 +225,12 @@ export function parseBlsCalendarEvents(body: string, now: Date): unknown[] {
       },
     });
   }
+  assertReadableFeed(
+    'BLS calendar',
+    /^\s*BEGIN:VCALENDAR\b[\s\S]*END:VCALENDAR\b/iu.test(body),
+    blocks.length,
+    output.length,
+  );
   return output;
 }
 
@@ -295,6 +310,12 @@ export function parseFederalReserveMonetaryRss(body: string, now: Date): unknown
       },
     });
   }
+  assertReadableFeed(
+    'Federal Reserve RSS',
+    /<rss\b[\s\S]*<\/rss\s*>/iu.test(body),
+    items.length,
+    output.length,
+  );
   return output;
 }
 

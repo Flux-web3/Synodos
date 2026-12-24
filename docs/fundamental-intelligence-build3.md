@@ -34,6 +34,8 @@ Attribution / handling:
 
 All feed responses are byte-bounded, parsed into an allowlisted structure and paginated in batches of at most 50 items. Raw calendar, RSS, GeoJSON documents, RSS descriptions, arbitrary payloads and external imagery are not persisted.
 
+An answer that is not a complete feed, or whose entries can all not be read, is a failed scan: it is retried and then stays in the queue as a dead job with its reason. It never counts as a source without news. A single entry without a usable title, address or date is still left out without a message, as long as others can be read.
+
 ## Queue scheduling correction
 
 Dedupe keys now include a scan ID. Cursor pages in the same scan share that ID; each completed polling cycle receives a new scan ID based on its next scheduled run time. This fixes the original permanent dedupe behavior that would otherwise stop a source from being polled again after its first scan. Poll intervals are validated between one minute and one day.

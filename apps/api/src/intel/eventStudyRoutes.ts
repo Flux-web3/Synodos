@@ -8,7 +8,7 @@ import { EventStudyExecutionError, executeEventStudy } from './eventStudyExecuti
 const Body = z
   .object({
     eventId: z.string().uuid(),
-    eventVersion: z.number().int().positive(),
+    eventVersion: z.number().int().positive().max(2_147_483_647), // the integer of the database
     crosswalkId: z.string().uuid(),
     timeframeSec: z.number().int().min(60).max(86_400),
     preBars: z.number().int().min(3).max(500),
