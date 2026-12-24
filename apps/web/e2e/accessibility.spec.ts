@@ -163,7 +163,7 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
 
   // Not found: the error state keeps a page heading and is announced.
   await page.goto('/signals/00000000-0000-4000-8000-000000000000');
-  await expect(page.getByRole('heading', { level: 1, name: 'Signal' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Signal not found' })).toBeVisible();
   await expect(page.getByRole('alert').first()).toBeVisible();
   await axe(page, '/signals/[unknown]');
 
@@ -181,6 +181,37 @@ test('detail pages and their states: signal, proposition, market, report, not-fo
   ).toEqual([]);
   await context.setOffline(false);
 });
+
+for (const [width, theme] of [
+  [390, 'dark'],
+  [820, 'light'],
+] as const) {
+  test(`detail pages at ${width}px, ${theme}: axe passes, nothing overflows`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await register(page);
+    await page.setViewportSize({ width, height: 900 });
+    await context.addCookies([
+      { name: 'synodos_theme', value: theme, url: new URL(page.url()).origin },
+    ]);
+    const check = async (name: string) => {
+      await axe(page, `${name} (${theme}, ${width}px)`);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        name,
+      ).toBeLessThanOrEqual(0);
+    };
+    for (const list of ['/markets', '/discover', '/signals']) {
+      await page.goto(list);
+      await page.getByRole('main').locator(`a[href^="${list}/"]`).first().click();
+      await expect(page).toHaveURL(new RegExp(`${list}/.+`));
+      await page.waitForLoadState('networkidle');
+      await check(`${list}/[id]`);
+    }
+  });
+}
 
 test('keyboard only: skip link, sign-in, navigation, signal → paper entry → report, visible focus', async ({
   page,

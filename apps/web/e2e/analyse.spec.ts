@@ -55,7 +55,7 @@ test('paste → check → report → save → reopen → delete, with no invente
   await expect(page.getByLabel('Deadline')).toHaveValue('2027-03-14');
   const yes = page.getByRole('group', { name: 'Outcome 1' });
   await expect(yes.getByLabel(/^Price/)).toHaveValue('62');
-  await page.getByText('1 line(s) not used').click();
+  await page.getByText('1 line not used').click();
   await expect(page.getByText('Volume 12,000')).toBeVisible();
 
   // Extracted values cannot become a report until the user confirms them.

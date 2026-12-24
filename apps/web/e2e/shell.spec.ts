@@ -110,3 +110,117 @@ test('phone: the current section tab is scrolled into view', async ({ page }) =>
       .getByRole('link', { name: 'Trade reports' }),
   ).toBeInViewport({ ratio: 0.95 }); // sub-pixel rounding at the edge
 });
+
+/** Console errors include every inline style or script the content security policy blocks. */
+function consoleErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    // The browser itself logs the 404 status these pages are meant to have.
+    if (m.type() === 'error' && !/status of 404/.test(m.text())) errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return errors;
+}
+
+test('an unknown address gets a page with a way back, and nothing is blocked by the CSP', async ({
+  page,
+}) => {
+  await register(page); // signed out, every address leads to sign-in
+  const errors = consoleErrors(page);
+  const res = await page.goto('/no-such-page');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Go to Home' })).toHaveAttribute(
+    'href',
+    '/dashboard',
+  );
+  expect(errors).toEqual([]);
+});
+
+test('a missing record says what is missing and links to its list', async ({ page }) => {
+  await register(page);
+  const errors = consoleErrors(page);
+  const id = '00000000-0000-4000-8000-000000000000';
+  for (const [path, heading, back] of [
+    ['/markets/no-such-market', 'Market not found', '/markets'],
+    [`/signals/${id}`, 'Signal not found', '/signals'],
+    [`/reports/${id}`, 'Trade report not found', '/reports'],
+    ['/discover/no-such-event', 'Event not found', '/discover'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByRole('main').locator(`a[href="${back}"]`)).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+for (const width of [390, 320]) {
+  test(`phone (${width}px): every column of a table is readable without sideways scrolling`, async ({
+    page,
+  }) => {
+    await register(page);
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ['/markets', '/settings']) {
+      await page.goto(path);
+      const wrap = page.locator('.records').first();
+      await expect(wrap.locator('td').first()).toBeVisible();
+      const r = await wrap.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const cells = [...el.querySelectorAll('td')];
+        return {
+          overflow: el.scrollWidth - el.clientWidth,
+          outside: cells.filter((c) => c.getBoundingClientRect().right > box.right + 1).length,
+          unlabelled: cells.filter((c) => !c.dataset.label && !c.hasAttribute('colspan')).length,
+          page: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(r, path).toEqual({ overflow: 0, outside: 0, unlabelled: 0, page: 0 });
+      // Laid out as blocks, it is still a table to assistive technology.
+      await expect(wrap.getByRole('table')).toBeVisible();
+      expect(await wrap.getByRole('columnheader').count()).toBeGreaterThan(2);
+      expect(await wrap.getByRole('cell').count()).toBeGreaterThan(2);
+    }
+  });
+}
+
+test('watchlist shows each event’s estimate beside the ask for the same side', async ({ page }) => {
+  await register(page);
+  await page.goto('/signals');
+  await page.getByRole('tab', { name: 'All current' }).click();
+  await page.getByLabel('Strategy').selectOption('PROBABILITY_VALUE');
+  const signal = page
+    .getByTestId('signal-card')
+    .filter({ hasText: /Estimate, (YES|NO)/ })
+    .first();
+  await signal.locator('[data-testid^="watch-"]').click();
+  await expect(signal.locator('[data-testid^="watch-"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/watchlist');
+  const card = page.locator('[data-testid^="proposition-"]').first();
+  const side = (await card.locator('dt', { hasText: /Estimate, (YES|NO)/ }).textContent())!.split(
+    ', ',
+  )[1];
+  await expect(card.getByText(`Market ask, ${side}`)).toBeVisible();
+});
+
+test('a list that fails to load says so, never that it is empty, and can be retried', async ({
+  page,
+}) => {
+  await register(page);
+  for (const [path, request, empty] of [
+    ['/discover', '**/api/propositions*', /No events match/],
+    ['/signals', '**/api/signals*', /No signals/],
+    ['/markets', '**/api/markets*', /No markets match/],
+    ['/reports', '**/api/reports*', /No (trade )?reports/],
+    ['/alerts', '**/api/alerts?*', /No alerts yet/],
+  ] as const) {
+    await page.route(request, (r) => r.fulfill({ status: 500, body: '{}' }));
+    await page.goto(path);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('alert').first(), path).toBeVisible();
+    await expect(main.getByText(empty), path).toHaveCount(0);
+    await page.unroute(request);
+    await main.getByRole('button', { name: 'Try again' }).first().click();
+    await expect(main.getByRole('alert'), path).toHaveCount(0);
+  }
+});

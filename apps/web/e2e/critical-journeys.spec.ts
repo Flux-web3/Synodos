@@ -190,7 +190,7 @@ test('settings: risk policy versioning and venue permissions', async ({ page }) 
   const venues = page.locator('#venues');
   await expect(venues).toContainText('Polymarket');
   await expect(venues).toContainText('Kalshi');
-  await expect(venues).toContainText('RESEARCH MONITORING ONLY');
+  await expect(venues).toContainText('Research monitoring only');
   await expect(venues).toContainText('REVIEW REQUIRED');
 });
 
