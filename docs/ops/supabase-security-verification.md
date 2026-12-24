@@ -141,7 +141,7 @@ chosen staging plan (see the operations runbook) and is not part of this package
 | P3 | SSL enforcement on; server root certificate downloaded | Dashboard → Database → Settings | On; `verify-full` connection succeeds |
 | P4 | Owner is `postgres`: **not superuser**, has CREATEROLE | `SELECT rolsuper, rolcreaterole FROM pg_roles WHERE rolname = current_user` | `f`, `t` |
 | P5 | Runtime role created **with SQL**, carries a role-level `statement_timeout` | `create-app-role.sql`; `SELECT rolconfig FROM pg_roles WHERE rolname = 'synodos_app'` | Contains `statement_timeout=10s` |
-| P6 | Migrations 0001–0011 applied via the **session** pooler (:5432) | `db:migrate:deploy`; I3 | 11 applied; a re-run applies 0 |
+| P6 | All migrations of the deployed commit (31 on the merged candidate of 24 Dec 2026) applied via the **session** pooler (:5432) | `db:migrate:deploy`; I3 | As many as the commit has files; a re-run applies 0 |
 | P7 | Public and anonymous access | `verify-lockdown.sql` L1, L2, L6 | PASS |
 | P8 | `anon` / `authenticated` / `service_role` privileges and default privileges | L1–L4 (L4 WARN acceptable only with L5 PASS) | PASS (L4 WARN) |
 | P9 | Runtime boundaries: no superuser/CREATEROLE/CREATEDB/BYPASSRLS, not an owner member, no CREATE, no DELETE/TRUNCATE, column UPDATE allowlist, no UPDATE on append-only tables, no EXECUTE on admin functions | R1–R7 | PASS |

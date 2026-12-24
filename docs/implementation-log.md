@@ -993,3 +993,14 @@ portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidenc
 - An entry of an official source that the database refuses costs only itself; a database in trouble still fails the scan.
 - API tests: 448 on the branch, 682 on the candidate. Browser tests: 132 and 144. 173 deliberate faults on each are caught, the 122 earlier ones among them. Hosted CI has still not run.
 - Old data was not migrated again; that result is from 23 December.
+
+## 24 December 2026: final review of the release candidate (local, documentation only)
+
+No product code changed; the commits stay `4d73491`, `29523c7`, `0adf246`, `ec7758d` and `8156b02`. [Findings](ops/owner-review.md), [evidence](ops/release-evidence.md),
+[hosted gates](ops/hosted-release-gates.md).
+
+- Two defects in market resolution and a missing closing time in PR #11; an open question about corrected official events in PR #10. None changes money or stored results.
+- The first CI job probably exceeds its limit of 20 minutes on the merged code. Not corrected: needs approval.
+- Vercel still builds every push; the Ignored Build Step is not in effect. Hosted CI has still not run (billing).
+- A second session has pushed a redesign on top of PR #11, `claude/keen-cerf-d2a1lv`. It is not in the candidate and conflicts with it.
+- First runs on the portfolio branch: pooler, API inside the web server, staging configuration.

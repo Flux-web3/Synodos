@@ -2,6 +2,9 @@
 
 **24 Dec 2026, after the corrections for the states of all paged lists, forecast scores and refused entries. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
+**Final review, 24 December:** [findings](owner-review.md) · [evidence](release-evidence.md) · [hosted gates](hosted-release-gates.md). PR #11 is ready for hosted CI once billing works. The portfolio
+branch and PR #10 need a longer time limit in the CI workflow first.
+
 Results, with command, exit code and exact commit: [evidence manifest](release-evidence.md). A result counts only for the commit it was measured on:
 if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, one documentation commit after
 the portfolio branch, so that the commits below stay exactly the ones that were tested.
@@ -75,13 +78,15 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | Secret scan, Gitleaks 8.24.2 as in CI: full history, files of the three commits, archives | local check | passed, see section 7. Hosted run still open |
 | Dependency audit | local check | passed on the portfolio branch and the merged code; **fails on `fix/pr10-migrations` alone**, see section 7 |
 | PR #10: tests of the job `INGEST_FUNDAMENTAL_EVENTS`, of `POST /fundamental/event-studies` and of the page `/fundamentals` | local check | written; both wiring faults of the audit are now caught on both commits: [manifest](release-evidence.md) sections 3 and 4. The corrections found on the way need the owner's review with PR #10 |
-| PR #10: recovery of official sources, visible unreadable entries, decimal event studies, states of `/discover` | local check | written and tested, see the manifest, section 5. Needs the owner's review with PR #10; `/discover` is a page of the product that is changed on that branch |
+| PR #10: recovery of official sources, visible unreadable entries, decimal event studies, states of `/discover` and of all other lists, decimal forecast scores, refused entries | local check | written and tested, see the manifest, sections 5 and 8. Needs the owner's review with PR #10; that branch also changes `/discover`, `/signals`, `/watchlist` and `/alerts`, which are not PR #10's own pages |
+| CI time limit of the first job (20 minutes) | hosted CI | **too short** for the merged code and at the limit for the portfolio branch: [R5](owner-review.md) |
+| Findings R1–R4 of the final review | owner | correct before or after the release; R4 needs a decision |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
 | Pushing the two local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
 | Taking PR #10 out of draft after its review, including the new route `POST /fundamental/event-studies` | owner | open |
 | Merge approval, one per step | owner | open |
-| Vercel: a push to `main` starts a **production** deployment unless the Ignored Build Step is "Don't build anything" | deployment | to be confirmed on the first push |
+| Vercel: a push to `main` starts a **production** deployment unless the Ignored Build Step is "Don't build anything" | deployment | **not in effect**: three pushes were built on 23 and 24 December, see [hosted gates](hosted-release-gates.md) |
 | Hosted database, worker, secrets, access gate | deployment | not there: [hosting configuration](hosting-configuration.md) |
 | Backup before each migration; API and workers stopped while migrating | deployment | applies from the first hosted database on |
 
@@ -90,20 +95,20 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 One at a time. After each merge: wait until CI on `main` has passed, then continue.
 
 **A. PR #11**
-1. Fix GitHub billing. Confirm the Vercel setting.
+1. Fix GitHub billing. Save the Vercel setting and prove it ([hosted gates](hosted-release-gates.md) sections 1 and 2).
 2. Change the base of PR #11 to `main`, start CI on `4d73491`, wait for three green jobs with more than 0 steps.
 3. Owner approves. **Merge commit, no squash**, otherwise the portfolio branch no longer follows from `main`.
 4. `git diff --stat origin/main 4d73491` prints nothing. Details: [merge runbook](build6-merge-runbook.md), route A.
 
 **B. Portfolio branch**
-1. Push `feat/portfolio-breakdown`, open a pull request to `main`. No conflict is expected.
+1. Raise the time limit of the first CI job in a commit of its own (R5). Push `feat/portfolio-breakdown`, open a pull request to `main`. No conflict is expected.
 2. CI green on its exact head; the owner reviews and approves. Merge commit.
 3. `git diff --stat origin/main <head>` prints nothing.
 
 **C. PR #10**
 1. Push the 20 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
-2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job and a
-   red dependency audit are expected: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
+2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step no CI runs, because
+   GitHub starts none for a pull request with conflicts. If it ran, the browser job and the dependency audit would be red: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.
 4. CI green on that head; owner review; out of draft; merge commit.
 
@@ -115,23 +120,40 @@ migrations: a migrated database needs a correction in a new migration, or the ba
 
 ## 6. Archives
 
-**These three hold the state of 23 December** (`07ee3ab`, `1acb029`) and are unchanged. The three commits, the new candidate and the results of
-24 December are in a further package, `synodos-pr10-coverage.tar.gz`, and the next state (`3a630d3`, `409a286`) in `synodos-reliability.tar.gz`; both are unchanged
-as well. The present state, with all commits and results of this page, is in `synodos-cross-page.tar.gz`. Its checksum is handed over with it, because it contains this page.
+All checksums were compared again on 24 December; none of these files has been changed, replaced or deleted.
 
-| File | Bytes | SHA-256 | Content |
+| File | Bytes | SHA-256 | State and content |
 | --- | ---: | --- | --- |
-| `synodos-release-candidate-complete.tar.gz` | 13,104,128 | `ec0b29755d78f7e198ee8121c9424c44b63c5476e030ebdf8faacc12e19577a6` | complete Git history (needs nothing from GitHub), raw results, audit, first archive |
-| `synodos-test-history.tar.gz` | 31,354,954 | `1f7bb57877246e3ef10d7f951cea84eb7df24ddc7cb05ec14f842b0e7e955124` | exports of the 35 test databases |
-| `synodos-release-candidate.tar.gz` (first, kept unchanged) | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | the two branches as bundle and patches, manifest, fault lists |
+| **`synodos-cross-page.tar.gz`** | 11,091,757 | `daa9af5287719b00742bb56fc17e68fcf0a611ab4d50160be7735079609af49b` | **present state:** all branches, both merge orders, documentation, patches, results, faults |
+| `synodos-owner-review.tar.gz` | in its `.sha256` file | in its `.sha256` file | this review: documentation commit, scripts and results. Needs the package above |
+| `synodos-reliability.tar.gz` | 11,055,553 | `fca104d7ed1c667a02c6922f1526eb8f698c189421538e5f6304e1c3f9f108b6` | earlier on 24 December, `3a630d3`, `409a286` |
+| `synodos-pr10-coverage.tar.gz` | 10,970,202 | `5e0e531b75532da0e40589c0d290e278446fbdf5f3277f8f2692a9840e67cd36` | earlier on 24 December, `8ff1445`, `f7c733e` |
+| `synodos-release-candidate-complete.tar.gz` | 13,104,128 | `ec0b29755d78f7e198ee8121c9424c44b63c5476e030ebdf8faacc12e19577a6` | 23 December: complete history, raw results of P, audit, first archive |
+| `synodos-test-history.tar.gz` | 31,354,954 | `1f7bb57877246e3ef10d7f951cea84eb7df24ddc7cb05ec14f842b0e7e955124` | 23 December: exports of the 35 test databases |
+| `synodos-release-candidate.tar.gz` | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | 23 December, first archive. **Not enough on its own:** needs `main` from GitHub |
+| `synodos-release-audit-docs.bundle` | 12,801 | `ea0c0477997d9c493bed8e8e16a1c7f7ef86c4c2f7ad05e48be08f9eed96ead7` | 23 December: documentation of that audit |
 
-- **The first archive alone is not enough.** Its bundle needs `main` from GitHub, and has neither the merged candidate nor the raw results. Together
-  with `main` it gives both branches of 23 December and, by rebuilding, the files of both merge orders.
-- Checked in a new directory: all checksums; both branches and both candidates cloned from the complete archive without network, exact ids, clean trees,
-  `git fsck` without errors.
-- **Where they are:** in the working container, which is temporary, and handed over in the session. A durable second copy is **not confirmed**. Until
-  the owner has one, the two local branches exist nowhere else.
-- This page and the manifest were written after the archives, because they quote their checksums. They come as a separate bundle.
+**Keep at least** `synodos-cross-page`, `synodos-owner-review`, `synodos-release-candidate-complete` and `synodos-test-history`, each with its checksum.
+
+**Recovery, without GitHub:**
+
+```bash
+sha256sum -c synodos-cross-page.sha256                    # must say OK
+tar xzf synodos-cross-page.tar.gz && cd synodos-cross-page && sha256sum -c SHA256SUMS
+git clone -b main synodos-branches.bundle ../synodos && cd ../synodos && git fsck
+git checkout feat/portfolio-breakdown                      # 29523c7
+git checkout fix/pr10-migrations                           # 0adf246
+git checkout candidate/2026-12-24c                         # ec7758d; the other order: candidate/2026-12-24c-pr10-first
+git branch pr11 4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef   # PR #11 is in the history, but has no name in the bundle
+git fetch ../synodos-owner-review/docs.bundle docs/release-audit   # this page; after unpacking synodos-owner-review.tar.gz beside it
+```
+
+- Tried on 24 December in an empty directory without network and without the original signing key: exact commits, clean trees, `git fsck` without errors, patches give the same files, both
+  merge orders rebuilt to tree `151a149f…`. Migration files: portfolio 20, PR #10 27, candidates 31.
+- **A durable second copy is not confirmed.** The files are in the working container, which is temporary, and were handed over in the session. Until the owner has stored them, the two
+  local branches exist nowhere else.
+
+Files on 23 December:
 
 | In the archive | Files | Migrations | API test files | Unit test files | Browser test files | `docs/` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

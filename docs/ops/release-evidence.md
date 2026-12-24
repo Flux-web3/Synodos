@@ -1,14 +1,55 @@
 # Release candidate: evidence manifest
 
-24 December 2026, after the corrections of section 8. It replaces the earlier manifests. F and M are new commits, and the checks below were
-run again on them; P is unchanged, and its results are those of 23 December. **Local checks only; hosted CI has not run** (GitHub billing).
-All data is synthetic. Release order and gates: [release candidate](release-candidate.md).
+24 December 2026, with the results of the [final review](owner-review.md). **This is the only valid list of evidence;** it replaces earlier manifests. A result counts
+only for the commit in its column. All data is synthetic. Release order and gates: [release candidate](release-candidate.md).
 
 | | Commit | Tree |
 | --- | --- | --- |
+| **R** PR #11 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | `f1497c3369ba998080347cb817494f44d7b63cd2` |
 | **P** `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | `cd79ca65a564e758356ad42cc1b4e48e443b6284` |
 | **F** `fix/pr10-migrations` | `0adf2468f9adc7acc5733b5ec583fd9abd743a3e` | `430e47a258d88b708580627b89c9e6acc7510d6f` |
 | **M** merged candidate | `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | `151a149f5d82df53dfd205ae93dfaf030d8bbaea` |
+| **M2** the other merge order | `8156b0200e509112fec95d5dc8dd49a721e5dd60` | the same as M |
+
+## Evidence at a glance
+
+Four kinds of evidence, never to be added together:
+
+| Kind | State |
+| --- | --- |
+| **Product tests, local** | passed on R, P, F, M, with the exceptions named below |
+| **Deliberate faults, local** (shows whether tests notice errors; says nothing about hosting) | 0 known unnoticed |
+| **Hosted CI** | **none.** The jobs for R and PR #10 ended with 0 steps (billing); P, F and M are not on GitHub |
+| **Hosted database, worker, deployment** | **none** |
+
+| Check (command: section 1) | R | P | F | M |
+| --- | --- | --- | --- | --- |
+| Date of the runs | 22 Dec | 23 Dec, † 24 Dec | 24 Dec | 24 Dec |
+| Format, lint, types, build | pass | pass | pass | pass |
+| Unit | 195 | 340 | 195 | 340 |
+| Scripts | 26 | 26 | 26 | 26 |
+| API and worker, one suite, restricted role | 287 (again †) | 502 (again †) | 448 | 682 (again †) |
+| The same, owner like Neon / like Supabase | 287 / 287 | 502 / 502 | 448 / 448 | 682 / 682 |
+| The same, transaction pooler | 287 | 502 † | 448 | 682 |
+| Browser | 79 | 91 | 132, with R's test files | 144 |
+| Browser, API inside the web server | 66 + 1 n/a | 78 + 1 n/a † | not run | 131 + 1 n/a |
+| Browser, staging configuration | 9 | 9 † | not run | 9 |
+| Faults noticed by a test | 52 of 52 | 254 of 254 | 173 of 173, + 4 of 4 older | 173 of 173, + 4 of 4 older, + 4 of 4 of the job queue |
+| Migration paths **today**, exact commits, no data | — | 19 of 19 over P, F and M, 24 Dec | | |
+| Migration paths **with old data** | — | 80 of 80, **23 Dec only**, on the commits of that day; not repeated | | |
+| Dependency audit, all / production | pass / pass | pass / pass | **fails** (1 critical, 2 high; development only) / pass | pass / pass |
+| Secret scan, history and files | no finding | no finding | no finding | no finding |
+| Hosted CI | blocked, 0 steps | not run | not run | not run |
+
+- † run again or for the first time during the final review of 24 December. "Again" gave the same number.
+- API and worker tests are one suite: some of its tests start real worker processes. They are not counted separately.
+- The runs as other owner and through the pooler are the **same** tests in another environment, not further tests.
+- Of the 173 faults, 172 are caught by the tests of their own list and one by another list's (section 8). The six faults of 23 December on F: 5 by a test, 1 stops the migration (section 2).
+- R: [handover](build6-release-handover.md) section 1.
+
+**Still never run:** hosted CI on R, P, F, M; migrations, backup and restore on a hosted database; a real pooler of a provider; TLS to a provider; a deployed web server, worker and cron; client
+address behind Vercel; any real feed; old data on the present commits; the timing of the CI jobs on GitHub ([R5](owner-review.md): the first job probably exceeds its limit on M, and is
+at the limit on P).
 
 Patch identities (`git patch-id --stable`) of the commits after `7719560` and of the PR #10 corrections:
 
@@ -47,7 +88,7 @@ e49d11991bba96cb76517815a123fc9acb255d5e  b90d8aaebcfb61cc2d3164a74967937920c93c
 ## 1. Checks
 
 Exit code 0 and no failed or skipped test, unless the table says otherwise. "Log" is under `evidence/local-checks/` in the complete archive for P, and
-under `results/` in `synodos-cross-page.tar.gz` for F and M (`F_*`, `M_*`, `*_F`, `*_M`). The commit
+under `results/` in `synodos-cross-page.tar.gz` for F and M (`F_*`, `M_*`, `*_F`, `*_M`). The runs of P on 24 December are in `synodos-owner-review.tar.gz`. The commit
 of each run was printed by the command that ran it.
 
 | Check | Command | P | F | M | Log |
@@ -57,11 +98,11 @@ of each run was printed by the command that ran it.
 | Scripts | `pnpm test:scripts` | 26 | 26 | 26 | `{p,f,r}/scripts.log` |
 | API, restricted role | `vitest run`, P and M in two parts (`--shard`) | 279 + 223 = 502 | 448 | 357 + 325 = 682 | `*_api*.log` |
 | Neon-like and Supabase-like owner | `emurun.sh` | 502 / 502 | 448 / 448 | 682 / 682 | `emu_*/` |
-| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | not run | 448 | 682 | `pooler.log`, `f_pooler.log` |
+| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | 502 (24 Dec) | 448 | 682 | `pooler_*.log` |
 | Access rights | `verify-lockdown.sql`, `verify-runtime-negative.sql` | PASS | PASS | PASS | `access_*` |
 | Browser | `playwright test` | 91 | 132 (note 1) | 144 | `*_e2e.json` |
-| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | not run | not run | 131, 1 not applicable | `r_emb.json` |
-| Browser, staging configuration | `playwright.embedded-staging.config.ts` | not run | not run | 9 | `r_stg.txt` |
+| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | 78, 1 not applicable (24 Dec) | not run | 131, 1 not applicable | `r_emb.json` |
+| Browser, staging configuration | `playwright.embedded-staging.config.ts` | 9 (24 Dec) | not run | 9 | `r_stg.txt` |
 | API and two workers, 5 starting schemas | `comb5.sh` | not run | not run | 5 of 5, on `1acb029` (note 5) | `processes.txt` |
 | Migration paths, both merge orders | `verify-merge-orders.ts` | 19 of 19 **without data**, repeated for these commits; 80 of 80 with data on 23 December only, **not repeated** (note 5) | | | `merge-orders.txt` |
 | Simulator versions on old data | `attribution.mts` | not run | not run | 0 wrong, on `1acb029` (note 5) | `attribution_*.txt` |
