@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ErrorNotice } from '@/components/ui';
 import { useOnline } from '@/lib/online';
 
 /** Placeholder rows while a page loads (keeps layout stable on slow networks). */
@@ -55,6 +56,35 @@ export function LoadMore({
           {loading ? 'Loading…' : 'Load more'}
         </button>
       )}
+    </div>
+  );
+}
+
+/** A list that could not be loaded, at all or further: what is missing, why, and a way to ask again. */
+export function LoadFailure({
+  children,
+  error,
+  loading,
+  onRetry,
+}: {
+  children: ReactNode;
+  error: unknown;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="card" data-testid="load-failure">
+      <p>{children}</p>
+      <ErrorNotice error={error} />
+      {/* aria-disabled, not disabled: the focus must not get lost while it tries again. */}
+      <button
+        type="button"
+        className="btn btn-secondary"
+        aria-disabled={loading}
+        onClick={() => !loading && onRetry()}
+      >
+        {loading ? 'Trying again…' : 'Try again'}
+      </button>
     </div>
   );
 }
