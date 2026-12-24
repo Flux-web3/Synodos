@@ -32,7 +32,8 @@ Page title 24/30, panel title 16/22, body 14/21, secondary 13/19, label 12/16. S
 | Kind | Form |
 | --- | --- |
 | Probability | `62.0%`, with a range where one exists |
-| Market price | `0.62`, always with its basis (ask, bid, mid) |
+| Market price | `0.62`, or `62.0%` beside an estimate; always with its basis (ask, bid, midpoint) and side |
+| Score (Brier, log loss, skill) | four decimal places, with its sample size |
 | Difference | signed points, `+4.0 pts` |
 | Money | `$1,234.50`, true minus sign, coloured only when signed |
 | Time | the user's time zone, with the zone named |
@@ -47,6 +48,23 @@ Controls are 36 px tall, 44 px below 1024 px. Focus is a 2 px outline.
 `Section tabs` for sibling routes · `ProbabilityScale` for estimate against price · `PriceChart` with crosshair and
 table · `data strip` for provenance · `filters` that collapse on a phone · `empty state` with a next action ·
 `status badge` with words, never colour alone.
+
+**Tables.** `TableScroll` gives a labelled, keyboard-scrollable region. Add `records` when each row is a thing with
+attributes: at 720 px and below, rows become labelled blocks. Mark the title cell `cell-title` (or `cell-key` for a short
+name) and long text `cell-wide`. Table roles are kept, so assistive technology still reads a table. Order books and
+small numeric tables stay as tables.
+
+**Words for codes.** Use `label()` from `lib/labels.ts` for anything the API returns as a code. Use `Coded` where the exact code
+matters, such as risk checks and the report timeline. Synthetic, paper and match-grade labels keep their capitals.
+
+**When something is missing**
+
+| Situation | Component |
+| --- | --- |
+| Nothing there yet | `EmptyState` with a next action |
+| List failed to load | `ErrorNotice` with `onRetry`, and `EmptyState unless={error}` |
+| Record missing or failed | `LoadFailure` with a link to its list |
+| Address unknown, or the page crashed | `app/not-found.tsx`, `error.tsx` |
 
 ## Themes
 

@@ -14,7 +14,7 @@ Audited 23 December 2026 from the running Build 6 application at 1440 px and 390
 | F6 | The estimate is a sentence; you cannot see it against the price | High | One comparison scale used everywhere |
 | F7 | Two to three stacked warning panels push content below the fold | Medium | One-line data strips; same wording, still always visible |
 | F8 | Dashboard shows a count of signals but none of them | High | Home shows the signals, watched events and risk limits |
-| F9 | "Performance" and "Forecast analytics" do not say whose performance | Medium | **Performance**: *Your forecasts* and *Model & signals* |
+| F9 | "Performance" and "Forecast analytics" do not say whose performance | Medium | **Performance**: _Your forecasts_ and _Model & signals_ |
 | F10 | Trade history, reports and decision log are scattered | Medium | Section tabs under **Portfolio** |
 | F11 | No dark theme; hard-coded colours | High | Two designed themes from one token set |
 | F12 | New users get zeros and no next step | High | Getting-started list driven by real account state |
@@ -22,12 +22,31 @@ Audited 23 December 2026 from the running Build 6 application at 1440 px and 390
 | F14 | Market history exists in the API and is never drawn | Medium | Price chart with table view |
 | F15 | Unread alerts are invisible outside the dashboard | Medium | Unread count on a bell in the header |
 
+## Second audit, 24 December 2026
+
+The finished redesign was re-audited with a populated account (5 forecasts, 4 paper trades, 3 watched events, 4 alerts) on
+30 screens, both themes and five widths. What it still got wrong:
+
+| # | Problem | Severity | Resolution |
+| --- | --- | --- | --- |
+| R1 | A list that failed to load also said it was empty ("No events match") | High | Failures show the error and **Try again**, never an empty message |
+| R2 | On phones, tables hid columns or broke dates one word per line | High | Each row becomes a block of labelled values |
+| R3 | Unknown addresses got an unstyled page, partly blocked by our own security policy; missing records were dead ends | High | Styled 404 and error pages; "Market not found" with a link to the list |
+| R4 | Internal codes used as copy (`USER_ESTIMATE`, `MAX_LOSS_LIMIT`, `140580 min`) | High | Plain words everywhere; the code stays beneath where a report is an audit record |
+| R5 | Ask prices did not say which side; ask and midpoint shared one line in the trade report | High | "Market ask, NO"; midpoint on its own line, marked "not a price you can trade" |
+| R6 | Raw 6 to 10 digit numbers in scores and evidence | Medium | Scores to 4 places, probabilities as percentages |
+| R7 | The watchlist showed no estimate, only wording | Medium | Estimate, ask and difference on every watched event |
+| R8 | "Live" described synthetic data | Medium | "Current signals", "Forecasts made as data arrived (synthetic)" |
+| R9 | Reasons for "No trade" and publication gates squeezed into slivers | Medium | Reasons sit on their own line |
+| R10 | Disabled buttons did not say why | Medium | Paper exit and browser notifications explain what is missing |
+| R11 | Link targets of 21 px; chart axis titles and dates colliding | Medium | At least 24 px; axis text spaced and shortened on narrow screens |
+
 ## Information architecture
 
 | Previous | Now | Section tab | URL (unchanged) |
 | --- | --- | --- | --- |
 | Dashboard | **Home** | | `/dashboard` |
-| *(none)* | **Analyse** | | `/analyse` (new) |
+| _(none)_ | **Analyse** | | `/analyse` (new) |
 | Discover | **Discover** | Events | `/discover` |
 | Market discovery | Discover | Markets | `/markets` |
 | Signals | **Signals** | | `/signals` |
@@ -54,7 +73,7 @@ still resolve. Crypto fundamentals (PR #10, unvalidated) would become a third Di
    the form. Extracted values are marked and must be confirmed. Export, or save on this device.
 4. **Find a market.** Search and filter → event → estimate against each venue → analyse, watch or forecast.
 5. **Study an event.** Estimate and uncertainty → venue comparison → resolution → evidence → what would change it → history.
-6. **Monitor.** Watch → opt in to alerts → inbox showing expired and superseded items.
+6. **Monitor.** Watch → see estimate against ask → opt in to alerts → inbox showing expired and superseded items.
 7. **Paper portfolio.** Positions → exit → report; decision log includes refusals.
 8. **Reports and performance.** Filter, export, and scores with sample size and baseline.
 9. **Alerts.** Inbox first, preferences beside it.

@@ -600,3 +600,8 @@ Checked once, at `624ae0a` (migrations unchanged since):
 Every screen rebuilt on one token set with light and dark themes, a new information architecture and a new **Analyse**
 flow. No API, database or business-rule change. Research, decisions, status and QA evidence:
 [design/redesign/](design/redesign/). Built on the PR #11 branch, which is not merged. Not deployed.
+
+**Audit and refinement (24 Dec 2026).** All screens re-audited with a populated account. Eleven problems fixed, mainly
+failed lists that read as empty, phone tables that hid columns, dead-end "not found" pages and internal codes used as copy.
+Frontend, tests and docs only. Findings: [design/redesign/02](design/redesign/02-experience-architecture.md#second-audit-24-december-2026);
+results: [design/redesign/04](design/redesign/04-implementation-handoff.md#qa-evidence).

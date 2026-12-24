@@ -1,6 +1,6 @@
 # 4. Implementation, status and QA
 
-Built 23 Dec 2026 on top of the PR #11 branch (`feat/build6-close-paper-loop`), because `main` lacks the open PR stack
+Built 23 Dec 2026, audited and refined 24 Dec 2026, on top of the PR #11 branch (`feat/build6-close-paper-loop`), because `main` lacks the open PR stack
 #4–#11. PR #10 (crypto fundamentals) is not included. Nothing is merged or deployed.
 
 ## What works, and what does not
@@ -11,6 +11,8 @@ Built 23 Dec 2026 on top of the PR #11 branch (`feat/build6-close-paper-loop`), 
 | Light, dark and system themes | Implemented | Device setting, cookie |
 | Home: estimates, triggered signals, watched events, limits, record, getting started | Implemented | Real account state only |
 | Analyse: paste text or type, confirm, compare, input checks, evidence, export | Implemented | Deterministic code in `packages/domain/src/analysis` |
+| Estimate against ask on watched events | Implemented | Reads the existing signals endpoint |
+| Readable tables on phones, plain words for codes, 404 and error pages, retry on failure | Implemented | [Audit list](02-experience-architecture.md#second-audit-24-december-2026) |
 | Analyse from a catalogue event or market | Implemented | Prefills prices, rules and deadline |
 | Event page: estimate and range, price, evidence, revisions, price history | Implemented | On synthetic data |
 | Market sorting, search and filters | Implemented | |
@@ -46,6 +48,8 @@ Built 23 Dec 2026 on top of the PR #11 branch (`feat/build6-close-paper-loop`), 
 | `lib/nav.ts`, `components/AppShell.tsx` | Single source for destinations and section tabs; shell |
 | `components/Probability.tsx` | `ProbabilityScale`, `Readout`, `ScaleLegend`: every estimate-against-price view |
 | `components/PriceChart.tsx` | Bid–ask history with crosshair and table |
+| `components/ui.tsx` | `TableScroll records`, `LoadFailure`, `ErrorNotice`, `EmptyState`, `RiskChecks`, `Coded` |
+| `lib/labels.ts` | Words for API codes, plurals, durations, tidy numbers |
 | `components/Filters.tsx` | Search and filters; collapses on phones |
 | `components/analyse/`, `lib/analyses.ts`, `lib/analysisExport.ts` | Analyse steps, device storage, export |
 | `lib/theme.ts`, `components/ThemeControl.tsx` | Theme |
@@ -62,21 +66,46 @@ Built 23 Dec 2026 on top of the PR #11 branch (`feat/build6-close-paper-loop`), 
 
 ## QA evidence
 
-Run locally on 23 Dec 2026. Hosted CI was not run.
+Run locally on the final code, 24 Dec 2026. Hosted CI was not run.
 
-| Check | Result |
+| Command | Result |
 | --- | --- |
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build` | Pass |
-| Unit: domain, venues | 192 and 14 pass |
+| `pnpm test:unit` | 192 domain and 14 venue tests pass |
 | `pnpm test:scripts` (includes theme tokens) | 28 pass |
-| API integration on PostgreSQL 16 | 287 pass |
-| Playwright, Chromium | 91 pass, run as two isolated halves; one new assertion was corrected and its file rerun |
-| axe (WCAG 2.2 AA rules) | No violations: every route in light, and in dark at 1280 and 390 px |
-| Overflow | None at 320, 390, 820 and 1440 px on the routes checked |
+| `pnpm test:integration` on PostgreSQL 16 | 287 pass in 19 files |
+| `pnpm test:e2e` (Playwright, Chromium) | 99 pass, 0 fail, 0 retried. Run as two isolated halves (60 and 39) with separate databases and ports |
 
-Not done: screen-reader testing, Safari and Firefox, physical phones, testing with real users.
+- **Accessibility:** axe (WCAG 2.0 to 2.2 A and AA, plus best practice) finds no violations on every route in light, every
+  route in dark at 1280 and 390 px, and detail pages in dark at 390 px and light at 820 px. Details:
+  [accessibility.md](../../accessibility.md).
+- **Responsive:** 30 screens with a populated account, both themes, at 320, 390, 820, 1100 and 1440 px: no sideways page
+  scroll. Screens were also inspected by eye in both themes; not every combination was.
+
+**Tests changed because the design changed**
+
+| Test | Change | Why it still verifies the same thing |
+| --- | --- | --- |
+| Brier score in `paper-loop` | `0.144400` → exactly `0.1444` | Same score; also fails if extra digits return |
+| Reliability range | `0.6` → `60%–70%` | Same bucket, shown as a percentage |
+| Tab and permission wording in `build3`; "small sample" capitalised | New wording | Same controls |
+| Missing signal in `accessibility` | Heading "Signal" → "Signal not found" | The announced alert is still required |
+| Section tab visibility in `shell` | 95% visible instead of 100% | Chromium reported 99.8% for a fully visible tab: sub-pixel rounding |
+
+## Known limitations
+
+- **Not tested:** Safari, Firefox, physical devices, screen readers, real browser zoom, real users.
+- Every estimate and price is synthetic and the model is uncalibrated. The calibration views were only seen with a handful
+  of scored forecasts.
+- Some sentences come from the API as written there, including model evidence, methodology notes and refusal reasons. Their
+  wording can only be improved in the API.
+- The watchlist makes one small request per watched event. If lists grow long, the estimate belongs in the watchlist response.
+- Saved analyses are lost on sign-out. This is deliberate until retention rules are decided.
 
 ## Reference captures
 
-Fictional data. [Home](screens/home-light.png) · [Home, phone](screens/home-phone-dark.png) ·
-[Event](screens/event-light.png) · [Report](screens/report-dark.png) · [Report, phone](screens/report-phone-light.png)
+Fictional data, final code. Desktop: [Home](screens/home-light.png) · [Event](screens/event-light.png) ·
+[Analysis report](screens/report-dark.png) · [Trade report](screens/trade-report-light.png) · [Your forecasts](screens/forecasts-dark.png).
+Tablet: [Signal](screens/signal-tablet-light.png) · [Portfolio](screens/portfolio-tablet-dark.png).
+Phone: [Home](screens/home-phone-dark.png) · [Markets](screens/markets-phone-light.png) · [Watchlist](screens/watchlist-phone-dark.png) ·
+[Analysis report](screens/report-phone-light.png).

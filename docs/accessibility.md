@@ -56,8 +56,18 @@ Already correct, and now asserted:
 - no page-level horizontal scroll at 320 px;
 - `prefers-reduced-motion` removes transitions and animation.
 
+### Redesign audit, 24 Dec 2026
+
+| Finding | WCAG | Fix | Regression test (`shell.spec.ts` unless stated) |
+| --- | --- | --- | --- |
+| Phone tables pushed columns out of view | 1.4.10 | Rows become labelled blocks at 720 px and below. CSS removes table semantics when it changes `display`, so `TableScroll` sets the ARIA table roles itself | `phone (390px / 320px): every column…` |
+| Default 404 page relied on blocked inline styles; missing records offered no way on | 3.3.1 | `not-found.tsx`; `LoadFailure` keeps an h1, announces the problem and links to the list | `an unknown address…`, `a missing record…` |
+| A failed list also announced that it was empty | 3.3.1 | `EmptyState unless={error}`, with **Try again** | `a list that fails to load…` |
+| Links of 21 to 23 px in lists and card headers | 2.5.8 | At least 24 px | Checked by script; axe `target-size` covers part of it |
+| Detail pages were never scanned in dark on a phone, or at tablet width | — | Scanned with an overflow check | `accessibility.spec.ts`: `detail pages at 390px, dark`, `820px, light` |
+
 ## Automated evidence
-- **Suite:** `apps/web/e2e/accessibility.spec.ts`, 7 tests. It runs in CI in the `web e2e` job.
+- **Suite:** `apps/web/e2e/accessibility.spec.ts`, 11 tests. It runs in CI in the `web e2e` job.
 - **Results:** passed, and stable across 3 local runs (7 + 14 runs).
 - **Mutation checks:** MD1–MD7. See [build4-hardening.md](build4-hardening.md).
 
@@ -93,6 +103,4 @@ For each cell, record:
 
 ## Known limitations
 - Browser-notification wording at OS level (Focus or Do Not Disturb) is outside the app's control.
-- Data tables are wide on phones. They scroll inside their regions; a card layout per row is a design
-  follow-up, not a defect.
-- Colour-only status badges also carry text. Charts are not used.
+- Status badges always carry text. Charts have a table view, or the same values in a table beside them.
