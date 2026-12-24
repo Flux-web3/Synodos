@@ -37,7 +37,7 @@ export default function DiscoverPage() {
     limit: '20',
   })}`;
   const list = usePaged<CatalogItem>(path, (p) => p.propositionId);
-  // Items of other filters must not stand below the new ones as if they were the answer.
+  // `current` is false for the items of other filters: they are not the answer to these, not even for a moment.
   const failed = list.error !== null && !list.current;
   const results = useRef<HTMLElement>(null);
   const retried = useRef(false);
@@ -118,7 +118,7 @@ export default function DiscoverPage() {
           <LoadFailure error={list.error} loading={list.loading} onRetry={retry(list.reload)}>
             The propositions could not be loaded. This does not mean that there are none.
           </LoadFailure>
-        ) : list.loading && list.items.length === 0 ? (
+        ) : !list.current ? (
           <SkeletonList rows={6} label="Loading propositions" />
         ) : list.items.length === 0 ? (
           <div role="status">

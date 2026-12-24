@@ -203,6 +203,42 @@ test('a filter that fails does not leave the old propositions below it', async (
   await expect(u.alert).toHaveCount(0);
 });
 
+test('a new filter starts afresh: neither the old propositions nor the old failure while it loads', async ({
+  page,
+}) => {
+  let go = () => {};
+  const wait = new Promise<void>((r) => (go = r));
+  const u = await open(page, async (route, url) => {
+    if (url.searchParams.get('cursor')) return fail(route);
+    if (!url.searchParams.get('category'))
+      return route.fulfill({ json: page_(some(1, 20, 'Any'), 'next-page') });
+    await wait;
+    return route.fulfill({ json: page_(some(1, 1, 'Chosen')) });
+  });
+  await expect(u.items).toHaveCount(20);
+  await u.items.last().scrollIntoViewIfNeeded();
+  await expect(u.again).toBeVisible();
+  // Everything the page shows from here on, also for a moment between two states.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    const main = document.querySelector('main')!;
+    new MutationObserver(() => seen.push(main.innerText)).observe(main, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await u.category.selectOption({ index: 1 });
+  await expect(u.skeleton).toBeVisible();
+  for (const other of [u.items, u.alert, u.empty, u.again]) await expect(other).toHaveCount(0);
+  go();
+  await expect(u.items).toHaveCount(1);
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter((t) => /could not be loaded|No propositions match/.test(t))).toEqual([]);
+});
+
 test('on a phone: the failure and its button can be read and touched', async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },

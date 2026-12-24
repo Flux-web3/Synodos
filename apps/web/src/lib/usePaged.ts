@@ -25,7 +25,8 @@ export function usePaged<T>(path: string | null, key: (t: T) => string) {
   const [meta, setMeta] = useState<Record<string, unknown>>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(path !== null);
-  const [error, setError] = useState<ApiError | null>(null);
+  // With the path it belongs to: the failure of one filter says nothing about the next one.
+  const [failure, setFailure] = useState<{ path: string; error: ApiError } | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -47,11 +48,12 @@ export function usePaged<T>(path: string | null, key: (t: T) => string) {
         setCursor(nextCursor);
         setMeta(rest);
         setLoadedPath(path);
-        setError(null);
+        setFailure(null);
         setLoadedAt(Date.now());
       })
       .catch((e: unknown) => {
-        if (g === gen.current) setError(e instanceof ApiError ? e : new ApiError(0, null));
+        if (g === gen.current)
+          setFailure({ path, error: e instanceof ApiError ? e : new ApiError(0, null) });
       })
       .finally(() => {
         if (g === gen.current) {
@@ -75,9 +77,10 @@ export function usePaged<T>(path: string | null, key: (t: T) => string) {
         return [...prev, ...p.items.filter((x) => !seen.has(keyRef.current(x)))];
       });
       setCursor(p.nextCursor);
-      setError(null);
+      setFailure(null);
     } catch (e) {
-      if (g === gen.current) setError(e instanceof ApiError ? e : new ApiError(0, null));
+      if (g === gen.current)
+        setFailure({ path, error: e instanceof ApiError ? e : new ApiError(0, null) });
     } finally {
       if (g === gen.current) {
         busy.current = false;
@@ -89,6 +92,7 @@ export function usePaged<T>(path: string | null, key: (t: T) => string) {
   const reload = useCallback(() => setTick((t) => t + 1), []);
   /** false: `items` are those of an earlier path (its filters), or nothing was loaded yet. */
   const current = path !== null && loadedPath === path;
+  const error = failure !== null && failure.path === path ? failure.error : null;
   return {
     items,
     meta,
