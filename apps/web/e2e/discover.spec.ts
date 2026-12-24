@@ -158,10 +158,13 @@ test('partly loaded: what is there stays, it says that more is missing, and cont
   page,
 }) => {
   let down = true;
+  let first = 0;
   let further = 0;
   const u = await open(page, (route, url) => {
-    if (!url.searchParams.get('cursor'))
+    if (!url.searchParams.get('cursor')) {
+      first += 1;
       return route.fulfill({ json: page_(some(1, 20), 'next-page') });
+    }
     further += 1;
     return down ? fail(route) : route.fulfill({ json: page_(some(20, 5)) }); // no. 20 once more
   });
@@ -177,8 +180,10 @@ test('partly loaded: what is there stays, it says that more is missing, and cont
   await healthy(page, 'partly loaded');
   expect(further).toBe(1); // it does not ask again and again by itself
   down = false;
+  const loaded = first;
   await u.again.click();
   await expect(u.items).toHaveCount(24);
+  expect([first - loaded, further]).toEqual([0, 2]); // only the missing page is asked for again
   await expect(u.more).toContainText('24 shown · end of list');
   await expect(u.alert).toHaveCount(0);
 });
