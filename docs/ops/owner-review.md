@@ -6,6 +6,18 @@
 **Result:** four defects or gaps in the product (R1–R4) and one in the CI workflow (R5). None corrupts money, a fill, a result or a stored report. R1–R4 do not
 prevent hosted CI. **R5 does, for the portfolio branch and the merged code, but not for PR #11.**
 
+> **Corrected on 24 December, on the owner's instruction (local, not pushed).** The text below is the review as it was written, on the old commits.
+>
+> | | Outcome | Commit |
+> | --- | --- | --- |
+> | **R1** | corrected: report, API and CSV have the closing time, the same as the position | `3bc9ea8`, on top of PR #11 |
+> | **R2** | corrected: a market without a usable answer is skipped and named, the others are resolved | the same |
+> | **R3** | corrected: each run continues behind the last market asked and goes round | the same |
+> | **R4** | decided: a correction is a new version of the same event. Implemented | `15c2eca`, on `fix/pr10-migrations` |
+> | **R5** | approved: 40 minutes | `e9217ca`, on `feat/portfolio-breakdown` |
+>
+> Behaviour, tests and limits: [evidence](release-evidence.md) section 9. The time estimate for the new commits: section 10 there. The new commits need the owner's review.
+
 ## 1. Findings
 
 | | Stream | Finding | Severity |

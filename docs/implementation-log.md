@@ -1004,3 +1004,16 @@ No product code changed; the commits stay `4d73491`, `29523c7`, `0adf246`, `ec77
 - Vercel still builds every push; the Ignored Build Step is not in effect. Hosted CI has still not run (billing).
 - A second session has pushed a redesign on top of PR #11, `claude/keen-cerf-d2a1lv`. It is not in the candidate and conflicts with it.
 - First runs on the portfolio branch: pooler, API inside the web server, staging configuration.
+
+## 24 December 2026: correction of the review's findings (local)
+
+New commits: `3bc9ea8` on top of PR #11, `e9217ca` on the portfolio branch, `15c2eca` on `fix/pr10-migrations`; new merged candidate `c677e27`, the same files in both
+orders, the same 31 migrations. Nothing was pushed. Details: [evidence manifest](ops/release-evidence.md) sections 9 and 10.
+
+- Trades settled by a market resolution have a closing time in the report, the API and the CSV.
+- A market without a usable answer no longer stops the resolution of the others, and older unresolved markets no longer hold back newer ones.
+- A correction by an official source is a new version of the same event. Studies, attributions and everything else keep the version they were made with. Corrected
+  outcomes still need a policy.
+- The first CI job may take 40 minutes, not 20. Hosted CI has still not run (billing).
+- API tests: 300 on PR #11, 502 on the portfolio branch, 469 on `fix/pr10-migrations`, 716 on the candidate. Old data was not migrated again.
+- Three tests fail now and then because of the test itself, not the product (manifest section 11). Not corrected: needs approval.

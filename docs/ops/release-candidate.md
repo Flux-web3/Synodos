@@ -1,49 +1,51 @@
 # Release candidate — PR #11, portfolio branch, PR #10
 
-**24 Dec 2026, after the corrections for the states of all paged lists, forecast scores and refused entries. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
+**24 Dec 2026, after the correction of the review's findings R1–R5. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
-**Final review, 24 December:** [findings](owner-review.md) · [evidence](release-evidence.md) · [hosted gates](hosted-release-gates.md). PR #11 is ready for hosted CI once billing works. The portfolio
-branch and PR #10 need a longer time limit in the CI workflow first.
+**Final review, 24 December:** [findings](owner-review.md) · [evidence](release-evidence.md) · [hosted gates](hosted-release-gates.md). All five findings are corrected or decided;
+the corrections wait for the owner's review. Hosted CI has not run on any of these commits.
 
 Results, with command, exit code and exact commit: [evidence manifest](release-evidence.md). A result counts only for the commit it was measured on:
-if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, one documentation commit after
-the portfolio branch, so that the commits below stay exactly the ones that were tested.
+if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, so that the
+commits below stay exactly the ones that were tested. That branch started from the old portfolio head `29523c7` and has only documents and one script of its own.
 
 ## 1. What is released
 
 | Part | Commit | Where | State |
 | --- | --- | --- | --- |
 | `main` | `ffc99cf0f444cf1930bb2470ceeb27bf3f165241` | GitHub | live base |
-| PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | frozen; its base is still PR #9's branch |
-| `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | **local only** | 36 commits on top of `4d73491` |
+| PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | unchanged; its base is still PR #9's branch |
+| `fix/pr11-resolution` | `3bc9ea837878cb40b8f59633d7eadb3f75acacc3` | **local only** | 1 commit on top of `4d73491`: R1–R3 |
+| `feat/portfolio-breakdown` | `e9217ca1a1c23f3d460d0d429db189df40ecf4de` | **local only** | 37 commits on top of `4d73491`; the last one is the time limit (R5). **Does not contain R1–R3** |
 | PR #10 | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
-| `fix/pr10-migrations` | `0adf2468f9adc7acc5733b5ec583fd9abd743a3e` | **local only** | 20 commits on top of `1edfd34`; the last 15 are of 24 December |
-| Merged candidate | `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | **local only** | replaces `409a286`, `f7c733e` and `1acb029`, which are kept; for testing; the merges on GitHub get other ids and must have the same files |
+| `fix/pr10-migrations` | `15c2ecab45c1ebb6d7d39e6ad8dafe55311766af` | **local only** | 21 commits on top of `1edfd34`; the last one is R4 |
+| Merged candidate | `c677e27c0c8208b8c34046d1d066977b8b5a795a` | **local only** | replaces `ec7758d` and older ones, which are kept; for testing; the merges on GitHub get other ids and must have the same files |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
 ```
-main ── #4 ── #5 ── #7 ── #8 ── #9 ── … dc99ffd ── … PR #11 ── portfolio branch
+main ── #4 ── #5 ── #7 ── #8 ── #9 ── … dc99ffd ── … PR #11 ─┬─ portfolio branch
+                                           │                 └─ fix/pr11-resolution
                                            └── … PR #10 ── fix/pr10-migrations
 ```
 
 ## 2. Order
 
-**PR #11, then the portfolio branch, then PR #10 with its corrections.** The portfolio branch follows PR #11 without a conflict, so the only
+**PR #11, then the portfolio branch, then PR #10 with its corrections.** The portfolio branch follows PR #11, also with its correction, without a conflict, so the only
 conflicts are solved once, in the draft. The other order (PR #10 second) gives exactly the same files and database, and is tested too.
 
 | Step | PR #10 last | PR #10 second |
 | --- | --- | --- |
-| Merge PR #11 into `main` | `24f9f1a4f5323fa9698bdc783f578b3389f7e9a0` | the same |
-| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `8fc4115fd115dea3d11957871c459759928dd817` |
-| Third | PR #10: `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | portfolio: `8156b0200e509112fec95d5dc8dd49a721e5dd60` |
-| Files (tree) | `151a149f5d82df53dfd205ae93dfaf030d8bbaea` | the same |
+| Merge PR #11 into `main` | `9e6f175aa7632aa570cf2836cdb36b2e971f7f20` | the same |
+| Second | portfolio: `a54ce1d897b061860f14fe4026cf9a9a15a347ec` | PR #10: `cb92d32f1ae62016852c9cbef45b075ba9a26d25` |
+| Third | PR #10: `c677e27c0c8208b8c34046d1d066977b8b5a795a` | portfolio: `a6eaec488f1a0ff3fa221c0cb2206076ea0d26b6` |
+| Files (tree) | `58f1e74301f9a47ffa85ef524841d796bb504de5` | the same |
 
 Rebuild the candidate, in either order. The files (tree) are always the same. The commit ids above contain the signature of the container they were made in: a machine
 without it gets other ids, so compare the tree. An earlier version of this page said that the ids are always the same; that was wrong.
 
 ```bash
-scripts/release/build-candidate.sh <new directory> <main> <PR #11> <portfolio> <fix/pr10-migrations> [pr10-first]
+scripts/release/build-candidate.sh <new directory> main fix/pr11-resolution feat/portfolio-breakdown fix/pr10-migrations [pr10-first]
 ```
 
 | Conflict | Solution | Why |
@@ -79,10 +81,11 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | Dependency audit | local check | passed on the portfolio branch and the merged code; **fails on `fix/pr10-migrations` alone**, see section 7 |
 | PR #10: tests of the job `INGEST_FUNDAMENTAL_EVENTS`, of `POST /fundamental/event-studies` and of the page `/fundamentals` | local check | written; both wiring faults of the audit are now caught on both commits: [manifest](release-evidence.md) sections 3 and 4. The corrections found on the way need the owner's review with PR #10 |
 | PR #10: recovery of official sources, visible unreadable entries, decimal event studies, states of `/discover` and of all other lists, decimal forecast scores, refused entries | local check | written and tested, see the manifest, sections 5 and 8. Needs the owner's review with PR #10; that branch also changes `/discover`, `/signals`, `/watchlist` and `/alerts`, which are not PR #10's own pages |
-| CI time limit of the first job (20 minutes) | hosted CI | **too short** for the merged code and at the limit for the portfolio branch: [R5](owner-review.md) |
-| Findings R1–R4 of the final review | owner | correct before or after the release; R4 needs a decision |
+| CI time limit of the first job | local estimate | 40 minutes since `e9217ca`; 25 to 26 expected for the merged code: [manifest](release-evidence.md) section 10. To be confirmed by the first hosted run |
+| Findings R1–R4 of the final review | local check | corrected and tested: [manifest](release-evidence.md) section 9. The commits need the owner's review |
+| Three tests that fail now and then through the test itself | owner | [manifest](release-evidence.md) section 11. One can turn CI of PR #11 red, one about every tenth CI run of the later steps. No product defect; the proposed corrections need approval |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
-| Pushing the two local branches | owner | open |
+| Pushing the three local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
 | Taking PR #10 out of draft after its review, including the new route `POST /fundamental/event-studies` | owner | open |
 | Merge approval, one per step | owner | open |
@@ -96,17 +99,17 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 
 **A. PR #11**
 1. Fix GitHub billing. Save the Vercel setting and prove it ([hosted gates](hosted-release-gates.md) sections 1 and 2).
-2. Change the base of PR #11 to `main`, start CI on `4d73491`, wait for three green jobs with more than 0 steps.
+2. Push `fix/pr11-resolution` to PR #11's branch (one commit, an ordinary push). Change the base of PR #11 to `main`. Wait for three green jobs with more than 0 steps on `3bc9ea8`.
 3. Owner approves. **Merge commit, no squash**, otherwise the portfolio branch no longer follows from `main`.
-4. `git diff --stat origin/main 4d73491` prints nothing. Details: [merge runbook](build6-merge-runbook.md), route A.
+4. `git diff --stat origin/main 3bc9ea8` prints nothing. Details: [merge runbook](build6-merge-runbook.md), route A.
 
 **B. Portfolio branch**
-1. Raise the time limit of the first CI job in a commit of its own (R5). Push `feat/portfolio-breakdown`, open a pull request to `main`. No conflict is expected.
+1. Push `feat/portfolio-breakdown`, open a pull request to `main`. No conflict is expected.
 2. CI green on its exact head; the owner reviews and approves. Merge commit.
-3. `git diff --stat origin/main <head>` prints nothing.
+3. `main` must have the files of `a54ce1d`: `git rev-parse origin/main^{tree}` gives `3c4a2ee8ca6c6ed9e6eb74acb96e5d268c8ab800`. (A comparison with the branch itself shows R1–R3, which it does not contain.)
 
 **C. PR #10**
-1. Push the 20 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
+1. Push the 21 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
 2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step no CI runs, because
    GitHub starts none for a pull request with conflicts. If it ran, the browser job and the dependency audit would be red: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.
@@ -124,8 +127,9 @@ All checksums were compared again on 24 December; none of these files has been c
 
 | File | Bytes | SHA-256 | State and content |
 | --- | ---: | --- | --- |
-| **`synodos-cross-page.tar.gz`** | 11,091,757 | `daa9af5287719b00742bb56fc17e68fcf0a611ab4d50160be7735079609af49b` | **present state:** all branches, both merge orders, documentation, patches, results, faults |
-| `synodos-owner-review.tar.gz` | in its `.sha256` file | in its `.sha256` file | this review: documentation commit, scripts and results. Needs the package above |
+| **`synodos-rc-correction.tar.gz`** | in its `.sha256` file | in its `.sha256` file | **present state:** all branches, both merge orders, documentation, patches, results, faults. Needs no other file |
+| `synodos-cross-page.tar.gz` | 11,091,757 | `daa9af5287719b00742bb56fc17e68fcf0a611ab4d50160be7735079609af49b` | earlier on 24 December, `0adf246`, `ec7758d` |
+| `synodos-owner-review.tar.gz` | 48,758 | `560943b7381b3daaa4a01f8d05e17848f758f17abdcd2e226995c5564f2cc0b6` | the final review: documentation commit, scripts and results. Needs the package above |
 | `synodos-reliability.tar.gz` | 11,055,553 | `fca104d7ed1c667a02c6922f1526eb8f698c189421538e5f6304e1c3f9f108b6` | earlier on 24 December, `3a630d3`, `409a286` |
 | `synodos-pr10-coverage.tar.gz` | 10,970,202 | `5e0e531b75532da0e40589c0d290e278446fbdf5f3277f8f2692a9840e67cd36` | earlier on 24 December, `8ff1445`, `f7c733e` |
 | `synodos-release-candidate-complete.tar.gz` | 13,104,128 | `ec0b29755d78f7e198ee8121c9424c44b63c5476e030ebdf8faacc12e19577a6` | 23 December: complete history, raw results of P, audit, first archive |
@@ -133,24 +137,24 @@ All checksums were compared again on 24 December; none of these files has been c
 | `synodos-release-candidate.tar.gz` | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | 23 December, first archive. **Not enough on its own:** needs `main` from GitHub |
 | `synodos-release-audit-docs.bundle` | 12,801 | `ea0c0477997d9c493bed8e8e16a1c7f7ef86c4c2f7ad05e48be08f9eed96ead7` | 23 December: documentation of that audit |
 
-**Keep at least** `synodos-cross-page`, `synodos-owner-review`, `synodos-release-candidate-complete` and `synodos-test-history`, each with its checksum.
+**Keep at least** `synodos-rc-correction`, `synodos-cross-page`, `synodos-owner-review`, `synodos-release-candidate-complete` and `synodos-test-history`, each with its checksum.
 
 **Recovery, without GitHub:**
 
 ```bash
-sha256sum -c synodos-cross-page.sha256                    # must say OK
-tar xzf synodos-cross-page.tar.gz && cd synodos-cross-page && sha256sum -c SHA256SUMS
+sha256sum -c synodos-rc-correction.sha256                 # must say OK
+tar xzf synodos-rc-correction.tar.gz && cd synodos-rc-correction && sha256sum -c SHA256SUMS
 git clone -b main synodos-branches.bundle ../synodos && cd ../synodos && git fsck
-git checkout feat/portfolio-breakdown                      # 29523c7
-git checkout fix/pr10-migrations                           # 0adf246
-git checkout candidate/2026-12-24c                         # ec7758d; the other order: candidate/2026-12-24c-pr10-first
-git branch pr11 4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef   # PR #11 is in the history, but has no name in the bundle
-git fetch ../synodos-owner-review/docs.bundle docs/release-audit   # this page; after unpacking synodos-owner-review.tar.gz beside it
+git checkout fix/pr11-resolution                           # 3bc9ea8; its parent 4d73491 is PR #11 as on GitHub
+git checkout feat/portfolio-breakdown                      # e9217ca
+git checkout fix/pr10-migrations                           # 15c2eca
+git checkout candidate/2026-12-24d                         # c677e27; the other order: candidate/2026-12-24d-pr10-first
+git checkout docs/release-audit                            # this page
 ```
 
-- Tried on 24 December in an empty directory without network and without the original signing key: exact commits, clean trees, `git fsck` without errors, patches give the same files, both
-  merge orders rebuilt to tree `151a149f…`. Migration files: portfolio 20, PR #10 27, candidates 31.
-- **A durable second copy is not confirmed.** The files are in the working container, which is temporary, and were handed over in the session. Until the owner has stored them, the two
+- Tried on 24 December in an empty directory without network and without the original signing key: exact commits, clean trees, `git fsck` without errors, the patches give the same files, both
+  merge orders rebuilt to tree `58f1e743…`. Migration files: PR #11 16, portfolio 20, PR #10 27, candidates 31.
+- **A durable second copy is not confirmed.** The files are in the working container, which is temporary, and were handed over in the session. Until the owner has stored them, the three
   local branches exist nowhere else.
 
 Files on 23 December:
@@ -164,7 +168,7 @@ Files on 23 December:
 ## 7. Security
 
 - **Secrets:** no finding in the history of all branches and both candidates (238 commits, merges included), in the files of the three commits, or in the
-  complete archive. The 15 commits of 24 December, the new candidate's history and the files of both: no finding either. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
+  complete archive. The complete histories of the two present candidates and the files of all present commits: no finding either. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
   test repository was found, also after its deletion. The database exports give 11,613 findings of one rule, all on `idempotencyKey`: random request
   numbers, not credentials.
 - **`cross-spawn` 7.0.6** on `fix/pr10-migrations`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high). Path: `eslint` 9.39.5 →
