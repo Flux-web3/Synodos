@@ -6,10 +6,11 @@ import {
   assertSourceAdapterEligible,
   EVENT_LIFECYCLE_STATES,
   FUNDAMENTAL_EVENT_CATEGORIES,
-  recordCanonicalEvent,
-  recordEventAssetLink,
-  recordSourceObservation,
+  FundamentalEventError,
   sourceObservationInputSchema,
+  writeCanonicalEvent,
+  writeEventAssetLink,
+  writeSourceObservation,
   type FundamentalSourceAdapterMode,
 } from './fundamentalEvents';
 import {
@@ -136,6 +137,69 @@ export class FeedInvalidError extends Error {
   }
 }
 
+/** Which entry it was, without anything a link could carry (user, query) and without its content. */
+export function entryLabel(position: string, id: string | null | undefined): string {
+  // Half a character pair (sent like that, or left by the cut) cannot be kept as JSON by PostgreSQL.
+  const short = (value: string) => value.slice(0, 120).replace(/\p{Cs}/gu, '');
+  const text = (id ?? '').replace(/\p{Cc}+/gu, ' ').trim();
+  if (!text) return position;
+  if (!text.includes('://')) return `${position}: ${short(safeErrorMessage(text))}`;
+  try {
+    const url = new URL(text);
+    return `${position}: ${short(url.host + url.pathname)}`;
+  } catch {
+    return position;
+  }
+}
+
+const MAX_SAMPLE = 20;
+/**
+ * What became of the entries of a scan so far. It travels in the job of the next page, which is written once
+ * with the end of this page, so a page that is worked off twice counts once.
+ */
+const progressSchema = z
+  .object({
+    stored: z.number().int().min(0),
+    rejected: z.number().int().min(0),
+    /** The first entries that were not stored, at most 20: which one, and the category of the error. */
+    sample: z
+      .array(z.object({ entry: z.string().max(160), reason: z.string().max(80) }).strict())
+      .max(MAX_SAMPLE),
+  })
+  .strict();
+export type ScanProgress = z.infer<typeof progressSchema>;
+
+/** Entries were read, but not one of them could be stored: that is no property of a single entry. */
+export class EntriesRejectedError extends Error {
+  readonly code = 'ENTRIES_REJECTED';
+  constructor(readonly progress: ScanProgress) {
+    super(
+      `None of the ${progress.rejected} entries could be stored (first: ${progress.sample[0]?.reason}).`,
+    );
+    this.name = 'EntriesRejectedError';
+  }
+}
+
+/** Errors that concern the entry alone. A missing or withdrawn right is not one: it concerns the source. */
+const ENTRY_ERRORS = new Set([
+  'ASSET_IDENTITY_UNVERIFIED',
+  'CORROBORATION_NOT_INDEPENDENT',
+  'INSUFFICIENT_CANONICAL_IDENTITY',
+  'INVALID_TIMESTAMP',
+  'INVALID_TIMESTAMP_ORDER',
+]);
+/**
+ * Why only this entry is left out, or null if the whole scan must fail. PostgreSQL refuses the values of one
+ * statement with SQLSTATE class 22 (data exception) or 23 (integrity constraint). Everything else (connection,
+ * resources, shutdown, permission, schema, deadlock, lost lease, an unknown error) can hit every entry alike.
+ */
+function entryRejection(err: unknown): string | null {
+  const code = (err as { code?: unknown }).code;
+  if (err instanceof FundamentalEventError) return ENTRY_ERRORS.has(err.code) ? err.code : null;
+  if (err instanceof z.ZodError) return 'INVALID_FIELD';
+  return typeof code === 'string' && /^2[23][0-9A-Z]{3}$/u.test(code) ? errorCategory(err) : null;
+}
+
 /** How a scan ended. FAILED: neither the source nor its feed, e.g. the database or a missing permission. */
 export type ScanOutcome = 'PROCESSED' | 'PARTIAL' | 'EMPTY' | 'UNAVAILABLE' | 'INVALID' | 'FAILED';
 
@@ -148,6 +212,7 @@ async function recordScan(
     state: 'RUNNING' | 'COMPLETED' | 'FAILED';
     outcome?: ScanOutcome;
     feed?: FeedSummary;
+    progress?: ScanProgress;
     error?: string;
   },
 ): Promise<void> {
@@ -173,6 +238,13 @@ async function recordScan(
       JSON.stringify({
         ...(scan.outcome ? { outcome: scan.outcome } : {}),
         ...(scan.feed ? { unreadable: scan.feed.sample } : {}),
+        ...(scan.progress
+          ? {
+              stored: scan.progress.stored,
+              rejected: scan.progress.rejected,
+              rejectedEntries: scan.progress.sample,
+            }
+          : {}),
       }),
       failed ? 1 : 0,
       scan.error ?? null,
@@ -233,6 +305,7 @@ export async function enqueueFundamentalSource(
     correlationId?: string;
     scanId?: string;
     runAfter?: Date;
+    progress?: ScanProgress;
   } = {},
 ): Promise<boolean> {
   sourceIdSchema.parse(sourceId);
@@ -252,7 +325,13 @@ export async function enqueueFundamentalSource(
   return enqueueJob(
     db,
     'INGEST_FUNDAMENTAL_EVENTS',
-    { sourceId, cursor, batchSize, scanId },
+    {
+      sourceId,
+      cursor,
+      batchSize,
+      scanId,
+      ...(options.progress && { progress: options.progress }),
+    },
     {
       dedupeKey: `fundamental-ingest:${sourceId}:${scanId}:${cursorKey}`,
       queue: `fundamental:${sourceId}`,
@@ -326,9 +405,72 @@ export function createFundamentalEventHandlers(
         scanId: String(job.payload.scanId ?? 'legacy').slice(0, 120),
         state: 'FAILED',
         outcome,
+        ...(err instanceof EntriesRejectedError ? { progress: err.progress } : {}),
         error: (err as { code?: string }).code ?? errorCategory(err),
       });
     }).catch(() => undefined); // e.g. the database is what failed; the job itself keeps the error
+  }
+
+  /** One entry, in one transaction: the observation, its event and the links to coins, or nothing of it. */
+  async function storeEntry(
+    raw: unknown,
+    sourceId: string,
+    mode: FundamentalSourceAdapterMode,
+    ctx: JobContext,
+  ): Promise<void> {
+    const envelope = eventEnvelopeSchema.parse(raw);
+    if (envelope.observation.sourceId !== sourceId) {
+      throw new PermanentJobError(
+        'Adapter observation source ID does not match its registered source.',
+      );
+    }
+    const requiredDataClass =
+      mode === 'SYNTHETIC_FIXTURE'
+        ? 'SYNTHETIC'
+        : mode === 'PUBLIC_EXTERNAL'
+          ? 'PUBLIC_EXTERNAL'
+          : 'LICENSED_EXTERNAL';
+    if (envelope.observation.dataClass !== requiredDataClass) {
+      throw new PermanentJobError('Adapter data class does not match its registered mode.');
+    }
+    const { assetLinks, ...candidate } = envelope.event;
+    await withTransaction(db, async (tx) => {
+      const observation = await writeSourceObservation(
+        tx,
+        envelope.observation,
+        ctx.now(),
+        ctx.fence,
+      );
+      const event = await writeCanonicalEvent(
+        tx,
+        {
+          ...candidate,
+          facts: (candidate.facts ?? []).map((fact) => ({
+            ...fact,
+            observationId: observation.observationId,
+          })),
+          sourceObservations: [
+            { observationId: observation.observationId, lineageType: 'ORIGINATES' },
+          ],
+          assetIdsForFingerprint: candidate.assetIdsForFingerprint ?? [],
+        },
+        ctx.now(),
+        ctx.fence,
+      );
+      for (const link of assetLinks ?? []) {
+        await writeEventAssetLink(
+          tx,
+          {
+            eventId: event.eventId,
+            eventVersion: event.version,
+            ...link,
+            evidenceObservationIds: [observation.observationId],
+          },
+          ctx.now(),
+          ctx.fence,
+        );
+      }
+    });
   }
 
   const ingest = async (job: JobRow, ctx: JobContext): Promise<void> => {
@@ -388,61 +530,49 @@ export function createFundamentalEventHandlers(
       else log?.info({ fundamentalScan: about }, 'official source: feed read');
     }
 
-    for (const raw of page.items) {
+    const before: ScanProgress =
+      cursor === null
+        ? { stored: 0, rejected: 0, sample: [] }
+        : progressSchema.parse(job.payload.progress ?? { stored: 0, rejected: 0, sample: [] });
+    const rejected: ScanProgress['sample'] = [];
+    for (const [index, raw] of page.items.entries()) {
       if (ctx.signal.aborted) throw new Error('Fundamental event ingestion was aborted.');
-      const envelope = eventEnvelopeSchema.parse(raw);
-      if (envelope.observation.sourceId !== sourceId) {
-        throw new PermanentJobError(
-          'Adapter observation source ID does not match its registered source.',
-        );
-      }
-      const requiredDataClass =
-        adapter.mode === 'SYNTHETIC_FIXTURE'
-          ? 'SYNTHETIC'
-          : adapter.mode === 'PUBLIC_EXTERNAL'
-            ? 'PUBLIC_EXTERNAL'
-            : 'LICENSED_EXTERNAL';
-      if (envelope.observation.dataClass !== requiredDataClass) {
-        throw new PermanentJobError('Adapter data class does not match its registered mode.');
-      }
-
-      const observation = await recordSourceObservation(
-        db,
-        envelope.observation,
-        ctx.now(),
-        ctx.fence,
-      );
-      const event = await recordCanonicalEvent(
-        db,
-        {
-          ...envelope.event,
-          facts: (envelope.event.facts ?? []).map((fact) => ({
-            ...fact,
-            observationId: observation.observationId,
-          })),
-          sourceObservations: [
-            { observationId: observation.observationId, lineageType: 'ORIGINATES' },
-          ],
-          assetIdsForFingerprint: envelope.event.assetIdsForFingerprint ?? [],
-        },
-        ctx.now(),
-        ctx.fence,
-      );
-
-      for (const link of envelope.event.assetLinks ?? []) {
-        await recordEventAssetLink(
-          db,
-          {
-            eventId: event.eventId,
-            eventVersion: event.version,
-            ...link,
-            evidenceObservationIds: [observation.observationId],
-          },
-          ctx.now(),
-          ctx.fence,
-        );
+      try {
+        await storeEntry(raw, sourceId, adapter.mode, ctx);
+      } catch (err) {
+        const reason = entryRejection(err);
+        if (reason === null) throw err;
+        const id = (raw as { observation?: { sourceEventId?: unknown } } | null)?.observation
+          ?.sourceEventId;
+        rejected.push({
+          entry: entryLabel(`item ${index + 1}`, typeof id === 'string' ? id : null),
+          reason,
+        });
       }
     }
+    const progress: ScanProgress = {
+      stored: before.stored + page.items.length - rejected.length,
+      rejected: before.rejected + rejected.length,
+      sample: [...before.sample, ...rejected].slice(0, MAX_SAMPLE),
+    };
+    if (rejected.length > 0)
+      log?.warn(
+        {
+          fundamentalScan: {
+            sourceId,
+            jobId: job.id,
+            scanId,
+            outcome: progress.stored > 0 ? 'PARTIAL' : 'FAILED',
+            stored: page.items.length - rejected.length,
+            rejected: rejected.length,
+            sample: rejected.slice(0, MAX_SAMPLE),
+          },
+        },
+        'official source: entries could not be stored',
+      );
+    // Only at the end: until then a later page may still show that it is a matter of single entries.
+    if (nextCursor === null && progress.rejected > 0 && progress.stored === 0)
+      throw new EntriesRejectedError(progress);
 
     await withTransaction(db, async (tx) => {
       await ctx.fence(tx);
@@ -450,7 +580,9 @@ export function createFundamentalEventHandlers(
         await recordScan(tx, sourceId, {
           scanId,
           state: nextCursor === null ? 'COMPLETED' : 'RUNNING',
+          progress,
           ...(cursor === null ? { outcome, feed } : {}),
+          ...(progress.rejected > 0 ? { outcome: 'PARTIAL' } : {}),
         });
       if (nextCursor !== null) {
         await enqueueFundamentalSource(tx, sourceId, ctx.now(), {
@@ -458,6 +590,7 @@ export function createFundamentalEventHandlers(
           batchSize: limit,
           correlationId: job.correlation_id ?? undefined,
           scanId,
+          progress,
         });
       } else if (adapter.pollIntervalMs !== undefined) {
         const runAt = new Date(ctx.now().getTime() + adapter.pollIntervalMs);

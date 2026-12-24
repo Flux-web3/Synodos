@@ -74,6 +74,7 @@ export async function opsStatus(q: Queryable, now: Date = new Date()) {
   // How the last scan of each official source ended (categories and counts; entries are only in the log).
   const sources = await q.query(
     `SELECT substr(name, 13) AS source_id, state, details->>'outcome' AS outcome, completed AS readable, failed AS unreadable,
+            COALESCE((details->>'stored')::int, 0) AS stored, COALESCE((details->>'rejected')::int, 0) AS rejected,
             COALESCE((details->>'failedAttempts')::int, 0) AS failed_attempts, last_error_category, last_success_at, updated_at
        FROM pipeline_checkpoints WHERE name LIKE 'fundamental:%' ORDER BY name`,
   );

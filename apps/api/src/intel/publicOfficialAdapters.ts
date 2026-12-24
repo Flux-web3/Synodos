@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
+  entryLabel,
   eventEnvelopeSchema,
   FeedInvalidError,
   FeedUnavailableError,
@@ -9,7 +10,6 @@ import {
   type UnreadableEntry,
 } from './eventIngestion';
 import type { SourceObservationInput } from './fundamentalEvents';
-import { safeErrorMessage } from './jobs';
 
 const BLS_SOURCE = 'bls-release-calendar';
 const FED_SOURCE = 'fed-board-monetary-policy';
@@ -200,20 +200,6 @@ export interface FeedReading extends FeedSummary {
   items: unknown[];
 }
 
-/** Which entry it was, without anything a link could carry (user, query) and without its content. */
-function entryLabel(id: string | null | undefined, index: number): string {
-  const position = `entry ${index + 1}`;
-  const text = (id ?? '').replace(/\p{Cc}+/gu, ' ').trim();
-  if (!text) return position;
-  if (!text.includes('://')) return `${position}: ${safeErrorMessage(text).slice(0, 120)}`;
-  try {
-    const url = new URL(text);
-    return `${position}: ${(url.host + url.pathname).slice(0, 120)}`;
-  } catch {
-    return position;
-  }
-}
-
 /** Reads a feed entry by entry. One that cannot be read is named and left out; the others are kept. */
 function readFeed(
   name: string,
@@ -244,7 +230,8 @@ function readFeed(
       }
     }
     if (!reason) items.push(r.envelope);
-    else if (sample.length < 20) sample.push({ entry: entryLabel(r.id, index), reason });
+    else if (sample.length < 20)
+      sample.push({ entry: entryLabel(`entry ${index + 1}`, r.id), reason });
   });
   if (entries.length > 0 && items.length === 0)
     throw new FeedInvalidError(

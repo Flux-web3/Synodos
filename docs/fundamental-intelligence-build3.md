@@ -39,15 +39,26 @@ All feed responses are byte-bounded, parsed into an allowlisted structure and pa
 | Outcome | Meaning | Job |
 | --- | --- | --- |
 | `PROCESSED` | every entry was read | succeeded |
-| `PARTIAL` | some entries could not be read; the others are stored | succeeded, with a warning |
+| `PARTIAL` | some entries could not be read, or the database refused them; the others are stored | succeeded, with a warning |
 | `EMPTY` | a complete feed without entries | succeeded |
 | `UNAVAILABLE` | no connection, no answer within 15 seconds, or an HTTP error | retried |
 | `INVALID` | an answer that is not a complete feed, or of which no entry can be read | retried |
-| `FAILED` | not the fault of the source: the database, a missing permission, a source that is switched off | retried, or dead if it can never succeed |
+| `FAILED` | not the fault of the source: the database, not one entry that could be stored, a missing permission, a source that is switched off | retried, or dead if it can never succeed |
 
 An entry that cannot be read is named in one structured warning per scan (`fundamentalScan`: source, job, number of entries, and for at most 20 of them the position, a shortened ID and the reason: `INCOMPLETE_ENTRY`, `MISSING_ID`, `MISSING_TITLE`, `MISSING_DATE`, `INVALID_DATE`, `FUTURE_DATE`, `INVALID_LINK`, `INVALID_FIELD`). Its content is not logged; of an ID that is a link only host and path are, without user, password and query. Dates that do not exist (30 February, 25 o'clock, an unknown time zone) count as unreadable; before, they were moved to another day.
 
 `admin:jobs status` and the internal operations status list the last scan of each source under `fundamentalSources`: outcome, readable and unreadable entries, failed attempts in a row, last success. It is kept in `pipeline_checkpoints` as `fundamental:<source>`; no migration is needed.
+
+### An entry that the database refuses
+
+Until December 2026 one entry that PostgreSQL did not accept (a zero byte in a title is enough) failed the whole scan, again at every retry, and the entries after it were never stored. Now each entry is written on its own:
+
+- **All or nothing.** The observation, its event, the version and the links to coins are one transaction. If any step fails, nothing of that entry remains. Before, an observation could stay behind without its event.
+- **Only what concerns the entry is skipped:** SQLSTATE class 22 (data exception) and 23 (integrity constraint violation), an entry that does not have the agreed form, and five checks of its content (`ASSET_IDENTITY_UNVERIFIED`, `CORROBORATION_NOT_INDEPENDENT`, `INSUFFICIENT_CANONICAL_IDENTITY`, `INVALID_TIMESTAMP`, `INVALID_TIMESTAMP_ORDER`).
+- **Everything else still fails the scan:** connection, disk, shutdown, time limit, deadlock, missing permission or table, read-only database, a lost lease, a source that was switched off or lost its rights, and every error nobody has classified. The job keeps the reason and is retried.
+- **Not one entry of the scan could be stored** (`ENTRIES_REJECTED`): that is no property of a single entry, so the scan fails, is retried and starts again like after an outage. This is decided at the end of the last page.
+- **Nothing is lost silently.** One warning per page names the first 20 refused entries: position on the page, shortened ID, and category (`DB_23514`), without the message of the database, which can contain the values. The checkpoint keeps `stored`, `rejected` and the first 20 of the whole scan (`rejectedEntries`); `fundamentalSources` shows the two numbers next to `readable` and `unreadable`, which describe the feed and keep their meaning.
+- **Retries.** The next scan reads the feed again and tries the refused entries again. What is stored is recognised and neither changed nor doubled. The counts travel in the job of the next page, which is written in the transaction that ends the page, so a page that is worked off twice (a worker that stopped) counts once. For an entry that is stored later, the time at which it was first seen is that of the successful scan: SYNODOS did not know it before.
 
 ### Outages
 

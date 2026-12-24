@@ -410,80 +410,88 @@ export async function assertSourceAdapterEligible(
   });
 }
 
+/** The write itself, in the transaction of the caller, so one entry of a feed is stored completely or not at all. */
+export async function writeSourceObservation(
+  tx: Queryable,
+  rawInput: unknown,
+  now: Date,
+  fence?: (tx: Queryable) => Promise<void>,
+): Promise<{ observationId: string; rightsVersion: number; duplicate: boolean }> {
+  const preliminary = sourceObservationInputSchema.parse(rawInput);
+  await lockSourceRights(tx, [preliminary.sourceId]);
+  const sourceClass = await assertSourceEnabled(tx, preliminary.sourceId);
+  const policy = await currentSourceRights(tx, preliminary.sourceId);
+  assertSourceDataClass(sourceClass, preliminary.dataClass);
+  const observation = validateSourceObservation(preliminary, policy, now);
+  await fence?.(tx);
+  const inserted = await tx.query<{ observation_id: string }>(
+    [
+      'INSERT INTO intel_source_observations (',
+      ' observation_id, source_id, rights_version, source_event_id, canonical_url, publisher, headline, excerpt,',
+      ' content_sha256, language, observed_category, published_at, event_occurred_at, source_updated_at,',
+      ' first_seen_at, ingested_at, data_class',
+      ') VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)',
+      ' ON CONFLICT DO NOTHING RETURNING observation_id::text',
+    ].join('\n'),
+    [
+      randomUUID(),
+      observation.sourceId,
+      observation.rightsVersion,
+      observation.sourceEventId,
+      observation.canonicalUrl,
+      observation.publisher,
+      observation.headline,
+      observation.excerpt,
+      observation.contentSha256,
+      observation.language,
+      observation.observedCategory,
+      observation.publishedAt,
+      observation.eventOccurredAt,
+      observation.sourceUpdatedAt,
+      observation.firstSeenAt,
+      observation.ingestedAt,
+      observation.dataClass,
+    ],
+  );
+  if (inserted.rows[0])
+    return {
+      observationId: inserted.rows[0].observation_id,
+      rightsVersion: observation.rightsVersion,
+      duplicate: false,
+    };
+  const existing = await tx.query<{ observation_id: string }>(
+    [
+      'SELECT observation_id::text FROM intel_source_observations',
+      ' WHERE source_id = $1 AND source_event_id = $2',
+      " AND COALESCE(source_updated_at, '-infinity'::timestamptz) = COALESCE($3::timestamptz, '-infinity'::timestamptz)",
+      ' AND content_sha256 = $4',
+    ].join('\n'),
+    [
+      observation.sourceId,
+      observation.sourceEventId,
+      observation.sourceUpdatedAt,
+      observation.contentSha256,
+    ],
+  );
+  if (!existing.rows[0])
+    throw new FundamentalEventError(
+      'OBSERVATION_CONFLICT',
+      'Observation conflicted but could not be read back.',
+    );
+  return {
+    observationId: existing.rows[0].observation_id,
+    rightsVersion: observation.rightsVersion,
+    duplicate: true,
+  };
+}
+
 export async function recordSourceObservation(
   db: Db,
   rawInput: unknown,
   now: Date = new Date(),
   fence?: (tx: Queryable) => Promise<void>,
-): Promise<{ observationId: string; rightsVersion: number; duplicate: boolean }> {
-  const preliminary = sourceObservationInputSchema.parse(rawInput);
-  return withTransaction(db, async (tx) => {
-    await lockSourceRights(tx, [preliminary.sourceId]);
-    const sourceClass = await assertSourceEnabled(tx, preliminary.sourceId);
-    const policy = await currentSourceRights(tx, preliminary.sourceId);
-    assertSourceDataClass(sourceClass, preliminary.dataClass);
-    const observation = validateSourceObservation(preliminary, policy, now);
-    await fence?.(tx);
-    const inserted = await tx.query<{ observation_id: string }>(
-      [
-        'INSERT INTO intel_source_observations (',
-        ' observation_id, source_id, rights_version, source_event_id, canonical_url, publisher, headline, excerpt,',
-        ' content_sha256, language, observed_category, published_at, event_occurred_at, source_updated_at,',
-        ' first_seen_at, ingested_at, data_class',
-        ') VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)',
-        ' ON CONFLICT DO NOTHING RETURNING observation_id::text',
-      ].join('\n'),
-      [
-        randomUUID(),
-        observation.sourceId,
-        observation.rightsVersion,
-        observation.sourceEventId,
-        observation.canonicalUrl,
-        observation.publisher,
-        observation.headline,
-        observation.excerpt,
-        observation.contentSha256,
-        observation.language,
-        observation.observedCategory,
-        observation.publishedAt,
-        observation.eventOccurredAt,
-        observation.sourceUpdatedAt,
-        observation.firstSeenAt,
-        observation.ingestedAt,
-        observation.dataClass,
-      ],
-    );
-    if (inserted.rows[0])
-      return {
-        observationId: inserted.rows[0].observation_id,
-        rightsVersion: observation.rightsVersion,
-        duplicate: false,
-      };
-    const existing = await tx.query<{ observation_id: string }>(
-      [
-        'SELECT observation_id::text FROM intel_source_observations',
-        ' WHERE source_id = $1 AND source_event_id = $2',
-        " AND COALESCE(source_updated_at, '-infinity'::timestamptz) = COALESCE($3::timestamptz, '-infinity'::timestamptz)",
-        ' AND content_sha256 = $4',
-      ].join('\n'),
-      [
-        observation.sourceId,
-        observation.sourceEventId,
-        observation.sourceUpdatedAt,
-        observation.contentSha256,
-      ],
-    );
-    if (!existing.rows[0])
-      throw new FundamentalEventError(
-        'OBSERVATION_CONFLICT',
-        'Observation conflicted but could not be read back.',
-      );
-    return {
-      observationId: existing.rows[0].observation_id,
-      rightsVersion: observation.rightsVersion,
-      duplicate: true,
-    };
-  });
+): ReturnType<typeof writeSourceObservation> {
+  return withTransaction(db, (tx) => writeSourceObservation(tx, rawInput, now, fence));
 }
 
 const structuredFactSchema = z
@@ -596,10 +604,10 @@ function confidenceFromLineage(
   return 'UNVERIFIED';
 }
 
-export async function recordCanonicalEvent(
-  db: Db,
+export async function writeCanonicalEvent(
+  tx: Queryable,
   rawInput: CanonicalEventInput,
-  now: Date = new Date(),
+  now: Date,
   fence?: (tx: Queryable) => Promise<void>,
 ): Promise<{
   eventId: string;
@@ -637,128 +645,135 @@ export async function recordCanonicalEvent(
     );
   }
 
-  return withTransaction(db, async (tx) => {
-    const observed = await tx.query<EventSourceRow>(
-      [
-        'SELECT o.observation_id::text, o.source_id, s.source_class',
-        '  FROM intel_source_observations o',
-        '  JOIN intel_content_sources s ON s.source_id = o.source_id',
-        ' WHERE o.observation_id = ANY ($1::uuid[]) ORDER BY o.source_id, o.observation_id',
-      ].join('\n'),
-      [sourceObservationIds],
+  const observed = await tx.query<EventSourceRow>(
+    [
+      'SELECT o.observation_id::text, o.source_id, s.source_class',
+      '  FROM intel_source_observations o',
+      '  JOIN intel_content_sources s ON s.source_id = o.source_id',
+      ' WHERE o.observation_id = ANY ($1::uuid[]) ORDER BY o.source_id, o.observation_id',
+    ].join('\n'),
+    [sourceObservationIds],
+  );
+  if (observed.rows.length !== sourceObservationIds.length) {
+    throw new FundamentalEventError(
+      'SOURCE_OBSERVATION_MISSING',
+      'One or more source observations do not exist.',
     );
-    if (observed.rows.length !== sourceObservationIds.length) {
-      throw new FundamentalEventError(
-        'SOURCE_OBSERVATION_MISSING',
-        'One or more source observations do not exist.',
-      );
-    }
-    await lockSourceRights(
-      tx,
-      observed.rows.map((item) => item.source_id),
+  }
+  await lockSourceRights(
+    tx,
+    observed.rows.map((item) => item.source_id),
+  );
+  for (const sourceId of [...new Set(observed.rows.map((item) => item.source_id))]) {
+    await assertSourceEnabled(tx, sourceId);
+    assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
+  }
+  const sourceConfidence = confidenceFromLineage(observed.rows, input.sourceObservations);
+  if (
+    input.status === 'CORROBORATED' &&
+    !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)
+  ) {
+    throw new FundamentalEventError(
+      'CORROBORATION_NOT_INDEPENDENT',
+      'A corroborated event requires independent sources or an official primary origin.',
     );
-    for (const sourceId of [...new Set(observed.rows.map((item) => item.source_id))]) {
-      await assertSourceEnabled(tx, sourceId);
-      assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
-    }
-    const sourceConfidence = confidenceFromLineage(observed.rows, input.sourceObservations);
-    if (
-      input.status === 'CORROBORATED' &&
-      !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)
-    ) {
+  }
+  for (const assetId of input.assetIdsForFingerprint) {
+    const asset = await tx.query<{ identity_status: string }>(
+      'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
+      [assetId],
+    );
+    if (asset.rows[0]?.identity_status !== 'VERIFIED') {
       throw new FundamentalEventError(
-        'CORROBORATION_NOT_INDEPENDENT',
-        'A corroborated event requires independent sources or an official primary origin.',
+        'ASSET_IDENTITY_UNVERIFIED',
+        'Fingerprint assets must have verified identities.',
       );
     }
-    for (const assetId of input.assetIdsForFingerprint) {
-      const asset = await tx.query<{ identity_status: string }>(
-        'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
-        [assetId],
-      );
-      if (asset.rows[0]?.identity_status !== 'VERIFIED') {
-        throw new FundamentalEventError(
-          'ASSET_IDENTITY_UNVERIFIED',
-          'Fingerprint assets must have verified identities.',
-        );
-      }
-    }
+  }
 
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [
-      canonicalKey,
-    ]);
-    await fence?.(tx);
-    const candidateId = randomUUID();
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [
+    canonicalKey,
+  ]);
+  await fence?.(tx);
+  const candidateId = randomUUID();
+  await tx.query(
+    "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1') ON CONFLICT (canonical_key_version, canonical_key) DO NOTHING",
+    [candidateId, canonicalKey],
+  );
+  // Writers of one event are serialised by the advisory lock above; a row lock would need UPDATE.
+  const found = await tx.query<{ event_id: string }>(
+    "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1",
+    [canonicalKey],
+  );
+  const eventId = found.rows[0]?.event_id;
+  if (!eventId)
+    throw new FundamentalEventError(
+      'EVENT_WRITE_FAILED',
+      'Canonical event identity could not be created.',
+    );
+
+  const versionContent = {
+    category: input.category,
+    status: input.status,
+    severity: input.severity,
+    sourceConfidence,
+    title: input.title,
+    summary: input.summary ?? null,
+    eventOccurredAt: input.eventOccurredAt ?? null,
+    timePrecision: input.timePrecision,
+    facts: input.facts,
+    geographies: input.geographies,
+  };
+  const contentHash = sha256(stableJson(versionContent));
+  const prior = await tx.query<{ version: number; content_sha256: string }>(
+    'SELECT version, content_sha256 FROM intel_event_versions WHERE event_id = $1 ORDER BY version DESC LIMIT 1',
+    [eventId],
+  );
+  let version = Number(prior.rows[0]?.version ?? 0);
+  let duplicateVersion = false;
+  if (prior.rows[0]?.content_sha256 === contentHash) {
+    duplicateVersion = true;
+  } else {
+    version += 1;
     await tx.query(
-      "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1') ON CONFLICT (canonical_key_version, canonical_key) DO NOTHING",
-      [candidateId, canonicalKey],
+      [
+        'INSERT INTO intel_event_versions (event_id, version, category, status, severity, source_confidence, title, summary,',
+        ' event_occurred_at, time_precision, facts, geographies, content_sha256)',
+        ' VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13)',
+      ].join('\n'),
+      [
+        eventId,
+        version,
+        input.category,
+        input.status,
+        input.severity,
+        sourceConfidence,
+        input.title,
+        input.summary ?? null,
+        input.eventOccurredAt ?? null,
+        input.timePrecision,
+        JSON.stringify(input.facts),
+        JSON.stringify(input.geographies),
+        contentHash,
+      ],
     );
-    // Writers of one event are serialised by the advisory lock above; a row lock would need UPDATE.
-    const found = await tx.query<{ event_id: string }>(
-      "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1",
-      [canonicalKey],
+  }
+  for (const item of input.sourceObservations) {
+    await tx.query(
+      'INSERT INTO intel_event_observations (event_id, event_version, observation_id, lineage_type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+      [eventId, version, item.observationId, item.lineageType],
     );
-    const eventId = found.rows[0]?.event_id;
-    if (!eventId)
-      throw new FundamentalEventError(
-        'EVENT_WRITE_FAILED',
-        'Canonical event identity could not be created.',
-      );
+  }
+  return { eventId, version, duplicateVersion, canonicalKey, sourceConfidence };
+}
 
-    const versionContent = {
-      category: input.category,
-      status: input.status,
-      severity: input.severity,
-      sourceConfidence,
-      title: input.title,
-      summary: input.summary ?? null,
-      eventOccurredAt: input.eventOccurredAt ?? null,
-      timePrecision: input.timePrecision,
-      facts: input.facts,
-      geographies: input.geographies,
-    };
-    const contentHash = sha256(stableJson(versionContent));
-    const prior = await tx.query<{ version: number; content_sha256: string }>(
-      'SELECT version, content_sha256 FROM intel_event_versions WHERE event_id = $1 ORDER BY version DESC LIMIT 1',
-      [eventId],
-    );
-    let version = Number(prior.rows[0]?.version ?? 0);
-    let duplicateVersion = false;
-    if (prior.rows[0]?.content_sha256 === contentHash) {
-      duplicateVersion = true;
-    } else {
-      version += 1;
-      await tx.query(
-        [
-          'INSERT INTO intel_event_versions (event_id, version, category, status, severity, source_confidence, title, summary,',
-          ' event_occurred_at, time_precision, facts, geographies, content_sha256)',
-          ' VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13)',
-        ].join('\n'),
-        [
-          eventId,
-          version,
-          input.category,
-          input.status,
-          input.severity,
-          sourceConfidence,
-          input.title,
-          input.summary ?? null,
-          input.eventOccurredAt ?? null,
-          input.timePrecision,
-          JSON.stringify(input.facts),
-          JSON.stringify(input.geographies),
-          contentHash,
-        ],
-      );
-    }
-    for (const item of input.sourceObservations) {
-      await tx.query(
-        'INSERT INTO intel_event_observations (event_id, event_version, observation_id, lineage_type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-        [eventId, version, item.observationId, item.lineageType],
-      );
-    }
-    return { eventId, version, duplicateVersion, canonicalKey, sourceConfidence };
-  });
+export async function recordCanonicalEvent(
+  db: Db,
+  rawInput: CanonicalEventInput,
+  now: Date = new Date(),
+  fence?: (tx: Queryable) => Promise<void>,
+): ReturnType<typeof writeCanonicalEvent> {
+  return withTransaction(db, (tx) => writeCanonicalEvent(tx, rawInput, now, fence));
 }
 
 const eventAssetLinkSchema = z
@@ -773,10 +788,10 @@ const eventAssetLinkSchema = z
   })
   .strict();
 
-export async function recordEventAssetLink(
-  db: Db,
+export async function writeEventAssetLink(
+  tx: Queryable,
   rawInput: unknown,
-  now: Date = new Date(),
+  now: Date,
   fence?: (tx: Queryable) => Promise<void>,
 ): Promise<{ linkId: string; duplicate: boolean }> {
   const input = eventAssetLinkSchema.parse(rawInput);
@@ -787,86 +802,93 @@ export async function recordEventAssetLink(
       'Evidence observations must be unique.',
     );
   }
-  return withTransaction(db, async (tx) => {
-    const asset = await tx.query<{ identity_status: string }>(
-      'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
-      [input.assetId],
+  const asset = await tx.query<{ identity_status: string }>(
+    'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
+    [input.assetId],
+  );
+  if (asset.rows[0]?.identity_status !== 'VERIFIED') {
+    throw new FundamentalEventError(
+      'ASSET_IDENTITY_UNVERIFIED',
+      'An event cannot be linked to an ambiguous or unverified coin identity.',
     );
-    if (asset.rows[0]?.identity_status !== 'VERIFIED') {
+  }
+  const observations = await tx.query<{ observation_id: string; source_id: string }>(
+    [
+      'SELECT o.observation_id::text, o.source_id FROM intel_source_observations o',
+      ' JOIN intel_event_observations eo ON eo.observation_id = o.observation_id',
+      ' WHERE eo.event_id = $1 AND eo.event_version = $2 AND o.observation_id = ANY ($3::uuid[])',
+      ' ORDER BY o.source_id, o.observation_id',
+    ].join('\n'),
+    [input.eventId, input.eventVersion, evidenceIds],
+  );
+  if (observations.rows.length !== evidenceIds.length) {
+    throw new FundamentalEventError(
+      'EVENT_LINK_EVIDENCE_MISMATCH',
+      'Every link evidence item must support this event version.',
+    );
+  }
+  await lockSourceRights(
+    tx,
+    observations.rows.map((item) => item.source_id),
+  );
+  for (const sourceId of [...new Set(observations.rows.map((item) => item.source_id))]) {
+    await assertSourceEnabled(tx, sourceId);
+    assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
+  }
+  await fence?.(tx);
+  const fingerprint = sha256(
+    stableJson({
+      eventId: input.eventId,
+      eventVersion: input.eventVersion,
+      assetId: input.assetId,
+      relationship: input.relationship,
+      mechanism: input.mechanism,
+      confidence: input.confidence,
+      evidenceIds: [...evidenceIds].sort(),
+    }),
+  );
+  const linkId = randomUUID();
+  const inserted = await tx.query<{ link_id: string }>(
+    'INSERT INTO intel_event_asset_links (link_id, link_fingerprint, event_id, event_version, asset_id, relationship, mechanism, confidence) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (link_fingerprint) DO NOTHING RETURNING link_id::text',
+    [
+      linkId,
+      fingerprint,
+      input.eventId,
+      input.eventVersion,
+      input.assetId,
+      input.relationship,
+      input.mechanism,
+      input.confidence,
+    ],
+  );
+  if (!inserted.rows[0]) {
+    const existing = await tx.query<{ link_id: string }>(
+      'SELECT link_id::text FROM intel_event_asset_links WHERE link_fingerprint = $1',
+      [fingerprint],
+    );
+    if (!existing.rows[0])
       throw new FundamentalEventError(
-        'ASSET_IDENTITY_UNVERIFIED',
-        'An event cannot be linked to an ambiguous or unverified coin identity.',
+        'EVENT_LINK_CONFLICT',
+        'Could not read back the existing asset link.',
       );
-    }
-    const observations = await tx.query<{ observation_id: string; source_id: string }>(
-      [
-        'SELECT o.observation_id::text, o.source_id FROM intel_source_observations o',
-        ' JOIN intel_event_observations eo ON eo.observation_id = o.observation_id',
-        ' WHERE eo.event_id = $1 AND eo.event_version = $2 AND o.observation_id = ANY ($3::uuid[])',
-        ' ORDER BY o.source_id, o.observation_id',
-      ].join('\n'),
-      [input.eventId, input.eventVersion, evidenceIds],
+    return { linkId: existing.rows[0].link_id, duplicate: true };
+  }
+  for (const observationId of evidenceIds) {
+    await tx.query(
+      'INSERT INTO intel_event_asset_link_evidence (link_id, observation_id) VALUES ($1,$2)',
+      [linkId, observationId],
     );
-    if (observations.rows.length !== evidenceIds.length) {
-      throw new FundamentalEventError(
-        'EVENT_LINK_EVIDENCE_MISMATCH',
-        'Every link evidence item must support this event version.',
-      );
-    }
-    await lockSourceRights(
-      tx,
-      observations.rows.map((item) => item.source_id),
-    );
-    for (const sourceId of [...new Set(observations.rows.map((item) => item.source_id))]) {
-      await assertSourceEnabled(tx, sourceId);
-      assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
-    }
-    await fence?.(tx);
-    const fingerprint = sha256(
-      stableJson({
-        eventId: input.eventId,
-        eventVersion: input.eventVersion,
-        assetId: input.assetId,
-        relationship: input.relationship,
-        mechanism: input.mechanism,
-        confidence: input.confidence,
-        evidenceIds: [...evidenceIds].sort(),
-      }),
-    );
-    const linkId = randomUUID();
-    const inserted = await tx.query<{ link_id: string }>(
-      'INSERT INTO intel_event_asset_links (link_id, link_fingerprint, event_id, event_version, asset_id, relationship, mechanism, confidence) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (link_fingerprint) DO NOTHING RETURNING link_id::text',
-      [
-        linkId,
-        fingerprint,
-        input.eventId,
-        input.eventVersion,
-        input.assetId,
-        input.relationship,
-        input.mechanism,
-        input.confidence,
-      ],
-    );
-    if (!inserted.rows[0]) {
-      const existing = await tx.query<{ link_id: string }>(
-        'SELECT link_id::text FROM intel_event_asset_links WHERE link_fingerprint = $1',
-        [fingerprint],
-      );
-      if (!existing.rows[0])
-        throw new FundamentalEventError(
-          'EVENT_LINK_CONFLICT',
-          'Could not read back the existing asset link.',
-        );
-      return { linkId: existing.rows[0].link_id, duplicate: true };
-    }
-    for (const observationId of evidenceIds) {
-      await tx.query(
-        'INSERT INTO intel_event_asset_link_evidence (link_id, observation_id) VALUES ($1,$2)',
-        [linkId, observationId],
-      );
-    }
-    return { linkId, duplicate: false };
-  });
+  }
+  return { linkId, duplicate: false };
+}
+
+export async function recordEventAssetLink(
+  db: Db,
+  rawInput: unknown,
+  now: Date = new Date(),
+  fence?: (tx: Queryable) => Promise<void>,
+): ReturnType<typeof writeEventAssetLink> {
+  return withTransaction(db, (tx) => writeEventAssetLink(tx, rawInput, now, fence));
 }
 
 export function classifyCatalystTiming(input: {

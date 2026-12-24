@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, type Db } from '../src/db/pool';
 import {
@@ -1348,6 +1348,79 @@ describe('fundamental event persistence (least-privilege runtime)', () => {
     };
     await expect(handler(job, ctx)).rejects.toMatchObject({ code: 'SOURCE_CLASS_MISMATCH' });
     expect(fetched).toBe(false);
+  });
+
+  it('an entry with a link that is refused, or without the agreed form, is left out as a whole', async () => {
+    const sourceId = await createSource({ sourceClass: 'SYNTHETIC_FIXTURE' });
+    const verified = await createAsset('VERIFIED');
+    const ambiguous = await createAsset('AMBIGUOUS');
+    const entry = (name: string, assets: string[]) => ({
+      observation: observationInput(sourceId, {
+        sourceEventId: name,
+        headline: 'Fixture ' + name,
+        contentSha256: createHash('sha256').update(name).digest('hex'),
+      }),
+      event: {
+        category: 'OTHER',
+        status: 'REPORTED_UNCONFIRMED',
+        severity: 'LOW',
+        title: `Fixture ${name} ${sourceId}`,
+        eventOccurredAt: '2026-12-14T00:00:00.000Z',
+        timePrecision: 'EXACT',
+        assetLinks: assets.map((assetId) => ({
+          assetId,
+          relationship: 'DIRECT',
+          mechanism: 'A controlled synthetic mechanism.',
+          confidence: 'LOW',
+        })),
+      },
+    });
+    const adapter: FundamentalEventAdapter = {
+      sourceId,
+      mode: 'SYNTHETIC_FIXTURE',
+      fetchBatch: async () => ({
+        items: [
+          entry('two-links', [verified, ambiguous]), // the second link fails after everything else was written
+          null,
+          { ...entry('extra', []), unexpected: true },
+          entry('one-link', [verified]),
+        ],
+      }),
+    };
+    const job = fixtureJob({ sourceId, cursor: null, batchSize: 5, scanId: 'scan-links' }, '1005');
+    await createFundamentalEventHandlers(runtimeDb(), [adapter]).INGEST_FUNDAMENTAL_EVENTS!(job, {
+      job,
+      workerId: 'fixture-test',
+      now: () => NOW,
+      signal: new AbortController().signal,
+      fence: async () => undefined,
+      complete: async () => undefined,
+    });
+    const { rows } = await runtimeDb().query(
+      `SELECT o.source_event_id, v.title, l.asset_id FROM intel_source_observations o
+         LEFT JOIN intel_event_observations eo USING (observation_id)
+         LEFT JOIN intel_event_versions v ON v.event_id = eo.event_id AND v.version = eo.event_version
+         LEFT JOIN intel_event_asset_links l ON l.event_id = eo.event_id
+        WHERE o.source_id = $1`,
+      [sourceId],
+    );
+    expect(rows).toEqual([
+      { source_event_id: 'one-link', title: `Fixture one-link ${sourceId}`, asset_id: verified },
+    ]);
+    const kept = await runtimeDb().query(
+      'SELECT details FROM pipeline_checkpoints WHERE name = $1',
+      [`fundamental:${sourceId}`],
+    );
+    expect(kept.rows[0]!.details).toMatchObject({
+      outcome: 'PARTIAL',
+      stored: 1,
+      rejected: 3,
+      rejectedEntries: [
+        { entry: 'item 1: two-links', reason: 'ASSET_IDENTITY_UNVERIFIED' },
+        { entry: 'item 2', reason: 'INVALID_FIELD' },
+        { entry: 'item 3: extra', reason: 'INVALID_FIELD' },
+      ],
+    });
   });
 
   it('blocks event-to-asset links for ambiguous identities', async () => {
