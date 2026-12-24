@@ -4,8 +4,8 @@
 #   scripts/release/build-candidate.sh <new directory> <main> <pr11> <portfolio> <pr10-fixed> [pr10-first]
 #
 # Only makes a detached worktree in <new directory>; no branch, remote or existing worktree is changed. Dates and
-# author are fixed, so the same four commits always give the same commit ids. The two merge orders give the same
-# files. Two conflicts are known and resolved here; any other one stops the script:
+# author are fixed, so the same four commits always give the same files (tree); the commit ids also depend on whether and with
+# which key Git signs commits. The two merge orders give the same files. Two conflicts are known and resolved here; any other one stops the script:
 #   apps/api/test/env.ts           both branches add test databases: all are kept, the portfolio branch's first;
 #   docs/perf/results/small.json   the measurement of PR #11. PR #10 only reformatted the older one.
 set -euo pipefail

@@ -36,7 +36,8 @@ conflicts are solved once, in the draft. The other order (PR #10 second) gives e
 | Third | PR #10: `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | portfolio: `8156b0200e509112fec95d5dc8dd49a721e5dd60` |
 | Files (tree) | `151a149f5d82df53dfd205ae93dfaf030d8bbaea` | the same |
 
-Rebuild the candidate, in either order (the same commits always give the same ids):
+Rebuild the candidate, in either order. The files (tree) are always the same. The commit ids above contain the signature of the container they were made in: a machine
+without it gets other ids, so compare the tree. An earlier version of this page said that the ids are always the same; that was wrong.
 
 ```bash
 scripts/release/build-candidate.sh <new directory> <main> <PR #11> <portfolio> <fix/pr10-migrations> [pr10-first]
@@ -125,7 +126,7 @@ as well. The present state, with all commits and results of this page, is in `sy
 | `synodos-release-candidate.tar.gz` (first, kept unchanged) | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | the two branches as bundle and patches, manifest, fault lists |
 
 - **The first archive alone is not enough.** Its bundle needs `main` from GitHub, and has neither the merged candidate nor the raw results. Together
-  with `main` it gives both branches and both merge orders with the exact ids above.
+  with `main` it gives both branches of 23 December and, by rebuilding, the files of both merge orders.
 - Checked in a new directory: all checksums; both branches and both candidates cloned from the complete archive without network, exact ids, clean trees,
   `git fsck` without errors.
 - **Where they are:** in the working container, which is temporary, and handed over in the session. A durable second copy is **not confirmed**. Until
