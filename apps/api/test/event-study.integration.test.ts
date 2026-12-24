@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, type Db } from '../src/db/pool';
 import {
   ForecastResearchError,
+  forecastResearchFingerprint,
   persistForecastResearchEvaluation,
 } from '../src/intel/forecastResearch';
 import { makeApp, registeredClient, type TestContext } from './helpers';
@@ -465,6 +466,94 @@ describe('Build 8 event-study execution (PostgreSQL + authenticated API)', () =>
       ForecastResearchError,
     );
     await addMarketPolicy('v5', 'GRANTED');
+  });
+
+  it('stores the exact forecast scores, and shows a run of an earlier version as it was recorded', async () => {
+    const forecast = (modelVersion: string) => ({
+      modelVersion,
+      methodologyVersion: 'oos-calibration-v1',
+      samples: Array.from({ length: 10 }, (_, i) => ({
+        sampleId: `${modelVersion}-${i}`,
+        assetId: `asset-${i}`,
+        eventClusterId: `cluster-${i}`,
+        sourceId: fixture.marketSourceId,
+        sourcePolicyVersion: 'v5',
+        dataClass: 'SYNTHETIC' as const,
+        target: 'UPSIDE' as const,
+        probability: i < 3 ? 0.1 : 0.7,
+        outcome: i >= 3,
+        trainingCutoffAt: '2026-01-01T00:00:00.000Z',
+        issuedAt: '2026-01-02T00:00:00.000Z',
+        targetWindowStart: '2026-01-02T00:00:00.000Z',
+        targetWindowEnd: '2026-01-03T00:00:00.000Z',
+        labelAvailableAt: '2026-01-04T00:00:00.000Z',
+      })),
+    });
+    const metrics = async (runId: string) =>
+      (
+        await db().query(
+          `SELECT brier_score, log_loss, expected_calibration_error, brier_skill_score, roc_auc
+             FROM intel_forecast_research_target_metrics WHERE run_id = $1 AND target = 'UPSIDE'`,
+          [runId],
+        )
+      ).rows;
+    const input = forecast('exact-model');
+    const first = await persistForecastResearchEvaluation(api().db, input, NOW);
+    expect(await metrics(first.runId)).toEqual([
+      {
+        brier_score: '0.066000000000',
+        log_loss: '0.281280615454',
+        expected_calibration_error: '0.240000000000',
+        brier_skill_score: '0.685714285714',
+        roc_auc: '1.000000000000',
+      },
+    ]);
+    // The answer to a repeated request comes from the table and is the same one, digit for digit.
+    const again = await persistForecastResearchEvaluation(api().db, input, NOW);
+    expect(again).toEqual({ ...first, idempotent: true });
+
+    // As the version before stored it: numbers of floating point, bins without exact values.
+    const old = forecast('earlier-model');
+    const runId = randomUUID();
+    await db().query(
+      `INSERT INTO intel_forecast_research_runs (run_id, fingerprint, model_version, methodology_version, data_class,
+         evaluated_at, holdout_started_at, holdout_ended_at, sample_count, independent_event_clusters, source_policy_versions)
+       VALUES ($1, $2, 'earlier-model', 'oos-calibration-v1', 'SYNTHETIC', $3, '2026-01-02', '2026-01-03', 10, 10, '[]')`,
+      [
+        runId,
+        forecastResearchFingerprint(old, [
+          { sourceId: fixture.marketSourceId, version: 'v5', dataClass: 'SYNTHETIC' },
+        ]),
+        NOW,
+      ],
+    );
+    const bins = Array.from({ length: 10 }, (_, i) => ({
+      lower: i / 10,
+      upper: (i + 1) / 10,
+      count: i === 1 ? 3 : i === 7 ? 7 : 0,
+      meanPredictedProbability: i === 1 ? 0.10000000000000002 : i === 7 ? 0.7000000000000001 : null,
+      observedFrequency: i === 1 ? 0 : i === 7 ? 1 : null,
+    }));
+    for (const target of ['UPSIDE', 'DOWNSIDE', 'VOLATILITY_EXPANSION'])
+      await db().query(
+        `INSERT INTO intel_forecast_research_target_metrics (run_id, target, sample_count, positives, negatives,
+           independent_event_clusters, brier_score, calibration_bins, review_status)
+         VALUES ($1, $2, 10, 7, 3, 10, 0.066000000001, $3, 'SYNTHETIC_ONLY_NOT_ELIGIBLE')`,
+        [runId, target, JSON.stringify(bins)],
+      );
+    const shown = await persistForecastResearchEvaluation(api().db, old, NOW);
+    expect(shown).toMatchObject({ runId, idempotent: true });
+    // Not the value the present code calculates (0.066): the one on which a review may have been based.
+    expect(shown.evaluation.targets[0]).toMatchObject({
+      target: 'UPSIDE',
+      brierScore: 0.066000000001,
+      exact: { brierScore: '0.066000000001', logLoss: null },
+      reviewStatus: 'SYNTHETIC_ONLY_NOT_ELIGIBLE',
+    });
+    expect(shown.evaluation.targets[0]!.calibrationBins).toEqual(
+      bins.map((bin) => ({ ...bin, exact: null })),
+    );
+    expect(await metrics(runId)).toHaveLength(1); // nothing was added or changed
   });
 
   it('rechecks source enablement after acquiring the rights lock', async () => {

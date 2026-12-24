@@ -1,5 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { evaluateSourceRights } from '@synodos/domain';
+import {
+  dec,
+  Decimal,
+  evaluateSourceRights,
+  max,
+  min,
+  ONE,
+  roundTo,
+  sum,
+  toDecimalString,
+  ZERO,
+} from '@synodos/domain';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
@@ -43,6 +54,17 @@ export type CalibrationBin = {
   count: number;
   meanPredictedProbability: number | null;
   observedFrequency: number | null;
+  /** The two values as decimal strings. null: a run stored before they were calculated with decimals. */
+  exact: { meanPredictedProbability: string | null; observedFrequency: string | null } | null;
+};
+
+/** The metrics as decimal strings, rounded (half to even) to the scale of their columns. */
+export type ExactForecastMetrics = {
+  brierScore: string | null;
+  logLoss: string | null;
+  expectedCalibrationError: string | null;
+  brierSkillScore: string | null;
+  rocAuc: string | null;
 };
 
 export type ForecastTargetEvaluation = {
@@ -56,6 +78,7 @@ export type ForecastTargetEvaluation = {
   expectedCalibrationError: number | null;
   brierSkillScore: number | null;
   rocAuc: number | null;
+  exact: ExactForecastMetrics;
   calibrationBins: CalibrationBin[];
   reviewStatus:
     | 'INSUFFICIENT_OUT_OF_SAMPLE_DATA'
@@ -88,7 +111,12 @@ const MIN_POSITIVES = 20;
 const MIN_NEGATIVES = 20;
 const MIN_EVENT_CLUSTERS = 30;
 const BIN_COUNT = 10;
-const MAX_ECE = 0.05;
+/** The limit 0.05 with the tolerance it always had, so the gate is the same one as for earlier runs. */
+const MAX_ECE = dec('0.050000000001');
+/** Only for log loss: a probability of 0 or 1 counts as this far away from it. */
+const LOG_EPSILON = dec('0.000000000000001');
+/** numeric(16,12), migration 0026. */
+const METRIC_SCALE = 12;
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 function validateSamples(samples: ForecastResearchSample[]): void {
@@ -134,61 +162,96 @@ function validateSamples(samples: ForecastResearchSample[]): void {
   }
 }
 
-function calculateRocAuc(rows: Array<{ probability: number; outcome: boolean }>): number | null {
+type Row = { p: Decimal; outcome: boolean };
+
+const text = (value: Decimal | null) =>
+  value === null ? null : toDecimalString(roundTo(value, METRIC_SCALE, 'HALF_EVEN'));
+const json = (value: string | null) => (value === null ? null : Number(value));
+
+/** Mann-Whitney with mean ranks for ties. Twice the ranks are summed: whole numbers, so nothing is rounded. */
+function calculateRocAuc(rows: Row[]): Decimal | null {
   const positives = rows.filter((row) => row.outcome).length;
   const negatives = rows.length - positives;
   if (!positives || !negatives) return null;
 
-  const sorted = [...rows].sort((a, b) => a.probability - b.probability);
-  let positiveRankSum = 0;
+  const sorted = [...rows].sort((a, b) => a.p.comparedTo(b.p));
+  let twiceRankSum = 0;
   let index = 0;
   while (index < sorted.length) {
     let end = index + 1;
-    while (end < sorted.length && sorted[end]!.probability === sorted[index]!.probability) end += 1;
-    const averageRank = (index + 1 + end) / 2;
-    for (let cursor = index; cursor < end; cursor += 1) {
-      if (sorted[cursor]!.outcome) positiveRankSum += averageRank;
+    let tiedPositives = sorted[index]!.outcome ? 1 : 0;
+    while (end < sorted.length && sorted[end]!.p.equals(sorted[index]!.p)) {
+      if (sorted[end]!.outcome) tiedPositives += 1;
+      end += 1;
     }
+    twiceRankSum += tiedPositives * (index + 1 + end);
     index = end;
   }
-  return (positiveRankSum - (positives * (positives + 1)) / 2) / (positives * negatives);
+  return new Decimal(twiceRankSum - positives * (positives + 1)).div(
+    new Decimal(2).times(positives).times(negatives),
+  );
 }
 
-function makeCalibrationBins(
-  rows: Array<{ probability: number; outcome: boolean }>,
-): CalibrationBin[] {
-  return Array.from({ length: BIN_COUNT }, (_, index) => {
-    const lower = index / BIN_COUNT;
-    const upper = (index + 1) / BIN_COUNT;
-    const members = rows.filter((row) =>
-      index === BIN_COUNT - 1
-        ? row.probability >= lower && row.probability <= upper
-        : row.probability >= lower && row.probability < upper,
-    );
-    if (!members.length) {
-      return { lower, upper, count: 0, meanPredictedProbability: null, observedFrequency: null };
-    }
-    return {
-      lower,
-      upper,
-      count: members.length,
-      meanPredictedProbability:
-        members.reduce((sum, row) => sum + row.probability, 0) / members.length,
-      observedFrequency: members.filter((row) => row.outcome).length / members.length,
-    };
-  });
+type Bin = {
+  lower: number;
+  upper: number;
+  count: number;
+  mean: Decimal | null;
+  observed: Decimal | null;
+};
+
+/** Ten equal bins; a probability on a boundary belongs to the upper one, and 1 to the last. */
+function makeCalibrationBins(rows: Row[]): Bin[] {
+  const members = Array.from({ length: BIN_COUNT }, () => [] as Row[]);
+  for (const row of rows)
+    members[Math.min(row.p.times(BIN_COUNT).floor().toNumber(), BIN_COUNT - 1)]!.push(row);
+  return members.map((bin, index) => ({
+    lower: index / BIN_COUNT,
+    upper: (index + 1) / BIN_COUNT,
+    count: bin.length,
+    mean: bin.length ? sum(bin.map((row) => row.p)).div(bin.length) : null,
+    observed: bin.length
+      ? new Decimal(bin.filter((row) => row.outcome).length).div(bin.length)
+      : null,
+  }));
 }
+
+function presentBin({ lower, upper, count, mean, observed }: Bin): CalibrationBin {
+  const exact = { meanPredictedProbability: text(mean), observedFrequency: text(observed) };
+  return {
+    lower,
+    upper,
+    count,
+    meanPredictedProbability: json(exact.meanPredictedProbability),
+    observedFrequency: json(exact.observedFrequency),
+    exact,
+  };
+}
+
+/** The metrics in both forms: decimal strings, and the JSON numbers the result always had. */
+const presentMetrics = (exact: ExactForecastMetrics) => ({
+  brierScore: json(exact.brierScore),
+  logLoss: json(exact.logLoss),
+  expectedCalibrationError: json(exact.expectedCalibrationError),
+  brierSkillScore: json(exact.brierSkillScore),
+  rocAuc: json(exact.rocAuc),
+  exact,
+});
 
 function evaluateTarget(
   target: ForecastResearchTarget,
   samples: ForecastResearchSample[],
 ): ForecastTargetEvaluation {
-  const rows = samples.filter((sample) => sample.target === target);
+  const rows = samples
+    .filter((sample) => sample.target === target)
+    // The decimal number that stands in the JSON, not the binary one next to it.
+    .map((sample) => ({ ...sample, p: new Decimal(sample.probability) }));
   const positives = rows.filter((row) => row.outcome).length;
   const negatives = rows.length - positives;
   const clusters = new Set(rows.map((row) => row.eventClusterId)).size;
   const classes = new Set(rows.map((row) => row.dataClass));
-  const calibrationBins = makeCalibrationBins(rows);
+  const bins = makeCalibrationBins(rows);
+  const calibrationBins = bins.map(presentBin);
 
   if (!rows.length) {
     return {
@@ -197,40 +260,39 @@ function evaluateTarget(
       positives: 0,
       negatives: 0,
       independentEventClusters: 0,
-      brierScore: null,
-      logLoss: null,
-      expectedCalibrationError: null,
-      brierSkillScore: null,
-      rocAuc: null,
+      ...presentMetrics({
+        brierScore: null,
+        logLoss: null,
+        expectedCalibrationError: null,
+        brierSkillScore: null,
+        rocAuc: null,
+      }),
       calibrationBins,
       reviewStatus: 'INSUFFICIENT_OUT_OF_SAMPLE_DATA',
     };
   }
 
-  const epsilon = 1e-15;
-  const brierScore =
-    rows.reduce((sum, row) => sum + (row.probability - Number(row.outcome)) ** 2, 0) / rows.length;
-  const logLoss =
-    rows.reduce((sum, row) => {
-      const p = Math.min(1 - epsilon, Math.max(epsilon, row.probability));
-      return sum - (row.outcome ? Math.log(p) : Math.log(1 - p));
-    }, 0) / rows.length;
-  const ece = calibrationBins.reduce((sum, bin) => {
-    if (
-      bin.count === 0 ||
-      bin.meanPredictedProbability === null ||
-      bin.observedFrequency === null
-    ) {
-      return sum;
-    }
-    return (
-      sum +
-      (bin.count / rows.length) * Math.abs(bin.meanPredictedProbability - bin.observedFrequency)
-    );
-  }, 0);
-  const prevalence = positives / rows.length;
-  const baselineBrier = prevalence * (1 - prevalence);
-  const brierSkill = baselineBrier > 0 ? 1 - brierScore / baselineBrier : null;
+  const brierScore = sum(rows.map((row) => row.p.minus(row.outcome ? ONE : ZERO).pow(2))).div(
+    rows.length,
+  );
+  // The mean of the logarithms is the logarithm of the product: one logarithm instead of one for each sample.
+  const logLoss = rows
+    .reduce((product, row) => {
+      const p = min(ONE.minus(LOG_EPSILON), max(LOG_EPSILON, row.p));
+      return product.times(row.outcome ? p : ONE.minus(p));
+    }, ONE)
+    .ln()
+    .negated()
+    .div(rows.length);
+  const ece = sum(
+    bins.map((bin) =>
+      bin.mean === null || bin.observed === null
+        ? ZERO
+        : bin.mean.minus(bin.observed).abs().times(bin.count),
+    ),
+  ).div(rows.length);
+  const baselineBrier = new Decimal(positives).times(negatives).div(rows.length).div(rows.length);
+  const brierSkill = baselineBrier.isZero() ? null : ONE.minus(brierScore.div(baselineBrier));
 
   let reviewStatus: ForecastTargetEvaluation['reviewStatus'];
   if (classes.has('SYNTHETIC') && classes.has('VENUE_API')) {
@@ -244,7 +306,11 @@ function evaluateTarget(
     clusters < MIN_EVENT_CLUSTERS
   ) {
     reviewStatus = 'INSUFFICIENT_OUT_OF_SAMPLE_DATA';
-  } else if (ece > MAX_ECE + 1e-12 || brierSkill === null || brierSkill <= 0) {
+  } else if (
+    ece.greaterThan(MAX_ECE) ||
+    brierSkill === null ||
+    brierSkill.lessThanOrEqualTo(ZERO)
+  ) {
     reviewStatus = 'CALIBRATION_NOT_ACCEPTABLE';
   } else {
     reviewStatus = 'REVIEW_ELIGIBLE_NOT_RELEASED';
@@ -256,11 +322,13 @@ function evaluateTarget(
     positives,
     negatives,
     independentEventClusters: clusters,
-    brierScore,
-    logLoss,
-    expectedCalibrationError: ece,
-    brierSkillScore: brierSkill,
-    rocAuc: calculateRocAuc(rows),
+    ...presentMetrics({
+      brierScore: text(brierScore),
+      logLoss: text(logLoss),
+      expectedCalibrationError: text(ece),
+      brierSkillScore: text(brierSkill),
+      rocAuc: text(calculateRocAuc(rows)),
+    }),
     calibrationBins,
     reviewStatus,
   };
@@ -279,6 +347,62 @@ export function evaluateForecastResearch(rawInput: unknown): ForecastResearchEva
     releaseStatus: 'NOT_RELEASED',
     targets: FORECAST_RESEARCH_TARGETS.map((target) => evaluateTarget(target, input.samples)),
   };
+}
+
+/** What makes two evaluations the same one. Changing it would cut the stored runs off from their repeats. */
+export function forecastResearchFingerprint(
+  input: z.infer<typeof ForecastResearchInput>,
+  policyVersions: { sourceId: string; version: string; dataClass: string }[],
+): string {
+  return sha256({
+    modelVersion: input.modelVersion,
+    methodologyVersion: input.methodologyVersion,
+    samples: [...input.samples].sort((a, b) => a.sampleId.localeCompare(b.sampleId)),
+    policyVersions,
+  });
+}
+
+/** A stored run as it was recorded. A repeated request must not present another result under the same run. */
+async function loadStoredTargets(tx: Tx, runId: string): Promise<ForecastTargetEvaluation[]> {
+  const { rows } = await tx.query<{
+    target: ForecastResearchTarget;
+    sample_count: number;
+    positives: number;
+    negatives: number;
+    independent_event_clusters: number;
+    brier_score: string | null;
+    log_loss: string | null;
+    expected_calibration_error: string | null;
+    brier_skill_score: string | null;
+    roc_auc: string | null;
+    calibration_bins: (Omit<CalibrationBin, 'exact'> & Partial<Pick<CalibrationBin, 'exact'>>)[];
+    review_status: ForecastTargetEvaluation['reviewStatus'];
+  }>('SELECT * FROM intel_forecast_research_target_metrics WHERE run_id = $1', [runId]);
+  const stored = (value: string | null) => (value === null ? null : toDecimalString(dec(value)));
+  return FORECAST_RESEARCH_TARGETS.map((target) => {
+    const row = rows.find((candidate) => candidate.target === target);
+    if (!row)
+      throw new ForecastResearchError(
+        'STORED_RUN_INCOMPLETE',
+        'A stored run has no ' + target + '.',
+      );
+    return {
+      target,
+      sampleCount: row.sample_count,
+      positives: row.positives,
+      negatives: row.negatives,
+      independentEventClusters: row.independent_event_clusters,
+      ...presentMetrics({
+        brierScore: stored(row.brier_score),
+        logLoss: stored(row.log_loss),
+        expectedCalibrationError: stored(row.expected_calibration_error),
+        brierSkillScore: stored(row.brier_skill_score),
+        rocAuc: stored(row.roc_auc),
+      }),
+      calibrationBins: row.calibration_bins.map((bin) => ({ ...bin, exact: bin.exact ?? null })),
+      reviewStatus: row.review_status,
+    };
+  });
 }
 
 export async function persistForecastResearchEvaluation(
@@ -345,22 +469,19 @@ export async function persistForecastResearchEvaluation(
       });
     }
 
-    const canonicalSamples = [...input.samples].sort((a, b) =>
-      a.sampleId.localeCompare(b.sampleId),
-    );
-    const fingerprint = sha256({
-      modelVersion: input.modelVersion,
-      methodologyVersion: input.methodologyVersion,
-      samples: canonicalSamples,
-      policyVersions,
-    });
+    const fingerprint = forecastResearchFingerprint(input, policyVersions);
     await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [fingerprint]);
     const existing = await tx.query<{ run_id: string }>(
       'SELECT run_id FROM intel_forecast_research_runs WHERE fingerprint = $1',
       [fingerprint],
     );
     if (existing.rows[0]) {
-      return { runId: existing.rows[0].run_id, idempotent: true, evaluation };
+      const runId = existing.rows[0].run_id;
+      return {
+        runId,
+        idempotent: true,
+        evaluation: { ...evaluation, targets: await loadStoredTargets(tx, runId) },
+      };
     }
 
     const runId = randomUUID();
@@ -410,11 +531,11 @@ export async function persistForecastResearchEvaluation(
           target.positives,
           target.negatives,
           target.independentEventClusters,
-          target.brierScore,
-          target.logLoss,
-          target.expectedCalibrationError,
-          target.brierSkillScore,
-          target.rocAuc,
+          target.exact.brierScore,
+          target.exact.logLoss,
+          target.exact.expectedCalibrationError,
+          target.exact.brierSkillScore,
+          target.exact.rocAuc,
           JSON.stringify(target.calibrationBins),
           target.reviewStatus,
         ],
