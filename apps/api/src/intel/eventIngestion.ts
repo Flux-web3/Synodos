@@ -197,6 +197,7 @@ export interface FundamentalEventAdapter {
 /**
  * The next regular scan. A second chain of the same source (a scan started by hand, a dead job started again
  * while the source was being polled) ends here: if another scan is already waiting, that one continues.
+ * Two scans that end together come here one after the other: `recordScan` holds the row of the source.
  */
 async function enqueueNextPoll(
   tx: Queryable,
@@ -206,9 +207,6 @@ async function enqueueNextPoll(
   runAt: Date,
   batchSize: number,
 ): Promise<void> {
-  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('fundamental-poll:' || $1, 0))", [
-    sourceId,
-  ]);
   // Only first pages (another scan's later page comes here itself at its end), and only QUEUED ones: two scans that end together must not both rely on the other, which is still RUNNING.
   const { rowCount } = await tx.query(
     `SELECT 1 FROM jobs WHERE kind = 'INGEST_FUNDAMENTAL_EVENTS' AND queue = $1 AND status = 'QUEUED' AND id <> $2
