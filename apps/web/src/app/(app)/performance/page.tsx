@@ -125,7 +125,7 @@ function CohortTable({
                 ))}
                 <td>
                   {r.suppressed ? (
-                    <span className="badge badge-bad">Too few (counts only)</span>
+                    <span className="badge badge-bad badge-long">Too few (counts only)</span>
                   ) : r.insufficientSample ? (
                     <span className="badge badge-warn">Small sample</span>
                   ) : (
@@ -144,7 +144,7 @@ function CohortTable({
 function ScoreRow({ name, s }: { name: string; s: Score }) {
   return (
     <tr>
-      <td>{name}</td>
+      <td className="cell-key">{name}</td>
       <td className="num">{s.scored}</td>
       <td className="num">{fmt(s.brier, 4)}</td>
       <td className="num">{fmt(s.climatologyBrier, 4)}</td>
@@ -196,6 +196,7 @@ export default function PerformancePage() {
                 <>
                   <TableScroll
                     label={`Forecast scores — ${m.mode === 'REPLAY' ? 'replay' : 'as data arrived'}`}
+                    records
                   >
                     <table>
                       <thead>
@@ -233,6 +234,7 @@ export default function PerformancePage() {
                   <h3>Reliability (calibration diagnostic)</h3>
                   <TableScroll
                     label={`Reliability — ${m.mode === 'REPLAY' ? 'replay' : 'as data arrived'}`}
+                    records
                   >
                     <table>
                       <thead>
@@ -254,10 +256,11 @@ export default function PerformancePage() {
                           .filter((b) => b.count > 0)
                           .map((b) => (
                             <tr key={b.lowerBound}>
-                              <td>
+                              <td className="cell-key">
                                 {pct(b.lowerBound, 0)}–{pct(b.upperBound, 0)}
                               </td>
-                              <td className="num">
+                              {/* Full width on phones, so forecast and result sit side by side. */}
+                              <td className="num cell-wide">
                                 {b.count}
                                 {b.smallSample ? ' (small)' : ''}
                               </td>

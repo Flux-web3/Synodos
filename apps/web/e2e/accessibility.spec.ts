@@ -96,7 +96,7 @@ test('every app route: no axe violations, one h1, landmarks and a descriptive ti
       page
         .getByRole('navigation', { name: 'Main' })
         .getByRole('link', { name: destination, exact: true }),
-    ).toHaveAttribute('aria-current', /^(page|true)$/);
+    ).toHaveAttribute('aria-current', 'page');
     await axe(page, path);
   }
 });
@@ -212,6 +212,114 @@ for (const [width, theme] of [
     }
   });
 }
+
+test('Model & signals with scores: every column is readable without sideways scrolling, and axe passes', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(180_000);
+  await register(page);
+  // Test-only response: a new account has no scored forecasts, so the tables would otherwise be absent.
+  const bucket = (i: number) => ({
+    lowerBound: `0.${i}`,
+    upperBound: i === 9 ? '1' : `0.${i + 1}`,
+    count: 4 + i * 3,
+    meanForecast: `0.${i}500`,
+    observedFrequency: `0.${i}200`,
+    smallSample: i < 3,
+  });
+  const score = (scored: number, smallSample = false) => ({
+    scored,
+    excludedVoid: 1,
+    brier: '0.184312',
+    logLoss: '0.552001',
+    baseRate: '0.540000',
+    climatologyBrier: '0.248400',
+    brierSkillScore: '0.258003',
+    smallSample,
+    reliability: Array.from({ length: 10 }, (_, i) => bucket(i)),
+  });
+  const forecasting = ['LIVE_SYNTHETIC', 'REPLAY'].map((mode) => ({
+    mode,
+    overall: score(175),
+    byHorizon: [{ segment: '7-30d', score: score(12, true) }],
+    byModel: [{ segment: 'threshold-lognormal-v1-experimental', score: score(175) }],
+  }));
+  // The widest cohort table, with its longest badge.
+  const signalQuality = [
+    {
+      segment: 'PROBABILITY_VALUE',
+      n: 4,
+      suppressed: true,
+      insufficientSample: true,
+      triggered: 1,
+      triggerRate: null,
+      triggerRateCi: null,
+      expired: 3,
+      invalidated: 0,
+      noTrade: 0,
+    },
+    {
+      segment: 'SCALP',
+      n: 42,
+      suppressed: false,
+      insufficientSample: false,
+      triggered: 18,
+      triggerRate: '0.43',
+      triggerRateCi: { low: '0.31', high: '0.52' },
+      expired: 9,
+      invalidated: 3,
+      noTrade: 12,
+    },
+  ];
+  const none = { valueOutcomes: [], scalpOutcomes: [], forecastVsMarket: [] };
+  const datasets = [{ dataClass: 'SYNTHETIC', mode: 'REPLAY', signalQuality, ...none }];
+  await page.route('**/api/performance*', async (route) => {
+    const res = await route.fetch();
+    const real = await res.json();
+    const evaluation = { ...real.evaluation, datasets };
+    await route.fulfill({ response: res, json: { ...real, forecasting, evaluation } });
+  });
+  for (const theme of ['light', 'dark']) {
+    await context.addCookies([
+      { name: 'synodos_theme', value: theme, url: new URL(page.url()).origin },
+    ]);
+    for (const width of [320, 390, 768, 820, 1280]) {
+      const at = `${width}px, ${theme}`;
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/performance');
+      const card = page.getByTestId('perf-REPLAY');
+      const reliability = card.getByRole('region', { name: /^Reliability/ });
+      await expect(reliability.getByRole('row')).toHaveCount(11);
+      const views = await page.locator('main .table-wrap').evaluateAll((els) =>
+        els.map((el) => {
+          const box = el.getBoundingClientRect();
+          const cells = [...el.querySelectorAll('td')];
+          return {
+            sideways: el.scrollWidth - el.clientWidth,
+            outside: cells.filter((c) => c.getBoundingClientRect().right > box.right + 1).length,
+            smallText: cells.filter((c) => parseInt(getComputedStyle(c).fontSize, 10) < 13).length,
+          };
+        }),
+      );
+      expect(views, at).toEqual(Array(5).fill({ sideways: 0, outside: 0, smallText: 0 }));
+      const last = reliability.getByRole('row').last().getByRole('cell');
+      await expect(last, at).toHaveText(['90%–100%', '31', '95.0%', '92.0%']);
+      await expect(last.nth(3), at).toBeVisible();
+      await expect(last.nth(3), at).toHaveAttribute('data-label', 'Observed YES');
+      // The forecast and what happened stay side by side, so calibration can be read at a glance.
+      const [mean, seen] = [await last.nth(2).boundingBox(), await last.nth(3).boundingBox()];
+      expect(Math.abs(mean!.y - seen!.y), at).toBeLessThanOrEqual(1);
+      if (width <= 720) {
+        const label = await last
+          .nth(3)
+          .evaluate((el) => getComputedStyle(el, '::before').getPropertyValue('content'));
+        expect(label, at).toContain('Observed YES');
+      }
+      await axe(page, `/performance with scores (${at})`);
+    }
+  }
+});
 
 test('keyboard only: skip link, sign-in, navigation, signal → paper entry → report, visible focus', async ({
   page,

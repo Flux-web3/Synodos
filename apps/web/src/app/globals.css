@@ -600,6 +600,10 @@ p + .table-wrap,
   color: var(--pos);
   border-color: var(--pos-border);
 }
+/* A sentence rather than a word: it may wrap instead of widening its table. */
+.badge-long {
+  white-space: normal;
+}
 .badge-bad {
   background: var(--neg-bg);
   color: var(--neg);
@@ -1846,6 +1850,10 @@ dialog.menu::backdrop {
   }
   .records .badge {
     white-space: normal;
+  }
+  /* A label with nothing under it says nothing. */
+  .records td:empty {
+    display: none;
   }
   .records tbody tr:hover td {
     background: none;
