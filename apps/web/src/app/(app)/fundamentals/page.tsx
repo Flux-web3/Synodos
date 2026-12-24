@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { EmptyState, ErrorNotice } from '@/components/ui';
 import { Tag } from '@/components/Signals';
-import { LoadMore, SkeletonList } from '@/components/Paging';
+import { LoadMore, PagedList } from '@/components/Paging';
 import { dateTime } from '@/lib/format';
 import { qs } from '@/lib/intel';
 import { usePaged } from '@/lib/usePaged';
@@ -364,71 +364,67 @@ export default function FundamentalsPage() {
         )}
       </section>
 
-      <ErrorNotice error={list.error} />
-      {list.loading && list.items.length === 0 ? (
-        <SkeletonList rows={5} label="Loading fundamental events" />
-      ) : list.items.length === 0 ? (
-        !list.error && (
+      <PagedList
+        list={list}
+        what="fundamental events"
+        rows={5}
+        empty={
           <EmptyState>
             No rights-approved events are available yet. Official feeds remain inactive until their
             current source permissions are reviewed and enabled.
           </EmptyState>
-        )
-      ) : (
-        <ul className="catalog" aria-label="Fundamental events">
-          {list.items.map((event) => (
-            <li key={event.eventId} className="card catalog-item">
-              <div className="signal-head">
-                <div>
-                  <h2>{event.title}</h2>
-                  <p className="small muted">
-                    {event.category.replaceAll('_', ' ')} ·{' '}
-                    {event.eventOccurredAt ? dateTime(event.eventOccurredAt) : 'Event time unknown'}
-                    {event.timePrecision !== 'UNKNOWN'
-                      ? ' · ' + event.timePrecision.toLowerCase() + ' time'
-                      : ''}
-                  </p>
+        }
+      >
+        {(items) => (
+          <ul className="catalog" aria-label="Fundamental events">
+            {items.map((event) => (
+              <li key={event.eventId} className="card catalog-item">
+                <div className="signal-head">
+                  <div>
+                    <h2>{event.title}</h2>
+                    <p className="small muted">
+                      {event.category.replaceAll('_', ' ')} ·{' '}
+                      {event.eventOccurredAt
+                        ? dateTime(event.eventOccurredAt)
+                        : 'Event time unknown'}
+                      {event.timePrecision !== 'UNKNOWN'
+                        ? ' · ' + event.timePrecision.toLowerCase() + ' time'
+                        : ''}
+                    </p>
+                  </div>
+                  <Tag value={event.status} />
                 </div>
-                <Tag value={event.status} />
-              </div>
-              <div className="row wrap small">
-                <Tag value={event.sourceConfidence} />
-                <Tag value={event.severity} />
-                <span className="muted">Recorded {dateTime(event.recordedAt)}</span>
-              </div>
-              {event.assets.length > 0 && (
-                <div className="stack">
-                  <strong className="small">Related verified assets</strong>
-                  {event.assets.map((asset) => (
-                    <div key={asset.assetId} className="small">
-                      <strong>{asset.symbol}</strong> · {asset.name} ·{' '}
-                      {asset.relationship.toLowerCase()} ({asset.confidence.toLowerCase()})
-                      <div className="muted">{asset.mechanism}</div>
+                <div className="row wrap small">
+                  <Tag value={event.sourceConfidence} />
+                  <Tag value={event.severity} />
+                  <span className="muted">Recorded {dateTime(event.recordedAt)}</span>
+                </div>
+                {event.assets.length > 0 && (
+                  <div className="stack">
+                    <strong className="small">Related verified assets</strong>
+                    {event.assets.map((asset) => (
+                      <div key={asset.assetId} className="small">
+                        <strong>{asset.symbol}</strong> · {asset.name} ·{' '}
+                        {asset.relationship.toLowerCase()} ({asset.confidence.toLowerCase()})
+                        <div className="muted">{asset.mechanism}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="stack small">
+                  <strong>Sources and attribution</strong>
+                  {event.sources.map((source) => (
+                    <div key={source.sourceId}>
+                      {source.name} · retrieved {dateTime(source.firstSeenAt)}
+                      <div className="muted">{source.attribution}</div>
                     </div>
                   ))}
                 </div>
-              )}
-              <div className="stack small">
-                <strong>Sources and attribution</strong>
-                {event.sources.map((source) => (
-                  <div key={source.sourceId}>
-                    {source.name} · retrieved {dateTime(source.firstSeenAt)}
-                    <div className="muted">{source.attribution}</div>
-                  </div>
-                ))}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {list.items.length > 0 && (
-        <LoadMore
-          hasMore={list.hasMore}
-          loading={list.loading}
-          onMore={list.loadMore}
-          count={list.items.length}
-        />
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </PagedList>
     </>
   );
 }

@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { EmptyState } from '@/components/ui';
-import { LoadFailure, LoadMore, SkeletonList, useDebounced } from '@/components/Paging';
+import { PagedList, useDebounced } from '@/components/Paging';
 import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
 import {
@@ -37,20 +37,6 @@ export default function DiscoverPage() {
     limit: '20',
   })}`;
   const list = usePaged<CatalogItem>(path, (p) => p.propositionId);
-  // `current` is false for the items of other filters: they are not the answer to these, not even for a moment.
-  const failed = list.error !== null && !list.current;
-  const results = useRef<HTMLElement>(null);
-  const retried = useRef(false);
-  const retry = (load: () => void) => () => {
-    retried.current = true;
-    load();
-  };
-  // After a successful retry its button is gone: whoever used the keyboard continues at the results.
-  useEffect(() => {
-    if (list.error || !retried.current) return;
-    retried.current = false;
-    if (document.activeElement === document.body) results.current?.focus();
-  }, [list.error]);
   const select = (
     label: string,
     value: string,
@@ -112,21 +98,15 @@ export default function DiscoverPage() {
           With live signals
         </label>
       </form>
-      <section ref={results} tabIndex={-1} aria-label="Results" aria-busy={list.loading}>
-        {/* Loading, failed, empty, filled, and filled up to a point: never two of them at once. */}
-        {failed ? (
-          <LoadFailure error={list.error} loading={list.loading} onRetry={retry(list.reload)}>
-            The propositions could not be loaded. This does not mean that there are none.
-          </LoadFailure>
-        ) : !list.current ? (
-          <SkeletonList rows={6} label="Loading propositions" />
-        ) : list.items.length === 0 ? (
-          <div role="status">
-            <EmptyState>No propositions match these filters.</EmptyState>
-          </div>
-        ) : (
+      <PagedList
+        list={list}
+        what="propositions"
+        rows={6}
+        empty={<EmptyState>No propositions match these filters.</EmptyState>}
+      >
+        {(items) => (
           <ul className="catalog" aria-label="Propositions">
-            {list.items.map((p) => (
+            {items.map((p) => (
               <li
                 key={p.propositionId}
                 className="card catalog-item"
@@ -167,22 +147,7 @@ export default function DiscoverPage() {
             ))}
           </ul>
         )}
-        {!failed &&
-          list.items.length > 0 &&
-          (list.error ? (
-            <LoadFailure error={list.error} loading={list.loading} onRetry={retry(list.loadMore)}>
-              Only the first {list.items.length} propositions are shown. The next ones could not be
-              loaded.
-            </LoadFailure>
-          ) : (
-            <LoadMore
-              hasMore={list.hasMore}
-              loading={list.loading}
-              onMore={list.loadMore}
-              count={list.items.length}
-            />
-          ))}
-      </section>
+      </PagedList>
     </>
   );
 }

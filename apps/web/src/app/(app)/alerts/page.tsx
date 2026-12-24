@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { EmptyState, ErrorNotice, Loading } from '@/components/ui';
-import { LoadMore, SkeletonList } from '@/components/Paging';
+import { LoadFailure, PagedList } from '@/components/Paging';
 import { Tag } from '@/components/Signals';
 import { api } from '@/lib/api';
 import { dateTime } from '@/lib/format';
@@ -61,6 +61,7 @@ export default function AlertsPage() {
   const [draft, setDraft] = useState<Prefs | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [readError, setReadError] = useState<unknown>(null);
   const p = draft ?? prefs.data;
   const { permission: perm, refresh: refreshPermission } = useNotificationPermission();
 
@@ -93,8 +94,13 @@ export default function AlertsPage() {
     await save({ ...p, browserPermission: r === 'granted' || r === 'denied' ? r : 'default' });
   }
   async function markRead(id: string) {
-    await api(`/alerts/${id}/read`, { method: 'POST', body: {} });
-    inbox.reload();
+    setReadError(null);
+    try {
+      await api(`/alerts/${id}/read`, { method: 'POST', body: {} });
+      inbox.reload();
+    } catch (e) {
+      setReadError(e);
+    }
   }
   const quiet = p && p.quietStartMinute !== null;
 
@@ -112,7 +118,11 @@ export default function AlertsPage() {
       </div>
       <section className="card" aria-labelledby="prefs-h">
         <h2 id="prefs-h">Preferences</h2>
-        {!p ? (
+        {!p && prefs.error ? (
+          <LoadFailure error={prefs.error} loading={prefs.loading} onRetry={prefs.reload}>
+            Your alert preferences could not be loaded. They were not changed.
+          </LoadFailure>
+        ) : !p ? (
           <Loading />
         ) : (
           <form
@@ -222,66 +232,71 @@ export default function AlertsPage() {
             )}
           </form>
         )}
-        <ErrorNotice error={error ?? prefs.error} />
+        <ErrorNotice error={error} />
       </section>
       <section className="card" aria-labelledby="inbox-h">
         <h2 id="inbox-h">
           Inbox{' '}
           {typeof inbox.meta.unreadCount === 'number' ? `(${inbox.meta.unreadCount} unread)` : ''}
         </h2>
-        <ErrorNotice error={inbox.error} />
-        {inbox.loading && inbox.items.length === 0 ? (
-          <SkeletonList rows={3} label="Loading alerts" />
-        ) : inbox.items.length ? (
-          <ul className="alert-list">
-            {inbox.items.map((a) => (
-              <li key={a.id} className={a.read_at ? 'muted' : ''} data-testid="alert-item">
-                <div className="row wrap">
-                  <Tag value={a.kind} />
-                  {a.status === 'QUIET' && <span className="badge badge-neutral">Quiet hours</span>}
-                  {a.expired && (
-                    <span className="badge badge-warn" data-testid="alert-expired">
-                      Expired
-                    </span>
-                  )}
-                  {a.superseded && (
-                    <span className="badge badge-warn" data-testid="alert-superseded">
-                      Signal changed since
-                    </span>
-                  )}
-                  <Link href={safeAlertLink(a.link_path)}>{a.title}</Link>
-                </div>
-                <div className="small">{a.body}</div>
-                <div className="small muted">
-                  {dateTime(a.created_at)} · version {a.version}
-                  {a.browser_status !== 'NOT_ATTEMPTED' && (
-                    <span data-testid="alert-browser-status" data-status={a.browser_status}>
-                      {' · '}
-                      {BROWSER_STATUS_TEXT[a.browser_status] ?? a.browser_status}
-                    </span>
-                  )}{' '}
-                  {!a.read_at && (
-                    <button type="button" className="btn-link" onClick={() => markRead(a.id)}>
-                      Mark read
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState>
-            No alerts yet. Watch a proposition and enable alerts to receive them.
-          </EmptyState>
+        {readError !== null && (
+          <>
+            <p>The alert could not be marked as read.</p>
+            <ErrorNotice error={readError} />
+          </>
         )}
-        {inbox.items.length > 0 && (
-          <LoadMore
-            hasMore={inbox.hasMore}
-            loading={inbox.loading}
-            onMore={inbox.loadMore}
-            count={inbox.items.length}
-          />
-        )}
+        <PagedList
+          list={inbox}
+          what="alerts"
+          label="Alert inbox"
+          rows={3}
+          empty={
+            <EmptyState>
+              No alerts yet. Watch a proposition and enable alerts to receive them.
+            </EmptyState>
+          }
+        >
+          {(items, outdated) => (
+            <ul className={`alert-list${outdated ? ' not-current' : ''}`}>
+              {items.map((a) => (
+                <li key={a.id} className={a.read_at ? 'muted' : ''} data-testid="alert-item">
+                  <div className="row wrap">
+                    <Tag value={a.kind} />
+                    {a.status === 'QUIET' && (
+                      <span className="badge badge-neutral">Quiet hours</span>
+                    )}
+                    {a.expired && (
+                      <span className="badge badge-warn" data-testid="alert-expired">
+                        Expired
+                      </span>
+                    )}
+                    {a.superseded && (
+                      <span className="badge badge-warn" data-testid="alert-superseded">
+                        Signal changed since
+                      </span>
+                    )}
+                    <Link href={safeAlertLink(a.link_path)}>{a.title}</Link>
+                  </div>
+                  <div className="small">{a.body}</div>
+                  <div className="small muted">
+                    {dateTime(a.created_at)} · version {a.version}
+                    {a.browser_status !== 'NOT_ATTEMPTED' && (
+                      <span data-testid="alert-browser-status" data-status={a.browser_status}>
+                        {' · '}
+                        {BROWSER_STATUS_TEXT[a.browser_status] ?? a.browser_status}
+                      </span>
+                    )}{' '}
+                    {!a.read_at && (
+                      <button type="button" className="btn-link" onClick={() => markRead(a.id)}>
+                        Mark read
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PagedList>
       </section>
     </>
   );
