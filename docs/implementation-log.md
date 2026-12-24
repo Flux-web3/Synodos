@@ -982,3 +982,14 @@ portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidenc
 - `/discover` no longer shows a failed request as an empty result.
 - API tests: 408 on the branch, 642 on the candidate. Browser tests: 103 and 115. 122 deliberate faults on each are caught. Hosted CI has still not run.
 - Old data was not migrated again; that result is from 23 December.
+
+## 24 December 2026: states of all lists, forecast scores, refused entries (local)
+
+Four commits on `fix/pr10-migrations`, now `0adf246`; new merged candidate `ec7758d`, the same files in both orders, the same 31 migrations. PR #11 and the
+portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 8.
+
+- `/signals`, `/watchlist` and alerts no longer call a failed request empty. All paged lists follow one written rule for old, partial and late answers.
+- Forecast research is scored with decimals. A model without any skill no longer passes the review gate through a rounding error. The method and stored runs are unchanged.
+- An entry of an official source that the database refuses costs only itself; a database in trouble still fails the scan.
+- API tests: 448 on the branch, 682 on the candidate. Browser tests: 132 and 144. 173 deliberate faults on each are caught, the 122 earlier ones among them. Hosted CI has still not run.
+- Old data was not migrated again; that result is from 23 December.

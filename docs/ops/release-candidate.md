@@ -1,6 +1,6 @@
 # Release candidate — PR #11, portfolio branch, PR #10
 
-**24 Dec 2026, after the corrections for official sources, event studies and `/discover`. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
+**24 Dec 2026, after the corrections for the states of all paged lists, forecast scores and refused entries. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
 Results, with command, exit code and exact commit: [evidence manifest](release-evidence.md). A result counts only for the commit it was measured on:
 if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, one documentation commit after
@@ -14,8 +14,8 @@ the portfolio branch, so that the commits below stay exactly the ones that were 
 | PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | frozen; its base is still PR #9's branch |
 | `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | **local only** | 36 commits on top of `4d73491` |
 | PR #10 | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
-| `fix/pr10-migrations` | `3a630d39331e6ccc47464ca9241bd540146fab76` | **local only** | 16 commits on top of `1edfd34`; the last 11 are of 24 December |
-| Merged candidate | `409a2860e74e6a238434264a8f11713d435490eb` | **local only** | replaces `f7c733e`, which replaced `1acb029`; for testing; the merges on GitHub get other ids and must have the same files |
+| `fix/pr10-migrations` | `0adf2468f9adc7acc5733b5ec583fd9abd743a3e` | **local only** | 20 commits on top of `1edfd34`; the last 15 are of 24 December |
+| Merged candidate | `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | **local only** | replaces `409a286`, `f7c733e` and `1acb029`, which are kept; for testing; the merges on GitHub get other ids and must have the same files |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
@@ -32,9 +32,9 @@ conflicts are solved once, in the draft. The other order (PR #10 second) gives e
 | Step | PR #10 last | PR #10 second |
 | --- | --- | --- |
 | Merge PR #11 into `main` | `24f9f1a4f5323fa9698bdc783f578b3389f7e9a0` | the same |
-| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `b87b2d0b7313395a4186fcec0efa0257562ff914` |
-| Third | PR #10: `409a2860e74e6a238434264a8f11713d435490eb` | portfolio: `f24b64758c0482b98edcd66a85928040f3c599a5` |
-| Files (tree) | `6bc1308390c8904fada162ba2dfac6f81006304e` | the same |
+| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `8fc4115fd115dea3d11957871c459759928dd817` |
+| Third | PR #10: `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | portfolio: `8156b0200e509112fec95d5dc8dd49a721e5dd60` |
+| Files (tree) | `151a149f5d82df53dfd205ae93dfaf030d8bbaea` | the same |
 
 Rebuild the candidate, in either order (the same commits always give the same ids):
 
@@ -100,7 +100,7 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 3. `git diff --stat origin/main <head>` prints nothing.
 
 **C. PR #10**
-1. Push the 16 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
+1. Push the 20 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
 2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job and a
    red dependency audit are expected: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.
@@ -115,8 +115,8 @@ migrations: a migrated database needs a correction in a new migration, or the ba
 ## 6. Archives
 
 **These three hold the state of 23 December** (`07ee3ab`, `1acb029`) and are unchanged. The three commits, the new candidate and the results of
-24 December are in a further package, `synodos-pr10-coverage.tar.gz`, unchanged as well. The present state, with all commits and results of this page, is in
-`synodos-reliability.tar.gz`. Its checksum is handed over with it, because it contains this page.
+24 December are in a further package, `synodos-pr10-coverage.tar.gz`, and the next state (`3a630d3`, `409a286`) in `synodos-reliability.tar.gz`; both are unchanged
+as well. The present state, with all commits and results of this page, is in `synodos-cross-page.tar.gz`. Its checksum is handed over with it, because it contains this page.
 
 | File | Bytes | SHA-256 | Content |
 | --- | ---: | --- | --- |
@@ -141,12 +141,13 @@ migrations: a migrated database needs a correction in a new migration, or the ba
 ## 7. Security
 
 - **Secrets:** no finding in the history of all branches and both candidates (238 commits, merges included), in the files of the three commits, or in the
-  complete archive. The 11 commits of 24 December, the new candidate's history and the files of both: no finding either. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
+  complete archive. The 15 commits of 24 December, the new candidate's history and the files of both: no finding either. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
   test repository was found, also after its deletion. The database exports give 11,613 findings of one rule, all on `idempotencyKey`: random request
   numbers, not credentials.
 - **`cross-spawn` 7.0.6** on `fix/pr10-migrations`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high). Path: `eslint` 9.39.5 →
   `cross-spawn`, development only; the audit of production dependencies is empty on all three commits. The branch did not bring it: `main` and
-  PR #10 have the same version, and PR #11 updated it to 7.1.2 (`8866f31`). It is a real advisory on the machines of developers and CI, not in the product,
+  PR #10 have the same version, and PR #11 updated it to 7.1.2 (`8866f31`). The lock file of the branch is byte for byte that of PR #10, and that of the
+  candidate is PR #11's, which is why only the branch on its own fails. Nothing was suppressed. It is a real advisory on the machines of developers and CI, not in the product,
   and it ends when `main` is merged into PR #10 (step C2).
 - `minimatch` 11.0.9 on all three: GHSA-3924-r96c-gp9w (low), development only.
 

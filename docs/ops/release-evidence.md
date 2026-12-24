@@ -1,14 +1,14 @@
 # Release candidate: evidence manifest
 
-24 December 2026, after the corrections of section 5. It replaces the earlier manifests. F and M are new commits, and the checks below were
+24 December 2026, after the corrections of section 8. It replaces the earlier manifests. F and M are new commits, and the checks below were
 run again on them; P is unchanged, and its results are those of 23 December. **Local checks only; hosted CI has not run** (GitHub billing).
 All data is synthetic. Release order and gates: [release candidate](release-candidate.md).
 
 | | Commit | Tree |
 | --- | --- | --- |
 | **P** `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | `cd79ca65a564e758356ad42cc1b4e48e443b6284` |
-| **F** `fix/pr10-migrations` | `3a630d39331e6ccc47464ca9241bd540146fab76` | `05a3975d6827a55a08837996bc83dec2187dd6ef` |
-| **M** merged candidate | `409a2860e74e6a238434264a8f11713d435490eb` | `6bc1308390c8904fada162ba2dfac6f81006304e` |
+| **F** `fix/pr10-migrations` | `0adf2468f9adc7acc5733b5ec583fd9abd743a3e` | `430e47a258d88b708580627b89c9e6acc7510d6f` |
+| **M** merged candidate | `ec7758daba4198ad2fda682c7be11323f6e0ab2d` | `151a149f5d82df53dfd205ae93dfaf030d8bbaea` |
 
 Patch identities (`git patch-id --stable`) of the commits after `7719560` and of the PR #10 corrections:
 
@@ -38,12 +38,16 @@ e3add5cc0449b62e2cd64d169e36b2bdc91993bf  40bdcfb59b18e3091c25c30edaf71dfa2f4a58
 4e20f8069f180ae0778c316e716c17eb96e7322e  788b4267c56cfd8ffcf217447f971b76d5bd511f  refactor(intel): the checkpoint row already orders two scans that end together
 de691f28c25be1e61fec3309ba82ef60f427d322  338850a527dda02a1531bb2d992cca7be3e8a4f7  test(web): a retry of the next page does not load the first one again
 3a630d39331e6ccc47464ca9241bd540146fab76  67ab0e25648aef58daa7bf893f095f76d5f53f38  test(intel): the scheduler test needs no superuser
+f8ae91dd50ad21c7c8dba0387cf71a24837a0ee3  5f86dfc891d8325991b911dbdcba9c9e92c8dde6  fix(web): signals, watchlist, alerts and fundamentals tell a failed list from an empty one
+2e2ecf374b4963476a22dcdd1a61b24a7c152669  aa047db0e2f400b740564de41a68aefbbc7fe257  fix(intel): forecast research is scored with decimals
+e49d11991bba96cb76517815a123fc9acb255d5e  b90d8aaebcfb61cc2d3164a74967937920c93cfc  fix(intel): an entry that the database refuses costs only itself
+0adf2468f9adc7acc5733b5ec583fd9abd743a3e  678c03c703b8c81174701788d1e555733162c400  test: a failure of an earlier filter, and a label cut through a character
 ```
 
 ## 1. Checks
 
 Exit code 0 and no failed or skipped test, unless the table says otherwise. "Log" is under `evidence/local-checks/` in the complete archive for P, and
-under `results/` in `synodos-reliability.tar.gz` for F and M (`F_*`, `M_*`, `*_F`, `*_M`). The commit
+under `results/` in `synodos-cross-page.tar.gz` for F and M (`F_*`, `M_*`, `*_F`, `*_M`). The commit
 of each run was printed by the command that ran it.
 
 | Check | Command | P | F | M | Log |
@@ -51,12 +55,12 @@ of each run was printed by the command that ran it.
 | Format, lint, types, build | `pnpm format:check`, `lint`, `typecheck`, `build` | pass | pass | pass | `{p,f,r}/` |
 | Unit | `pnpm test:unit` | 325 + 15 = 340 | 181 + 14 = 195 | 325 + 15 = 340 | `{p,f,r}/unit.log` |
 | Scripts | `pnpm test:scripts` | 26 | 26 | 26 | `{p,f,r}/scripts.log` |
-| API, restricted role | `vitest run`, P and M in two parts (`--shard`) | 279 + 223 = 502 | 408 | 346 + 296 = 642 | `*_api*.log` |
-| Neon-like and Supabase-like owner | `emurun.sh` | 502 / 502 | 408 / 408 | 642 / 642 | `emu_*/` |
-| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | not run | 408 | 642 | `pooler.log`, `f_pooler.log` |
+| API, restricted role | `vitest run`, P and M in two parts (`--shard`) | 279 + 223 = 502 | 448 | 357 + 325 = 682 | `*_api*.log` |
+| Neon-like and Supabase-like owner | `emurun.sh` | 502 / 502 | 448 / 448 | 682 / 682 | `emu_*/` |
+| Transaction pooler | `scripts/db/pooler-transaction-test.sh` | not run | 448 | 682 | `pooler.log`, `f_pooler.log` |
 | Access rights | `verify-lockdown.sql`, `verify-runtime-negative.sql` | PASS | PASS | PASS | `access_*` |
-| Browser | `playwright test` | 91 | 103 (note 1) | 115 | `*_e2e.json` |
-| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | not run | not run | 102, 1 not applicable | `r_emb.json` |
+| Browser | `playwright test` | 91 | 132 (note 1) | 144 | `*_e2e.json` |
+| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | not run | not run | 131, 1 not applicable | `r_emb.json` |
 | Browser, staging configuration | `playwright.embedded-staging.config.ts` | not run | not run | 9 | `r_stg.txt` |
 | API and two workers, 5 starting schemas | `comb5.sh` | not run | not run | 5 of 5, on `1acb029` (note 5) | `processes.txt` |
 | Migration paths, both merge orders | `verify-merge-orders.ts` | 19 of 19 **without data**, repeated for these commits; 80 of 80 with data on 23 December only, **not repeated** (note 5) | | | `merge-orders.txt` |
@@ -69,7 +73,7 @@ of each run was printed by the command that ran it.
 Notes:
 
 1. F has older browser tests that depend on the time of day. It was run with the test files of PR #11 in place of its own and
-   its new `fundamentals.spec.ts` and `discover.spec.ts` (79 + 11 + 13), so its working tree was not
+   its new `fundamentals.spec.ts`, `discover.spec.ts` and `list-states.spec.ts` (79 + 11 + 13 + 29), so its working tree was not
    clean in that run. All other runs had clean trees.
 2. In the emulation logs, one line "OVERALL: FAIL" per provider is intended: a counter-test that has to fail.
 3. The first manifest said that Gitleaks was not installed and that every run had a clean tree. The first is no longer true; the second was wrong for note 1.
@@ -87,18 +91,22 @@ Notes:
 | Page layout | P | 2 of 2 caught by a test |
 | PR #10 corrections | F | 5 of 6 caught by a test; the sixth (0025 as pushed) stops the migration with `syntax error at or near ")"`, before any test starts |
 | Added by the audit (section 3) | `1acb029` | 14 faults: 11 caught by a test, 2 not noticed **then**; 0025 as pushed stops the migration again |
-| **24 December** (sections 4 and 5) | F | 122 of 122 caught by a test, both earlier misses among them |
-| **The same list** | M | 122 of 122 caught by a test |
+| Lists of 24 December, first state (sections 4 and 5) | `3a630d3`, `409a286` | 122 of 122 caught by a test on each |
+| **The same 122 again** | F | 121 caught by the tests of their own list; the other by the new list tests (section 8) |
+| **The same 122 again** | M | the same |
+| **51 new ones** (section 8) | F | 51 of 51 caught by a test |
+| **The same 51** | M | 51 of 51 caught by a test |
 
 | Outcome, each fault counted once per commit it ran on | Caught by a test | Stopped by the migration | Not noticed |
 | --- | ---: | ---: | ---: |
 | Lists of 22 and 23 December (254 + 6) | 259 | 1 | 0 |
 | Audit, 23 December | 11 | 1 | 2, both caught since 24 December |
-| List of 24 December, F and M | 244 | 0 | 0 |
+| 122 on `3a630d3` and on `409a286` | 244 | 0 | 0 |
+| 122 + 51 on the present F and M | 346 | 0 | 0 |
 | **Today** | | | **0 known** |
 
 "Stopped by the migration" is not a catch by a test. The older lists were not repeated on the new commits; three of their files
-have changed since (`intel/jobs.ts`, `intel/processing.ts`, `intel/ops.ts`). The four faults in these ran again on the new M: 4 of 4 caught.
+have changed since (`intel/jobs.ts`, `intel/processing.ts`, `intel/ops.ts`). The four faults in these ran again on the present M: 4 of 4 caught.
 
 The first two lines: 254 + 6. Seven entries of the older lists are left out, because the same fault is in another list. Names and catching tests: `faults_*.txt`.
 
@@ -154,6 +162,8 @@ No real feed was contacted, then or since.
 
 ## 5. Reliability, visible errors and exact numbers, 24 December
 
+State of `3a630d3` and `409a286`. The counts here are those of that day's state; the present ones are in sections 1 and 2.
+
 Eight commits on `fix/pr10-migrations`, `6f0eeec` to `3a630d3`. How it works: `docs/fundamental-intelligence-build3.md`, `-build7.md`, `-build8-9.md` there.
 
 | Subject | Before | Now |
@@ -187,11 +197,11 @@ an ingestion may change has one more, `pipeline_checkpoints`, and only its rows 
 **Not touched:** between `f7c733e` and M no file of paper execution, shared liquidity, settlement, ledger, reports or migrations differs. `intel/jobs.ts`, the queue all of them use,
 has one new function for official sources and an extra column when a job is claimed.
 
-**Still open:**
+**Left open then, corrected in section 8:**
 
-- `/signals`, `/watchlist` and the alerts inbox still show an empty text next to an error, as `/discover` did. They were not part of this request.
-- `forecastResearch.ts` (Brier score, calibration) still calculates with JavaScript numbers. It is no part of event studies.
-- An event that the database refuses, for a reason the reader does not know, still fails the whole scan. It is repeated and visible as `FAILED`.
+- `/signals`, `/watchlist` and the alerts inbox still showed an empty text next to an error, as `/discover` did. They were not part of this request.
+- `forecastResearch.ts` (Brier score, calibration) still calculated with JavaScript numbers. It is no part of event studies.
+- An event that the database refuses, for a reason the reader does not know, still failed the whole scan.
 
 ## 6. Migrations and old data
 
@@ -246,3 +256,48 @@ new1 29523c7 15239 {'1000': [('/portfolio', 121.4, 138.1), ('/reports', 37.1, 46
 old2 e766969 15191 {'1000': [('/portfolio', 84.7, 117.6), ('/reports', 28.4, 40.2), ('/reports/export.csv', 147, 179.3)], '2500': [('/portfolio', 220.6, 274.7), ('/reports', 51.3, 62.2), ('/reports/export.csv', 337.8, 474.4)]}
 new2 29523c7 15239 {'1000': [('/portfolio', 108.7, 140.4), ('/reports', 39.6, 51.1), ('/reports/export.csv', 179.8, 223.6)], '2500': [('/portfolio', 263.7, 316), ('/reports', 76.8, 93.7), ('/reports/export.csv', 403.4, 542.5)]}
 ```
+
+## 8. States of all lists, forecast scores, refused entries, 24 December
+
+Four commits on `fix/pr10-migrations`, `f8ae91d` to `0adf246`. How it works: `docs/design/list-states.md`, `docs/fundamental-intelligence-build11.md` and `-build3.md` there.
+
+| Subject | Before | Now |
+| --- | --- | --- |
+| `/signals`, `/watchlist`, alerts inbox | a failed request stood next to "nothing there" | loading, not available, empty, filled, partial, not refreshed: one at a time, from one component that `/discover` and `/fundamentals` use too |
+| Shown entries when a request fails | no rule | written down: another filter clears them at once; a refresh that fails keeps and marks them; a further page that fails keeps them |
+| Alerts | a failed "Mark read" said nothing; preferences that could not be loaded stayed at "Loading" | both say so; preferences have a retry |
+| Forecast scores (Brier, log loss, calibration, skill, ROC AUC) | JavaScript numbers | decimals; the same method and the same version label; exact strings in addition |
+| Entry that the database refuses | failed the whole scan at every retry; an observation could stay without its event | one transaction for each entry; the others are stored; the refused one is named and tried again by the next scan |
+| Entry with links to coins | could never be stored, because of a field the next step does not know. No present source sends links | stored with its links, or not at all |
+
+**A result that changes, and why it is a correction.** The review gate of forecast research asks for a Brier skill above 0. A model that only repeats the base rate
+has exactly 0. With JavaScript numbers this came out as, for example, 2.2e-16, and such a model was marked `REVIEW_ELIGIBLE_NOT_RELEASED`; in a trial with ten base rates
+seven were. It is now `CALIBRATION_NOT_ACCEPTABLE`. In 60 random data sets the status of the old and the new code was the same each time and no
+metric differed by more than the rounding to 12 places. Stored runs are neither recalculated nor changed, and a repeated request answers with what was stored. No forecast
+is released, and all outcomes are synthetic.
+
+**What still fails a whole scan, on purpose:** connection, disk, shutdown, time limit, deadlock, missing permission or table, a lost lease, a source that was switched off, an
+error nobody has classified, and a scan of which not one entry could be stored.
+
+| Tests | Number |
+| --- | ---: |
+| `apps/web/e2e/list-states.spec.ts` | 29 |
+| `fundamental-isolation.test.ts`, one more in `fundamental-events.test.ts` | 26 + 1 |
+| `forecast-research-decimal.test.ts`, one more in `event-study.integration.test.ts` | 12 + 1 |
+
+No earlier test was changed or removed.
+
+**Faults, 173 on each of the exact commits F and M** (117 API, 56 pages): the 122 of sections 4 and 5, and 51 new ones: 21 refused entries, 15 scores, 15 lists. None was stopped by a
+build or a migration. For 16 of the 122 the code they change has moved, so they were adapted to the present code; the intended defect is the same.
+
+- One of the 122, "failure of the old filter stays" on `/discover`, is **not** noticed by the Discover tests any more. They start from a failed further page, and the new
+  component does not show that failure for another filter, even with this fault. The identical change is in the new list as well, and there the new list tests catch it, on F and on M.
+- Trial runs before the final commits: two of the 51 were not noticed. One test cut a text one character too early; a failed filter followed by one that is still loading was not tested. Both are corrected.
+- Of the older lists only two files differ from `409a286`, `intel/fundamentalEvents.ts` and `intel/ops.ts`. Their faults were run again: three locks and one text comparison on F and M,
+  4 of 4 caught on each; the four of the job queue on M, 4 of 4 caught. The older lists for trading, reports and shared offers were not repeated: no file they change differs.
+
+**Not touched:** between `409a286` and M no file of `packages/`, migrations, trading, paper loop, settlement, ledger, portfolio, reports or the lock file differs, and neither does
+`intel/jobs.ts`. The 12 changed product files are five of official events and forecast research and seven of the web lists.
+
+**Limits:** a refresh of a list starts at its first page again, so further pages of the alerts inbox have to be loaded again after it (as before). `/trades` uses the
+same request code but has its own display. No real feed was contacted.

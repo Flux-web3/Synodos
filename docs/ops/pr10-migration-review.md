@@ -140,5 +140,6 @@ event and one new version. Six deliberate faults were caught: the old 0025, a mi
 comparison put back.
 
 **24 December 2026:** three more commits on that branch, now `8ff1445`: `f38c17f` and `25de03e` correct six defects that new tests found, `8ff1445` holds the
-tests. Eight more commits, now `3a630d3`, let official sources recover from outages, name unreadable entries, calculate event studies with decimals and correct
-`/discover`; no migration changed. The numbers above are those of 23 December; the present ones are in the [evidence manifest](release-evidence.md).
+tests. Eight more commits, up to `3a630d3`, let official sources recover from outages, name unreadable entries, calculate event studies with decimals and correct
+`/discover`. Four more, now `0adf246`, do the same for the other lists, calculate forecast scores with decimals and isolate refused entries.
+No migration changed. The numbers above are those of 23 December; the present ones are in the [evidence manifest](release-evidence.md).
