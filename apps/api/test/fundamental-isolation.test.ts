@@ -487,7 +487,7 @@ describe('an entry that the database refuses', () => {
   it('names a refused entry without what a link could carry, and at most 20 of them', async () => {
     const all = feedOf(30);
     const secret = 'https://user:hunter2@www.federalreserve.gov/x?key=abc123';
-    const pair = `${'x'.repeat(118)}\u{1F30B}`; // the cut after 120 characters goes through this one
+    const pair = `${'x'.repeat(119)}\u{1F30B}`; // the cut after 120 characters goes through this one
     const body = await (await answer()).text();
     serve(
       body
@@ -505,6 +505,10 @@ describe('an entry that the database refuses', () => {
     expect(rejectedEntries).toHaveLength(20);
     expect(rejectedEntries[0]).toEqual({
       entry: 'item 1: www.federalreserve.gov/x',
+      reason: 'DB_23514',
+    });
+    expect(rejectedEntries[1]).toEqual({
+      entry: `item 2: ${'x'.repeat(119)}`,
       reason: 'DB_23514',
     });
     const written = JSON.stringify([warn.mock.calls, error.mock.calls, rejectedEntries]);

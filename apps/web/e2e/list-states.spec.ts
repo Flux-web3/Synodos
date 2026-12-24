@@ -393,6 +393,23 @@ test.describe('filters of /signals', () => {
     await expect(u.items).toHaveCount(0);
   });
 
+  test('from a filter that failed to one that is still loading: no failure is shown', async ({
+    page,
+  }) => {
+    const g = gate();
+    const u = await open(page, SIGNALS, async (route, url) => {
+      if (chosen(url) !== 'PROBABILITY_VALUE') return fail(route);
+      await g.wait;
+      return route.fulfill(answer(SIGNALS, 1, 1));
+    });
+    await expect(u.none).toBeVisible();
+    await strategy(page).selectOption('PROBABILITY_VALUE');
+    await expect(u.skeleton).toBeVisible();
+    for (const other of [u.none, u.alert, u.again, u.empty]) await expect(other).toHaveCount(0);
+    g.go();
+    await expect(u.items).toHaveCount(1);
+  });
+
   test('answers in the wrong order: the list is that of the filter that is chosen', async ({
     page,
   }) => {
