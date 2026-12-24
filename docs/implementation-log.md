@@ -960,3 +960,13 @@ No code changed; the commits stay `29523c7`, `07ee3ab` and `1acb029`. Results: [
 - Gitleaks 8.24.2 ran on the full history and found nothing. The section above was written before that.
 - Correction to "254 and 6, all caught": 259 are caught by a test. The other, 0025 as pushed, stops the migration before a test can start.
 - New gap, in PR #10: no test notices if the job for fundamental events is no longer wired in. It is wired in, and works.
+
+## 24 December 2026: tests for PR #10 completed (local)
+
+Three commits on `fix/pr10-migrations`, now `8ff1445`; new merged candidate `f7c733e`, the same files in both orders, the same 31 migrations. PR #11 and
+the portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 4.
+
+- 24 API tests and 11 browser tests for the job `INGEST_FUNDAMENTAL_EVENTS`, `POST /fundamental/event-studies` and `/fundamentals`. The two wiring faults
+  that nothing noticed are caught on the branch and on the candidate, with 56 further faults on each.
+- The tests found six defects in PR #10; they are corrected there. The most important: an unreadable answer of an official source counted as "no news".
+- API tests: 355 on the branch, 589 on the candidate. Browser tests: 90 and 102. Hosted CI has still not run.

@@ -138,3 +138,6 @@ Hosted CI has not run.
 **New tests:** a right withdrawn while an observation or an event is being written stops that write; six sources that report one event at once make one
 event and one new version. Six deliberate faults were caught: the old 0025, a missing grant, either lock removed, a row lock put back, and the text
 comparison put back.
+
+**24 December 2026:** three more commits on that branch, now `8ff1445`: `f38c17f` and `25de03e` correct six defects that new tests found, `8ff1445` holds the
+tests. The numbers above are those of 23 December; the present ones are in the [evidence manifest](release-evidence.md).

@@ -1,6 +1,6 @@
 # Release candidate — PR #11, portfolio branch, PR #10
 
-**23 Dec 2026. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
+**24 Dec 2026, after the tests for PR #10 were completed. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
 Results, with command, exit code and exact commit: [evidence manifest](release-evidence.md). A result counts only for the commit it was measured on:
 if a commit changes, run the checks again. This page and the manifest are on the local branch `docs/release-audit`, one documentation commit after
@@ -14,8 +14,8 @@ the portfolio branch, so that the commits below stay exactly the ones that were 
 | PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | frozen; its base is still PR #9's branch |
 | `feat/portfolio-breakdown` | `29523c7e31ef7bdde29f94300602323e3ee7eb7d` | **local only** | 36 commits on top of `4d73491` |
 | PR #10 | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
-| `fix/pr10-migrations` | `07ee3ab204dee3e338c4550ab036cde11715aad6` | **local only** | five commits on top of `1edfd34` |
-| Merged candidate | `1acb029864100801d23d64eb45124cc6cb762dad` | **local only** | for testing; the merges on GitHub get other ids and must have the same files |
+| `fix/pr10-migrations` | `8ff1445a098d71c9a95501fda619608de2bff797` | **local only** | eight commits on top of `1edfd34`; the last three are of 24 December |
+| Merged candidate | `f7c733e5bc9621cc9c9efcb432cbdd0036671223` | **local only** | replaces `1acb029`; for testing; the merges on GitHub get other ids and must have the same files |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
@@ -32,9 +32,9 @@ conflicts are solved once, in the draft. The other order (PR #10 second) gives e
 | Step | PR #10 last | PR #10 second |
 | --- | --- | --- |
 | Merge PR #11 into `main` | `24f9f1a4f5323fa9698bdc783f578b3389f7e9a0` | the same |
-| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `d02470e48c036d51ce9a3101cd46180c076f1ccc` |
-| Third | PR #10: `1acb029864100801d23d64eb45124cc6cb762dad` | portfolio: `ca7838c5542bd0c1bbaf45194d21c5d0fdaf7aea` |
-| Files (tree) | `ca94f2cbc9a279dfd77e9a8f7c5eb06df0a99ee5` | the same |
+| Second | portfolio: `7e713521421d09af408935bda622e437a5be8296` | PR #10: `70e2b9254f40dda304ffe840ce58b7af418a8600` |
+| Third | PR #10: `f7c733e5bc9621cc9c9efcb432cbdd0036671223` | portfolio: `eebcd30502ef182e21f6e48381e86f0af91f51f9` |
+| Files (tree) | `0f4285b583b7d4f6cb164fe570c17a74905db905` | the same |
 
 Rebuild the candidate, in either order (the same commits always give the same ids):
 
@@ -73,7 +73,7 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | API suite as an owner without superuser rights (Neon- and Supabase-like, as in CI) and through a transaction pooler | local check | passed, see the manifest |
 | Secret scan, Gitleaks 8.24.2 as in CI: full history, files of the three commits, archives | local check | passed, see section 7. Hosted run still open |
 | Dependency audit | local check | passed on the portfolio branch and the merged code; **fails on `fix/pr10-migrations` alone**, see section 7 |
-| PR #10: wiring of the job `INGEST_FUNDAMENTAL_EVENTS`; page `/fundamentals` | gap in the tests | **open.** The job works, but no test notices if its wiring is removed. The page is only tested for its width: [manifest](release-evidence.md) section 4. Decide before step C |
+| PR #10: tests of the job `INGEST_FUNDAMENTAL_EVENTS`, of `POST /fundamental/event-studies` and of the page `/fundamentals` | local check | written; both wiring faults of the audit are now caught on both commits: [manifest](release-evidence.md) sections 3 and 4. The corrections found on the way need the owner's review with PR #10 |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
 | Pushing the two local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
@@ -99,7 +99,7 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 3. `git diff --stat origin/main <head>` prints nothing.
 
 **C. PR #10**
-1. Push the five commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
+1. Push the eight commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
 2. Change its base to `main`. Merge `main` into it and solve the two conflicts of section 2. Before this step a red browser job and a
    red dependency audit are expected: the branch still has older tests that depend on the time of day, and an old `cross-spawn` ([review](pr10-migration-review.md) section 7).
 3. The files must equal the candidate: `git diff --stat <head> <candidate>` prints nothing.
@@ -112,6 +112,9 @@ version. Then `/health/ready` must answer 200.
 migrations: a migrated database needs a correction in a new migration, or the backup.
 
 ## 6. Archives
+
+**These three hold the state of 23 December** (`07ee3ab`, `1acb029`) and are unchanged. The three commits, the new candidate and the results of
+24 December are in a further package, `synodos-pr10-coverage.tar.gz`. Its checksum is handed over with it, because it contains this page.
 
 | File | Bytes | SHA-256 | Content |
 | --- | ---: | --- | --- |
@@ -136,7 +139,7 @@ migrations: a migrated database needs a correction in a new migration, or the ba
 ## 7. Security
 
 - **Secrets:** no finding in the history of all branches and both candidates (238 commits, merges included), in the files of the three commits, or in the
-  complete archive. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
+  complete archive. The three new commits, the new candidate's history and the files of both: no finding either. `.gitleaksignore` lists reviewed fingerprints of test identifiers in old commits; it was not changed. A made-up token in a
   test repository was found, also after its deletion. The database exports give 11,613 findings of one rule, all on `idempotencyKey`: random request
   numbers, not credentials.
 - **`cross-spawn` 7.0.6** on `fix/pr10-migrations`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high). Path: `eslint` 9.39.5 →
