@@ -317,6 +317,18 @@ describe('POST /fundamental/event-studies', () => {
         qualityStatus: 'VALID',
         reasonCodes: [],
       },
+      exact: {
+        preReturn: '0.25',
+        postReturn: '0.2',
+        preQuoteTurnover: '6000',
+        postQuoteTurnover: '15000',
+        turnoverRatio: '2.5',
+        preRealizedVol: '0.016261595853', // these three also calculated with 60 digits in another language,
+        postRealizedVol: '0.333914686288',
+        realizedVolRatio: '20.533943243384',
+        maxFavourableExcursion: '0.32',
+        maxAdverseExcursion: '-0.28',
+      },
     });
     const { rows } = await owner.query(
       `SELECT r.study_id, r.event_id, r.event_version, r.crosswalk_id, r.instrument_id, r.source_id,

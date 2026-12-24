@@ -7,9 +7,9 @@ const treated: ControlCandidate = {
   exchange: 'X',
   kind: 'SPOT',
   quoteUnit: 'USDT',
-  preRealizedVol: 0.02,
-  preQuoteTurnover: 1_000_000,
-  postReturn: 0.08,
+  preRealizedVol: '0.02',
+  preQuoteTurnover: '1000000',
+  postReturn: '0.08',
   overlappingEvent: false,
 };
 
@@ -19,9 +19,9 @@ const controls: ControlCandidate[] = Array.from({ length: 24 }, (_, index) => ({
   exchange: 'X',
   kind: 'SPOT',
   quoteUnit: 'USDT',
-  preRealizedVol: 0.02 + (index % 4) * 0.0001,
-  preQuoteTurnover: 1_000_000 + (index % 5) * 1_000,
-  postReturn: (index - 12) * 0.001,
+  preRealizedVol: `0.020${index % 4}`,
+  preQuoteTurnover: String(1_000_000 + (index % 5) * 1_000),
+  postReturn: `${index < 12 ? '-' : ''}0.0${String(Math.abs(index - 12)).padStart(2, '0')}`,
   overlappingEvent: false,
 }));
 
@@ -30,7 +30,7 @@ describe('matched event-study controls', () => {
     const result = matchEventStudyControls({ treated, candidates: controls });
     expect(result.status).toBe('MATCHED');
     expect(result.controlInstrumentIds).toHaveLength(24);
-    expect(result.abnormalReturn).toBeCloseTo(0.0805, 6);
+    expect(result.abnormalReturn).toBe('0.0805');
   });
 
   it('excludes same-asset and overlapping-event controls', () => {

@@ -8,11 +8,11 @@ import {
 function bars(start: number, closes: number[]): EventStudyBar[] {
   return closes.map((close, index) => ({
     observedAt: new Date(start + index * 300_000).toISOString(),
-    open: close,
-    high: close * 1.01,
-    low: close * 0.99,
-    close,
-    quoteTurnover: 1_000,
+    open: String(close),
+    high: String(close * 1.01),
+    low: String(close * 0.99),
+    close: String(close),
+    quoteTurnover: '1000',
   }));
 }
 

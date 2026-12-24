@@ -11,6 +11,8 @@ Build 7 establishes identity-safe, rights-aware measurement around canonical eve
 ## Calculation
 The deterministic engine calculates pre/post close returns, quote-turnover totals and ratio, realized volatility from log returns, and maximum favourable/adverse excursions. It rejects malformed timestamps, duplicate bars, invalid OHLCV and negative turnover. It never interpolates missing bars; insufficient windows and gaps are explicitly labelled.
 
+All of it is calculated with `Decimal` from `@synodos/domain` (40 digits), from the decimal strings of the database, never with JavaScript numbers. Results are rounded half to even once, at the end, to the scale of their columns: 12 places, turnover 10. This is methodology `event-study-v3`. The version is part of the fingerprint of a study: a study stored by v2 (binary numbers) stays unchanged, and the same request now makes a new one.
+
 ## Interpretation and rights
 - Spot, perpetual and index instruments remain distinct.
 - A VERIFIED asset requires a separately owner-approved crosswalk to a market instrument.
@@ -23,4 +25,4 @@ The deterministic engine calculates pre/post close returns, quote-turnover total
 No external crypto price feed, exchange key, source enablement, scheduled job, automatic VIE hook, alert or forecast is introduced. No production migration is applied.
 
 ## Validation
-Unit tests are authored for returns, turnover, excursions, insufficient windows, gaps and invalid inputs. They have not executed successfully. Migration 0022 is not applied to any deployed database.
+Unit tests cover returns, turnover, excursions, insufficient windows, gaps and invalid inputs, and since v3 repeated sums, rounding, very small values and identical results in every run. They pass locally; there is no hosted CI result. Migration 0022 is not applied to any deployed database.

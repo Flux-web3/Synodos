@@ -1,8 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { dec, toDecimalString } from '@synodos/domain';
 import { withTransaction, type Db, type Tx } from '../db/pool';
 import { lockSources } from './currentRights';
 import { assertRightsPolicyCurrent, type SourceRightsPolicy } from './fundamentalEvents';
-import { calculateEventStudy, type EventStudyBar, type EventStudyMetrics } from './eventStudy';
+import {
+  calculateEventStudy,
+  type EventStudyBar,
+  type EventStudyMetrics,
+  type ExactEventStudyMetrics,
+} from './eventStudy';
 
 export class EventStudyExecutionError extends Error {
   constructor(
@@ -13,7 +19,8 @@ export class EventStudyExecutionError extends Error {
   }
 }
 
-const METHODOLOGY_VERSION = 'event-study-v2';
+/** v3: calculated with decimals. A new version makes a new study; one stored by v2 stays as it is. */
+const METHODOLOGY_VERSION = 'event-study-v3';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 type RunInput = {
@@ -69,11 +76,11 @@ type EventAnchorRow = {
 type MarketBarRow = {
   observed_at: Date;
   received_at: Date;
-  open: string | number;
-  high: string | number;
-  low: string | number;
-  close: string | number;
-  quote_turnover: string | number;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  quote_turnover: string;
   source_id: string;
   data_class: string;
 };
@@ -296,6 +303,24 @@ async function eventSources(
   }
 
   return versions;
+}
+
+/** The exact metrics of a stored study, written as when it was made. */
+async function storedMetrics(tx: Tx, studyId: string): Promise<ExactEventStudyMetrics> {
+  const { rows } = await tx.query<ExactEventStudyMetrics>(
+    `SELECT pre_return AS "preReturn", post_return AS "postReturn",
+            pre_quote_turnover AS "preQuoteTurnover", post_quote_turnover AS "postQuoteTurnover",
+            turnover_ratio AS "turnoverRatio", pre_realized_vol AS "preRealizedVol",
+            post_realized_vol AS "postRealizedVol", realized_vol_ratio AS "realizedVolRatio",
+            max_favourable_excursion AS "maxFavourableExcursion", max_adverse_excursion AS "maxAdverseExcursion"
+       FROM intel_event_study_results WHERE study_id = $1`,
+    [studyId],
+  );
+  const stored = rows[0];
+  if (!stored) throw new Error('A stored event study has no results.'); // both are written in one transaction
+  return Object.fromEntries(
+    Object.entries(stored).map(([k, v]) => [k, v === null ? null : toDecimalString(dec(v))]),
+  ) as unknown as ExactEventStudyMetrics;
 }
 
 export async function executeEventStudy(db: Db, input: RunInput, now: Date = new Date()) {
@@ -546,14 +571,14 @@ export async function executeEventStudy(db: Db, input: RunInput, now: Date = new
 
     const bars: EventStudyBar[] = barsResult.rows.map((bar) => ({
       observedAt: new Date(bar.observed_at).toISOString(),
-      open: Number(bar.open),
-      high: Number(bar.high),
-      low: Number(bar.low),
-      close: Number(bar.close),
-      quoteTurnover: Number(bar.quote_turnover),
+      open: bar.open,
+      high: bar.high,
+      low: bar.low,
+      close: bar.close,
+      quoteTurnover: bar.quote_turnover,
     }));
 
-    const quality = calculateEventStudy({
+    const { exact, ...quality } = calculateEventStudy({
       bars,
       anchorAt: anchor.toISOString(),
       timeframeSec: input.timeframeSec,
@@ -615,6 +640,7 @@ export async function executeEventStudy(db: Db, input: RunInput, now: Date = new
         idempotent: true,
         quality: existing.rows[0].quality,
         dataClass: existing.rows[0].data_class,
+        exact: await storedMetrics(tx, existing.rows[0].study_id),
       };
     }
 
@@ -657,16 +683,16 @@ export async function executeEventStudy(db: Db, input: RunInput, now: Date = new
       [
         studyId,
         input.postBars * input.timeframeSec,
-        quality.preReturn,
-        quality.postReturn,
-        quality.preQuoteTurnover,
-        quality.postQuoteTurnover,
-        quality.turnoverRatio,
-        quality.preRealizedVol,
-        quality.postRealizedVol,
-        quality.realizedVolRatio,
-        quality.maxFavourableExcursion,
-        quality.maxAdverseExcursion,
+        exact.preReturn,
+        exact.postReturn,
+        exact.preQuoteTurnover,
+        exact.postQuoteTurnover,
+        exact.turnoverRatio,
+        exact.preRealizedVol,
+        exact.postRealizedVol,
+        exact.realizedVolRatio,
+        exact.maxFavourableExcursion,
+        exact.maxAdverseExcursion,
         quality.preBarCount,
         quality.postBarCount,
         quality.qualityStatus,
@@ -679,6 +705,7 @@ export async function executeEventStudy(db: Db, input: RunInput, now: Date = new
       idempotent: false,
       quality,
       dataClass,
+      exact,
     };
   });
 }
