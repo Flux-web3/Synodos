@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { withTimeout, type MarketDataProvider } from '@synodos/venues';
+import { MarketNotFoundError, withTimeout, type MarketDataProvider } from '@synodos/venues';
 import { audit } from '../audit';
 import { withTransaction, type Db, type Queryable } from '../db/pool';
 import { AppError } from '../errors';
@@ -226,10 +226,32 @@ export async function appendResolutionEvent(
   });
 }
 
+const RESOLVER = 'resolve-markets';
+/** This many markets in a row without an answer is an outage of the source, not a problem of one market. */
+const OUTAGE_AFTER = 5;
+
+export interface UnansweredMarket {
+  marketId: string;
+  /** The source does not know the market, did not answer, or gave an answer that cannot be recorded. */
+  reason: 'NOT_FOUND' | 'UNAVAILABLE' | 'INVALID_ANSWER';
+}
+export interface ResolverRun {
+  checked: number;
+  recorded: number;
+  unanswered?: UnansweredMarket[];
+}
+
 /**
  * RESOLVE_MARKETS: ask the SYNTHETIC market-data adapter for the resolution of closed synthetic markets
  * that matter (open positions or forecasts) and record what it reports. Never consults a real source:
  * a non-SYNTHETIC provider is refused outright.
+ *
+ * - One market without a usable answer is skipped, reported and asked again later; the others go on.
+ * - A run asks at most `limit` markets, starting after the last one asked (checkpoint `resolve-markets`) and
+ *   going round, so every eligible market is asked once within ceil(eligible / limit) runs, however many
+ *   older ones stay unresolved.
+ * - An outage of the source or an error of the database still fails the run (the job is retried). The market
+ *   it happened at counts as asked, so the retry starts at the next one.
  */
 export async function resolveFromSyntheticProvider(
   db: Db,
@@ -237,50 +259,121 @@ export async function resolveFromSyntheticProvider(
   timeoutMs: number,
   now: Date,
   limit = 200,
-): Promise<{ checked: number; recorded: number }> {
+): Promise<ResolverRun> {
   if (provider.dataClass !== 'SYNTHETIC') return { checked: 0, recorded: 0 };
-  const { rows } = await db.query<{ market_id: string; rules_hash: string; venue_id: string }>(
-    `SELECT m.market_id, m.rules_hash, m.venue_id FROM markets m
+  const { rows: cp } = await db.query<{ cursor: string | null }>(
+    `SELECT cursor FROM pipeline_checkpoints WHERE name = $1`,
+    [RESOLVER],
+  );
+  const [afterTime, afterId] = cp[0]?.cursor
+    ? (JSON.parse(cp[0].cursor) as [string, string])
+    : [null, null];
+  const { rows } = await db.query<{
+    market_id: string;
+    rules_hash: string;
+    venue_id: string;
+    close_us: string;
+  }>(
+    `SELECT m.market_id, m.rules_hash, m.venue_id,
+            to_char(m.close_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS close_us
+       FROM markets m
       WHERE m.data_class = 'SYNTHETIC' AND m.close_time <= $1
         AND NOT EXISTS (SELECT 1 FROM market_resolution_events e WHERE e.market_id = m.market_id)
         AND (EXISTS (SELECT 1 FROM positions p WHERE p.market_id = m.market_id AND p.status = 'OPEN')
              OR EXISTS (SELECT 1 FROM user_forecasts f WHERE f.market_id = m.market_id))
-      ORDER BY m.close_time, m.market_id LIMIT $2`,
-    [now.toISOString(), limit],
+      ORDER BY COALESCE((m.close_time, m.market_id) <= ($3::timestamptz, $4::text), false),
+               m.close_time, m.market_id
+      LIMIT $2`,
+    [now.toISOString(), limit, afterTime, afterId],
   );
+  const runId = `resolve:${now.toISOString()}`;
+  const unanswered: UnansweredMarket[] = [];
+  let checked = 0;
   let recorded = 0;
-  for (const m of rows) {
-    const r = await withTimeout(provider.venue, timeoutMs, () =>
-      provider.getResolution(m.market_id),
+  let answered = 0;
+  let silent = 0; // markets in a row for which the source did not answer
+  const save = async (cursor: string | null, state: 'RUNNING' | 'COMPLETED' | 'FAILED') => {
+    await db.query(
+      `INSERT INTO pipeline_checkpoints (name, run_id, cursor, batch, completed, failed, state, details, last_success_at)
+       VALUES ($1, $2, $3, 1, $4, $5, $6, $7, CASE WHEN $6 = 'COMPLETED' THEN now() END)
+       ON CONFLICT (name) DO UPDATE SET
+         run_id = EXCLUDED.run_id, cursor = COALESCE(EXCLUDED.cursor, pipeline_checkpoints.cursor), batch = 1,
+         completed = EXCLUDED.completed, failed = EXCLUDED.failed, state = EXCLUDED.state, details = EXCLUDED.details,
+         last_success_at = COALESCE(EXCLUDED.last_success_at, pipeline_checkpoints.last_success_at), updated_at = now()`,
+      [
+        RESOLVER,
+        runId,
+        cursor,
+        checked - unanswered.length,
+        unanswered.length,
+        state,
+        JSON.stringify({ recorded, unanswered: unanswered.slice(0, 20) }),
+      ],
     );
-    const status =
-      r.status === 'RESOLVED' && r.resolvedOutcomeId
-        ? ('RESOLVED' as const)
-        : r.status === 'VOIDED'
-          ? ('VOID' as const)
-          : null;
-    if (!status) continue; // closed but not resolved yet: ask again next run
-    const out = await appendResolutionEvent(
-      db,
-      {
-        marketId: m.market_id,
-        status,
-        outcomeId: status === 'RESOLVED' ? r.resolvedOutcomeId : null,
-        source: 'SYNTHETIC_PROVIDER',
-        evidenceRef: `synthetic-adapter:${m.venue_id}:${r.rulesHash}`,
-        evidence: { resolutionSource: r.resolutionSource, providerStatus: r.status },
-        supersedesEventId: null,
-        dedupeKey: `provider:${m.market_id}:first`,
-        recordedBy: 'system:synthetic-resolver',
-        resolvedAt: now,
-      },
-      now,
-    ).catch((err: unknown) => {
-      // A concurrent operator event got there first: nothing to do (the chain already started).
-      if (err instanceof AppError && err.code === 'CONFLICT') return null;
+  };
+  for (const m of rows) {
+    checked += 1;
+    const cursor = JSON.stringify([m.close_us, m.market_id]);
+    let outage: unknown = null;
+    try {
+      const r = await withTimeout(provider.venue, timeoutMs, () =>
+        provider.getResolution(m.market_id),
+      ).catch((err: unknown) => {
+        const unknown = err instanceof MarketNotFoundError;
+        unanswered.push({ marketId: m.market_id, reason: unknown ? 'NOT_FOUND' : 'UNAVAILABLE' });
+        if (!unknown) outage = err ?? new Error('no answer');
+        return null;
+      });
+      if (outage === null) {
+        silent = 0;
+        answered += 1;
+      } else silent += 1;
+      const status =
+        r?.status === 'RESOLVED' && r.resolvedOutcomeId
+          ? ('RESOLVED' as const)
+          : r?.status === 'VOIDED'
+            ? ('VOID' as const)
+            : null;
+      // Without a status it is closed but not resolved yet, or unanswered: it is asked again on the next round.
+      if (r && status) {
+        const out = await appendResolutionEvent(
+          db,
+          {
+            marketId: m.market_id,
+            status,
+            outcomeId: status === 'RESOLVED' ? r.resolvedOutcomeId : null,
+            source: 'SYNTHETIC_PROVIDER',
+            evidenceRef: `synthetic-adapter:${m.venue_id}:${r.rulesHash}`,
+            evidence: { resolutionSource: r.resolutionSource, providerStatus: r.status },
+            supersedesEventId: null,
+            dedupeKey: `provider:${m.market_id}:first`,
+            recordedBy: 'system:synthetic-resolver',
+            resolvedAt: now,
+          },
+          now,
+        ).catch((err: unknown) => {
+          // A concurrent operator event got there first: nothing to do (the chain already started).
+          if (err instanceof ResolutionError && err.code === 'CONFLICT') return null;
+          // Refused by the rules for one market (an outcome it does not have, …): never coerced, never fatal.
+          if (err instanceof ResolutionError || err instanceof z.ZodError) {
+            unanswered.push({ marketId: m.market_id, reason: 'INVALID_ANSWER' });
+            return null;
+          }
+          throw err;
+        });
+        if (out?.created) recorded += 1;
+      }
+    } catch (err) {
+      await save(cursor, 'FAILED').catch(() => undefined); // the database may be what failed
       throw err;
-    });
-    if (out?.created) recorded += 1;
+    }
+    const last = checked === rows.length;
+    if (outage !== null && (silent >= OUTAGE_AFTER || (last && answered === 0))) {
+      await save(cursor, 'FAILED');
+      throw outage;
+    }
+    await save(cursor, last ? 'COMPLETED' : 'RUNNING');
   }
-  return { checked: rows.length, recorded };
+  if (rows.length === 0) await save(null, 'COMPLETED');
+  return { checked, recorded, ...(unanswered.length ? { unanswered } : {}) };
 }

@@ -139,6 +139,13 @@ operator can retry it (`admin:jobs retry <id>`).
     [--outcome <id>] --evidence "<ref>" [--supersedes <head eventId>]`.
   - Automatic: `RESOLVE_MARKETS`, every 5 minutes, asks the synthetic adapter for closed synthetic markets
     that have open positions or forecasts. A non-SYNTHETIC provider is refused outright.
+    - A market the adapter does not know, does not answer for, or answers unusably (an outcome it does not
+      have) is skipped, logged and asked again later. The other markets are resolved in the same run.
+    - A run asks at most 200 markets, starting after the last one asked, and goes round (checkpoint
+      `resolve-markets`). Older markets that stay unresolved therefore cannot hold back newer ones: each
+      eligible market is asked once within ⌈eligible ÷ 200⌉ runs.
+    - Five markets in a row without an answer, no answer from any of them, or a database error still fails
+      the run. The retry starts behind the market where it stopped.
 - **Once a market has any resolution event, no new entry, exit, forecast or fill is accepted.**
 
 **Execution against resolution.** Every append takes an exclusive advisory lock per market
