@@ -112,7 +112,8 @@ const CATEGORIES = [
 export default function FundamentalsPage() {
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('');
-  const [assetId, setAssetId] = useState('');
+  const [coin, setCoin] = useState<VerifiedCoin | null>(null);
+  const assetId = coin?.assetId ?? '';
   const [coinSearchInput, setCoinSearchInput] = useState('');
   const [coinSearch, setCoinSearch] = useState('');
   const [moveStartedAt, setMoveStartedAt] = useState('');
@@ -151,6 +152,12 @@ export default function FundamentalsPage() {
   }
   const coinsPath = '/fundamental/assets' + qs({ q: coinSearch || undefined, limit: '25' });
   const coins = usePaged<VerifiedCoin>(coinsPath, (coin) => coin.assetId);
+  // The chosen coin stays in the list when another search no longer finds it: the field must never say "All
+  // verified coins" while the events below are those of one coin.
+  const choices =
+    coin && !coins.items.some((c) => c.assetId === coin.assetId)
+      ? [coin, ...coins.items]
+      : coins.items;
   const path =
     '/fundamental/events' +
     qs({
@@ -191,7 +198,12 @@ export default function FundamentalsPage() {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => setCoinSearch(coinSearchInput.trim())}
+            onClick={() => {
+              const next = coinSearchInput.trim();
+              if (next === coinSearch)
+                coins.reload(); // the same search again, e.g. after a failure
+              else setCoinSearch(next);
+            }}
           >
             Search coins
           </button>
@@ -200,16 +212,15 @@ export default function FundamentalsPage() {
             <select
               value={assetId}
               onChange={(e) => {
-                setAssetId(e.target.value);
+                setCoin(choices.find((c) => c.assetId === e.target.value) ?? null);
                 setAttribution(null);
                 setAttributionError(null);
               }}
-              aria-label="Filter events by coin"
             >
               <option value="">All verified coins</option>
-              {coins.items.map((coin) => (
-                <option key={coin.assetId} value={coin.assetId}>
-                  {coin.symbol} · {coin.name}
+              {choices.map((c) => (
+                <option key={c.assetId} value={c.assetId}>
+                  {c.symbol} · {c.name}
                 </option>
               ))}
             </select>
@@ -286,7 +297,6 @@ export default function FundamentalsPage() {
                 setMoveStartedAt(e.target.value);
                 setAttribution(null);
               }}
-              aria-label="Move start time"
             />
           </label>
           <button
@@ -358,10 +368,12 @@ export default function FundamentalsPage() {
       {list.loading && list.items.length === 0 ? (
         <SkeletonList rows={5} label="Loading fundamental events" />
       ) : list.items.length === 0 ? (
-        <EmptyState>
-          No rights-approved events are available yet. Official feeds remain inactive until their
-          current source permissions are reviewed and enabled.
-        </EmptyState>
+        !list.error && (
+          <EmptyState>
+            No rights-approved events are available yet. Official feeds remain inactive until their
+            current source permissions are reviewed and enabled.
+          </EmptyState>
+        )
       ) : (
         <ul className="catalog" aria-label="Fundamental events">
           {list.items.map((event) => (
