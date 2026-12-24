@@ -115,8 +115,8 @@ describe('event studies calculate with decimals', () => {
     const wrong = (more: Partial<Bar>) => () =>
       study([bar(0, '1', more), bar(1, '1'), bar(2, '1'), bar(3, '1')], 2);
     // As binary numbers both are 1, so the wrong candle would pass.
-    expect(wrong({ high: '0.99999999999999999999' })).toThrow(EventStudyInputError);
-    expect(wrong({ low: '1.00000000000000000001' })).toThrow(EventStudyInputError);
+    expect(wrong({ high: '0.99999999999999999999', low: '0.5' })).toThrow(EventStudyInputError);
+    expect(wrong({ low: '1.00000000000000000001', high: '2' })).toThrow(EventStudyInputError);
     for (const close of ['0', '-1', 'NaN', 'Infinity', '1e3', '', '0x10', '1,5'])
       expect(wrong({ close }), close).toThrow(EventStudyInputError);
     expect(wrong({ quoteTurnover: '-0.0000000001' })).toThrow(EventStudyInputError);

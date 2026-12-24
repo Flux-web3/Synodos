@@ -229,6 +229,55 @@ describe('recovery of official source scans', () => {
     ]);
   });
 
+  it('a scheduler that had to wait for another one does not start the scan a second time', async () => {
+    answer = down;
+    await start(FED);
+    await work();
+    await pass(4 * MIN);
+    clock = new Date(clock.getTime() + 10 * MIN);
+    const first = await t.db.connect();
+    try {
+      await first.query('BEGIN');
+      expect(await requeueFailedScans(first, clock)).toBe(1);
+      // Its clock is ahead, so for it even the pause after the restart would be over.
+      const second = requeueFailedScans(t.db, new Date(clock.getTime() + 120 * MIN));
+      await vi.waitFor(async () =>
+        expect(
+          (
+            await owner.query(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            )
+          ).rows[0]!.n,
+        ).toBe(1),
+      );
+      await first.query('COMMIT');
+      expect(await second).toBe(0);
+    } finally {
+      first.release();
+    }
+    expect(await jobs(FED)).toMatchObject([{ status: 'QUEUED', requeue_count: 1 }]);
+  });
+
+  it('of several failed scans of a source only the last starts again, and none while one waits', async () => {
+    answer = down;
+    for (let i = 0; i < 3; i += 1) {
+      await enqueueFundamentalSource(t.db, FED, clock, { scanId: randomUUID() });
+      for (let n = 0; n < 5; n += 1) {
+        await work();
+        clock = new Date(clock.getTime() + 5 * MIN);
+      }
+    }
+    clock = new Date(clock.getTime() + 60 * MIN);
+    expect(await jobs(FED, 'DEAD')).toHaveLength(3);
+    const later = new Date(clock.getTime() + 60 * MIN);
+    await enqueueFundamentalSource(t.db, FED, clock, { scanId: 'waiting', runAfter: later });
+    expect(await requeueFailedScans(t.db, clock)).toBe(0);
+    await owner.query(`UPDATE jobs SET status = 'SUCCEEDED' WHERE payload->>'scanId' = 'waiting'`);
+    expect(await requeueFailedScans(t.db, clock)).toBe(1);
+    expect((await jobs(FED)).map((j) => j.status)).toEqual(['DEAD', 'DEAD', 'QUEUED', 'SUCCEEDED']);
+  });
+
   it('an operator who is faster, or starts a second scan, leaves one chain and not two', async () => {
     answer = down;
     await start(FED);
@@ -239,35 +288,43 @@ describe('recovery of official source scans', () => {
     answer = () => new Response(fedFeed('Two chains'));
     expect(await retryDeadJobs(t.db, { ids: [dead!.id] })).toMatchObject({ requeued: 1 });
     clock = new Date(Math.max(Date.now(), clock.getTime()) + 1_000); // due at the time of the database
-    expect(await requeueFailedScans(t.db, clock)).toBe(0);
-    await Promise.all([work(), work()]);
-    while ((await work()).claimed);
+    for (let i = 0; i < 2; i += 1) {
+      const one = { kinds: [K], limit: 1, clock: () => clock };
+      expect(await runWorkerOnce(t.db, t.app.intel.handlers, clock, one)).toMatchObject({
+        succeeded: 1,
+      });
+      clock = new Date(clock.getTime() + 1_000);
+    }
     expect(await jobs(FED, 'SUCCEEDED')).toHaveLength(2);
     expect(await jobs(FED, 'QUEUED')).toHaveLength(1);
     expect(await count('Two chains')).toBe(1);
   });
 
-  it('two scans that end at the same moment cannot both leave the next one to the other', async () => {
+  it('two scans that end at the same moment leave exactly one next scan', async () => {
     answer = () => new Response(fedFeed('Side by side'));
-    for (let i = 0; i < 5; i += 1) {
-      clock = new Date(clock.getTime() + MIN);
+    // Slow enough that the other one certainly comes before this one has committed.
+    await owner.query(`CREATE FUNCTION slow_poll() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.run_after > now() - interval '1 year' AND NEW.payload->>'scanId' LIKE '20%'
+        THEN PERFORM pg_sleep(0.3); END IF; RETURN NEW; END $$;
+      CREATE TRIGGER slow_poll BEFORE INSERT ON jobs FOR EACH ROW EXECUTE FUNCTION slow_poll()`);
+    try {
       await start(FED);
       await start(FED);
-      const { jobs: claimed } = await claimJobsDetailed(t.db, `w${i}`, 10, clock, { kinds: [K] });
+      const { jobs: claimed } = await claimJobsDetailed(t.db, 'both', 10, clock, { kinds: [K] });
       expect(claimed).toHaveLength(2);
       await Promise.all(
-        claimed.map((j) =>
+        claimed.map((j, i) =>
           t.app.intel.handlers[K]!(j, {
-            now: () => clock,
+            now: () => new Date(clock.getTime() + i), // a millisecond apart, as in reality
             fence: async () => {},
             signal: new AbortController().signal,
           } as never),
         ),
       );
       expect(await jobs(FED, 'QUEUED')).toHaveLength(1);
-      await owner.query(
-        `UPDATE jobs SET status = 'SUCCEEDED' WHERE status IN ('QUEUED', 'RUNNING')`,
-      );
+      expect(await jobs(FED, 'RUNNING')).toHaveLength(2);
+    } finally {
+      await owner.query('DROP FUNCTION slow_poll() CASCADE');
     }
   });
 
