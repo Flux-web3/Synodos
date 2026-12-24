@@ -71,6 +71,12 @@ export async function opsStatus(q: Queryable, now: Date = new Date()) {
       WHERE status = 'DEAD' OR (status = 'QUEUED' AND attempts > 0 AND last_error_category IS NOT NULL AND last_error_category NOT LIKE 'DEFERRED:%')
       GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 50`,
   );
+  // How the last scan of each official source ended (categories and counts; entries are only in the log).
+  const sources = await q.query(
+    `SELECT substr(name, 13) AS source_id, state, details->>'outcome' AS outcome, completed AS readable, failed AS unreadable,
+            COALESCE((details->>'failedAttempts')::int, 0) AS failed_attempts, last_error_category, last_success_at, updated_at
+       FROM pipeline_checkpoints WHERE name LIKE 'fundamental:%' ORDER BY name`,
+  );
   return {
     asOf: now.toISOString(),
     jobs: byKind.rows,
@@ -80,6 +86,7 @@ export async function opsStatus(q: Queryable, now: Date = new Date()) {
     errorCategories: errorCats.rows,
     workers: workers.rows,
     checkpoints: checkpoints.rows,
+    fundamentalSources: sources.rows,
     freshness: freshness.rows[0],
   };
 }

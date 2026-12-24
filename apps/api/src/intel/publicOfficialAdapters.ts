@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { FundamentalEventAdapter } from './eventIngestion';
+import {
+  eventEnvelopeSchema,
+  FeedInvalidError,
+  FeedUnavailableError,
+  type FeedSummary,
+  type FundamentalEventAdapter,
+  type UnreadableEntry,
+} from './eventIngestion';
 import type { SourceObservationInput } from './fundamentalEvents';
+import { safeErrorMessage } from './jobs';
 
 const BLS_SOURCE = 'bls-release-calendar';
 const FED_SOURCE = 'fed-board-monetary-policy';
@@ -40,8 +48,18 @@ async function fetchBounded(
   url: string,
   signal: AbortSignal,
   maxBytes: number,
+  timeoutMs: number,
 ): Promise<string> {
-  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  const unavailable = (err: unknown) => {
+    if (signal.aborted) return err; // the worker lost or gave up the job: not the fault of the source
+    if ((err as Error)?.name === 'TimeoutError')
+      return new FeedUnavailableError(`Official source did not answer within ${timeoutMs} ms.`);
+    const code = ((err as Error)?.cause as { code?: unknown } | undefined)?.code;
+    return new FeedUnavailableError(
+      `Official source could not be reached${typeof code === 'string' && /^[A-Z_]{3,40}$/u.test(code) ? ` (${code})` : ''}.`,
+    );
+  };
   const response = await fetchImpl(url, {
     method: 'GET',
     redirect: 'error',
@@ -51,14 +69,19 @@ async function fetchBounded(
       'user-agent': 'SYNODOS-Fundamental-Scanner/0.1',
     },
     signal: requestSignal,
+  }).catch((err: unknown) => {
+    throw unavailable(err);
   });
-  if (!response.ok) throw new Error('Official source responded with HTTP ' + response.status + '.');
+  if (!response.ok)
+    throw new FeedUnavailableError('Official source responded with HTTP ' + response.status + '.');
   const length = Number(response.headers.get('content-length') ?? 0);
   if (Number.isFinite(length) && length > maxBytes)
-    throw new Error('Official source response exceeds the configured size limit.');
-  const body = await response.text();
+    throw new FeedInvalidError('Official source response exceeds the configured size limit.');
+  const body = await response.text().catch((err: unknown) => {
+    throw unavailable(err);
+  });
   if (new TextEncoder().encode(body).byteLength > maxBytes)
-    throw new Error('Official source response exceeds the configured size limit.');
+    throw new FeedInvalidError('Official source response exceeds the configured size limit.');
   return body;
 }
 
@@ -91,16 +114,36 @@ function cleanIcsText(value: string): string {
     .replace(/\\\\/gu, '\\');
 }
 
+function isTimeZone(name: string): boolean {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: name }));
+  } catch {
+    return false;
+  }
+}
+
 /** Convert iCalendar local wall time in the supplied TZID (BLS calendar uses Eastern time) to UTC. */
 function parseIcsInstant(
   raw: string,
   timezone: string,
 ): { at: string; precision: 'EXACT' | 'DATE' } | null {
+  /** 31 February or 25 o'clock would otherwise become another, wrong day without a word. */
+  const exists = (ms: number, ...parts: number[]) => {
+    const d = new Date(ms);
+    return [
+      d.getUTCFullYear(),
+      d.getUTCMonth() + 1,
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+    ].every((v, i) => v === (parts[i] ?? 0));
+  };
   const dateOnly = /^(\d{4})(\d{2})(\d{2})$/u.exec(raw);
   if (dateOnly) {
     const date = new Date(
       Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])),
     );
+    if (!exists(date.getTime(), ...dateOnly.slice(1).map(Number))) return null;
     return { at: date.toISOString(), precision: 'DATE' };
   }
   const dt = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/u.exec(raw);
@@ -111,8 +154,10 @@ function parseIcsInstant(
   const h = Number(dt[4]);
   const mi = Number(dt[5]);
   const sec = Number(dt[6] ?? '00');
+  if (sec > 60 || !exists(Date.UTC(y, mo - 1, d, h, mi), y, mo, d, h, mi)) return null;
   if (dt[7])
     return { at: new Date(Date.UTC(y, mo - 1, d, h, mi, sec)).toISOString(), precision: 'EXACT' };
+  if (!isTimeZone(timezone || 'America/New_York')) return null;
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone || 'America/New_York',
     year: 'numeric',
@@ -151,31 +196,84 @@ function parseIcsProperties(block: string): Map<string, { params: string; value:
   return map;
 }
 
-/**
- * An answer that is not a complete feed, or whose entries can all not be read, is a failure of the scan. As an
- * empty result it would look like a source without news, and nobody would notice that the source is lost.
- */
-function assertReadableFeed(name: string, complete: boolean, entries: number, read: number): void {
-  if (!complete) throw new Error(`${name} answer is not a complete feed.`);
-  if (entries > 0 && read === 0) throw new Error(`${name} feed has entries, but none can be read.`);
+export interface FeedReading extends FeedSummary {
+  items: unknown[];
 }
 
-export function parseBlsCalendarEvents(body: string, now: Date): unknown[] {
+/** Which entry it was, without anything a link could carry (user, query) and without its content. */
+function entryLabel(id: string | null | undefined, index: number): string {
+  const position = `entry ${index + 1}`;
+  const text = (id ?? '').replace(/\p{Cc}+/gu, ' ').trim();
+  if (!text) return position;
+  if (!text.includes('://')) return `${position}: ${safeErrorMessage(text).slice(0, 120)}`;
+  try {
+    const url = new URL(text);
+    return `${position}: ${(url.host + url.pathname).slice(0, 120)}`;
+  } catch {
+    return position;
+  }
+}
+
+/** Reads a feed entry by entry. One that cannot be read is named and left out; the others are kept. */
+function readFeed(
+  name: string,
+  complete: boolean,
+  entries: readonly unknown[],
+  now: Date,
+  read: (entry: never) => {
+    id?: string | null;
+    envelope?: unknown;
+    reason?: UnreadableEntry['reason'];
+  },
+): FeedReading {
+  // As an empty result it would look like a source without news, and nobody would notice that it is lost.
+  if (!complete) throw new FeedInvalidError(`${name} answer is not a complete feed.`);
+  const items: unknown[] = [];
+  const sample: UnreadableEntry[] = [];
+  entries.forEach((entry, index) => {
+    const r = read(entry as never);
+    let reason = r.reason;
+    if (!reason) {
+      // Here, not when it is stored: there one bad entry would stop the whole scan.
+      const parsed = eventEnvelopeSchema.safeParse(r.envelope);
+      if (!parsed.success) reason = 'INVALID_FIELD';
+      else {
+        const { publishedAt, sourceUpdatedAt } = parsed.data.observation;
+        if ([publishedAt, sourceUpdatedAt].some((at) => at && Date.parse(at) > now.getTime()))
+          reason = 'FUTURE_DATE';
+      }
+    }
+    if (!reason) items.push(r.envelope);
+    else if (sample.length < 20) sample.push({ entry: entryLabel(r.id, index), reason });
+  });
+  if (entries.length > 0 && items.length === 0)
+    throw new FeedInvalidError(
+      `${name} feed has entries, but none can be read (first: ${sample[0]!.reason}).`,
+    );
+  return { items, entries: entries.length, unreadable: entries.length - items.length, sample };
+}
+
+export function readBlsCalendar(body: string, now: Date): FeedReading {
   if (body.length > 2_000_000 || /<!DOCTYPE|<!ENTITY/iu.test(body))
-    throw new Error('BLS calendar payload is invalid or too large.');
+    throw new FeedInvalidError('BLS calendar payload is invalid or too large.');
   const normalized = body.replace(/\r?\n[ \t]/gu, '');
-  const blocks = normalized.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/giu) ?? [];
-  const output: unknown[] = [];
-  for (const block of blocks) {
-    const fields = parseIcsProperties(block);
+  // Cut before each entry, so one that never ends cannot swallow the one after it.
+  const blocks = normalized.split(/(?=^BEGIN:VEVENT\b)/imu).slice(1);
+  const complete = /^\s*BEGIN:VCALENDAR\b[\s\S]*END:VCALENDAR\b/iu.test(body);
+  return readFeed('BLS calendar', complete, blocks, now, (raw: string) => {
+    const end = raw.search(/^END:VEVENT\b/imu);
+    const fields = parseIcsProperties(end < 0 ? raw : raw.slice(0, end));
     const summary = fields.get('SUMMARY')?.value;
     const uid = fields.get('UID')?.value;
     const start = fields.get('DTSTART');
-    if (!summary || !uid || !start) continue;
+    if (end < 0) return { id: uid, reason: 'INCOMPLETE_ENTRY' };
+    if (!uid) return { reason: 'MISSING_ID' };
+    if (!summary) return { id: uid, reason: 'MISSING_TITLE' };
+    if (!start) return { id: uid, reason: 'MISSING_DATE' };
     const tz =
       /(?:^|;)TZID=([^;]+)/iu.exec(start.params)?.[1]?.replace(/^"|"$/gu, '') ?? 'America/New_York';
     const scheduled = parseIcsInstant(start.value, tz);
-    if (!scheduled) continue;
+    if (!scheduled) return { id: uid, reason: 'INVALID_DATE' };
     const url =
       safeHttpsUrl(fields.get('URL')?.value, 'bls.gov') ?? PUBLIC_OFFICIAL_FEEDS.blsCalendar;
     const sourceUpdatedRaw = fields.get('LAST-MODIFIED')?.value ?? fields.get('DTSTAMP')?.value;
@@ -207,7 +305,7 @@ export function parseBlsCalendarEvents(body: string, now: Date): unknown[] {
       firstSeenAt: now.toISOString(),
       dataClass: 'PUBLIC_EXTERNAL',
     };
-    output.push({
+    const envelope = {
       observation,
       event: {
         category: 'MACRO',
@@ -223,16 +321,13 @@ export function parseBlsCalendarEvents(body: string, now: Date): unknown[] {
         geographies: ['United States'],
         assetIdsForFingerprint: [],
       },
-    });
-  }
-  assertReadableFeed(
-    'BLS calendar',
-    /^\s*BEGIN:VCALENDAR\b[\s\S]*END:VCALENDAR\b/iu.test(body),
-    blocks.length,
-    output.length,
-  );
-  return output;
+    };
+    return { id: uid, envelope };
+  });
 }
+
+export const parseBlsCalendarEvents = (body: string, now: Date): unknown[] =>
+  readBlsCalendar(body, now).items;
 
 function decodeXml(value: string): string {
   const noCdata = value.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/u, '$1');
@@ -259,18 +354,26 @@ function xmlTag(item: string, tag: 'title' | 'link' | 'guid' | 'pubDate'): strin
   return match ? decodeXml(match[1]!) : null;
 }
 
-export function parseFederalReserveMonetaryRss(body: string, now: Date): unknown[] {
+export function readFederalReserveRss(body: string, now: Date): FeedReading {
   if (body.length > 2_000_000 || /<!DOCTYPE|<!ENTITY/iu.test(body))
-    throw new Error('Federal Reserve RSS payload is invalid or too large.');
-  const items = body.match(/<item\b[\s\S]*?<\/item>/giu) ?? [];
-  const output: unknown[] = [];
-  for (const item of items) {
+    throw new FeedInvalidError('Federal Reserve RSS payload is invalid or too large.');
+  const entries = body.split(/(?=<item\b)/iu).slice(1);
+  const complete = /<rss\b[\s\S]*<\/rss\s*>/iu.test(body);
+  return readFeed('Federal Reserve RSS', complete, entries, now, (raw: string) => {
+    const end = raw.search(/<\/item\s*>/iu);
+    const item = end < 0 ? raw : raw.slice(0, end);
     const title = xmlTag(item, 'title');
-    const url = safeHttpsUrl(xmlTag(item, 'link'), 'federalreserve.gov');
-    const guid = xmlTag(item, 'guid') ?? url;
+    const link = xmlTag(item, 'link');
+    const url = safeHttpsUrl(link, 'federalreserve.gov');
+    const guid = xmlTag(item, 'guid') || url;
     const pubDate = xmlTag(item, 'pubDate');
     const published = pubDate ? new Date(pubDate) : null;
-    if (!title || !url || !guid || !published || !Number.isFinite(published.getTime())) continue;
+    const id = guid ?? link;
+    if (end < 0) return { id, reason: 'INCOMPLETE_ENTRY' };
+    if (!title) return { id, reason: 'MISSING_TITLE' };
+    if (!url || !guid) return { id, reason: 'INVALID_LINK' };
+    if (!published) return { id, reason: 'MISSING_DATE' };
+    if (!Number.isFinite(published.getTime())) return { id, reason: 'INVALID_DATE' };
     const publishedAt = published.toISOString();
     const sourceEventId = guid.slice(0, 240);
     const observation: SourceObservationInput = {
@@ -288,7 +391,7 @@ export function parseFederalReserveMonetaryRss(body: string, now: Date): unknown
       firstSeenAt: now.toISOString(),
       dataClass: 'PUBLIC_EXTERNAL',
     };
-    output.push({
+    const envelope = {
       observation,
       event: {
         category: 'MACRO',
@@ -308,16 +411,13 @@ export function parseFederalReserveMonetaryRss(body: string, now: Date): unknown
         geographies: ['United States'],
         assetIdsForFingerprint: [],
       },
-    });
-  }
-  assertReadableFeed(
-    'Federal Reserve RSS',
-    /<rss\b[\s\S]*<\/rss\s*>/iu.test(body),
-    items.length,
-    output.length,
-  );
-  return output;
+    };
+    return { id, envelope };
+  });
 }
+
+export const parseFederalReserveMonetaryRss = (body: string, now: Date): unknown[] =>
+  readFederalReserveRss(body, now).items;
 
 const usgsFeatureSchema = z
   .object({
@@ -341,20 +441,31 @@ const usgsFeatureSchema = z
   })
   .passthrough();
 
-export function parseUsgsSignificantEarthquakes(body: string, now: Date): unknown[] {
+export function readUsgsEarthquakes(body: string, now: Date): FeedReading {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    throw new FeedInvalidError('USGS answer is not JSON.');
+  }
   const parsed = z
     .object({
       type: z.literal('FeatureCollection'),
       features: z.array(z.unknown()).max(10_000),
     })
     .passthrough()
-    .parse(JSON.parse(body));
-  const output: unknown[] = [];
-  for (const raw of parsed.features) {
-    const feature = usgsFeatureSchema.parse(raw);
+    .safeParse(json);
+  if (!parsed.success) throw new FeedInvalidError('USGS answer is not a list of earthquakes.');
+  return readFeed('USGS', true, parsed.data.features, now, (raw: unknown) => {
+    const valid = usgsFeatureSchema.safeParse(raw);
+    if (!valid.success) {
+      const id = (raw as { id?: unknown } | null)?.id;
+      return { id: typeof id === 'string' ? id : null, reason: 'INVALID_FIELD' };
+    }
+    const feature = valid.data;
     const p = feature.properties;
     const url = safeHttpsUrl(p.url, 'usgs.gov');
-    if (!url) continue;
+    if (!url) return { id: feature.id, reason: 'INVALID_LINK' };
     const longitude = feature.geometry.coordinates[0]!;
     const latitude = feature.geometry.coordinates[1]!;
     const depthKm = feature.geometry.coordinates[2]!;
@@ -392,7 +503,7 @@ export function parseUsgsSignificantEarthquakes(body: string, now: Date): unknow
       { factType: 'LATITUDE', subject: 'Epicentre', valueText: String(latitude) },
       { factType: 'DEPTH_KM', subject: 'Epicentre', valueText: String(depthKm) },
     ];
-    output.push({
+    const envelope = {
       observation,
       event: {
         category: 'NATURAL_HAZARD',
@@ -406,10 +517,13 @@ export function parseUsgsSignificantEarthquakes(body: string, now: Date): unknow
         geographies: p.place ? [p.place] : [],
         assetIdsForFingerprint: [],
       },
-    });
-  }
-  return output;
+    };
+    return { id: feature.id, envelope };
+  });
 }
+
+export const parseUsgsSignificantEarthquakes = (body: string, now: Date): unknown[] =>
+  readUsgsEarthquakes(body, now).items;
 
 async function sourceBatch(
   fetchImpl: FetchLike,
@@ -418,18 +532,21 @@ async function sourceBatch(
   limit: number,
   signal: AbortSignal,
   maxBytes: number,
-  parse: (body: string, now: Date) => unknown[],
+  read: (body: string, now: Date) => FeedReading,
   now: Date,
+  timeoutMs: number,
 ) {
-  const body = await fetchBounded(fetchImpl, url, signal, maxBytes);
-  return page(parse(body, now), cursor, limit);
+  const body = await fetchBounded(fetchImpl, url, signal, maxBytes, timeoutMs);
+  const { items, ...feed } = read(body, now);
+  return { ...page(items, cursor, limit), feed };
 }
 
 /** Public-information adapters. The durable handler checks owner-enabled source + rights before fetch. */
 export function createPublicOfficialFundamentalAdapters(
-  options: { fetchImpl?: FetchLike } = {},
+  options: { fetchImpl?: FetchLike; timeoutMs?: number } = {},
 ): FundamentalEventAdapter[] {
   const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15_000;
   return [
     {
       sourceId: BLS_SOURCE,
@@ -443,8 +560,9 @@ export function createPublicOfficialFundamentalAdapters(
           limit,
           signal,
           2_000_000,
-          parseBlsCalendarEvents,
+          readBlsCalendar,
           now,
+          timeoutMs,
         );
       },
     },
@@ -460,8 +578,9 @@ export function createPublicOfficialFundamentalAdapters(
           limit,
           signal,
           2_000_000,
-          parseFederalReserveMonetaryRss,
+          readFederalReserveRss,
           now,
+          timeoutMs,
         );
       },
     },
@@ -477,8 +596,9 @@ export function createPublicOfficialFundamentalAdapters(
           limit,
           signal,
           4_000_000,
-          parseUsgsSignificantEarthquakes,
+          readUsgsEarthquakes,
           now,
+          timeoutMs,
         );
       },
     },

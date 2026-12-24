@@ -35,6 +35,7 @@ const INGESTION_TABLES = [
   'intel_source_observations',
   'job_kind_stats',
   'jobs',
+  'pipeline_checkpoints', // the last scan of each source; only rows named fundamental:<source>
 ];
 
 describe('fundamental event job, wired as in the application', () => {
@@ -258,7 +259,7 @@ describe('fundamental event job, wired as in the application', () => {
       run_after: new Date(clock.getTime() + 5_000),
     });
     expect((await opsStatus(t.db, clock)).errorCategories).toContainEqual(
-      expect.objectContaining({ kind: K, category: 'Error' }),
+      expect.objectContaining({ kind: K, category: 'FeedUnavailableError' }),
     );
     answer = () => new Response(fedFeed('Delivered by the retry'));
     expect(await work()).toMatchObject({ claimed: 0 }); // not before its time
@@ -335,7 +336,11 @@ describe('fundamental event job, wired as in the application', () => {
       expect(j.last_error).toMatch(reason);
     }
     expect(fetched).toEqual([]);
-    expect(changedTables(before, await tableSnapshot(owner))).toEqual(['job_kind_stats', 'jobs']);
+    expect(changedTables(before, await tableSnapshot(owner))).toEqual([
+      'job_kind_stats',
+      'jobs',
+      'pipeline_checkpoints',
+    ]);
   });
 
   it('a source that was switched off is not asked, and its job does not count as done', async () => {
@@ -412,7 +417,17 @@ describe('fundamental event job, wired as in the application', () => {
       (await owner.query('SELECT count(*)::int AS n FROM fills')).rows[0]!.n as number;
     expect(await trades()).toBeGreaterThan(0);
 
-    const [tables, queued] = [await tableSnapshot(owner), await others()];
+    const checkpoints = async () =>
+      (
+        await owner.query(
+          `SELECT c::text FROM pipeline_checkpoints c WHERE name NOT LIKE 'fundamental:%' ORDER BY name`,
+        )
+      ).rows;
+    const [tables, queued, pipeline] = [
+      await tableSnapshot(owner),
+      await others(),
+      await checkpoints(),
+    ];
     // Titles that name a market the user holds must stay words.
     answer = (source) =>
       new Response(
@@ -425,6 +440,7 @@ describe('fundamental event job, wired as in the application', () => {
     expect(await stored('SELL mock-arvenia-election-2027 yes now')).toHaveLength(1);
     expect(changedTables(tables, await tableSnapshot(owner))).toEqual(INGESTION_TABLES);
     expect(await others()).toEqual(queued);
+    expect(await checkpoints()).toEqual(pipeline);
     await owner.query(
       `UPDATE jobs SET status = 'DEAD' WHERE kind = ANY ($1) AND status = 'QUEUED'`,
       [waiting],

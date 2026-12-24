@@ -34,7 +34,31 @@ Attribution / handling:
 
 All feed responses are byte-bounded, parsed into an allowlisted structure and paginated in batches of at most 50 items. Raw calendar, RSS, GeoJSON documents, RSS descriptions, arbitrary payloads and external imagery are not persisted.
 
-An answer that is not a complete feed, or whose entries can all not be read, is a failed scan: it is retried and then stays in the queue as a dead job with its reason. It never counts as a source without news. A single entry without a usable title, address or date is still left out without a message, as long as others can be read.
+### How a scan ends
+
+| Outcome | Meaning | Job |
+| --- | --- | --- |
+| `PROCESSED` | every entry was read | succeeded |
+| `PARTIAL` | some entries could not be read; the others are stored | succeeded, with a warning |
+| `EMPTY` | a complete feed without entries | succeeded |
+| `UNAVAILABLE` | no connection, no answer within 15 seconds, or an HTTP error | retried |
+| `INVALID` | an answer that is not a complete feed, or of which no entry can be read | retried |
+| `FAILED` | not the fault of the source: the database, a missing permission, a source that is switched off | retried, or dead if it can never succeed |
+
+An entry that cannot be read is named in one structured warning per scan (`fundamentalScan`: source, job, number of entries, and for at most 20 of them the position, a shortened ID and the reason: `INCOMPLETE_ENTRY`, `MISSING_ID`, `MISSING_TITLE`, `MISSING_DATE`, `INVALID_DATE`, `FUTURE_DATE`, `INVALID_LINK`, `INVALID_FIELD`). Its content is not logged; of an ID that is a link only host and path are, without user, password and query. Dates that do not exist (30 February, 25 o'clock, an unknown time zone) count as unreadable; before, they were moved to another day.
+
+`admin:jobs status` and the internal operations status list the last scan of each source under `fundamentalSources`: outcome, readable and unreadable entries, failed attempts in a row, last success. It is kept in `pipeline_checkpoints` as `fundamental:<source>`; no migration is needed.
+
+### Outages
+
+One job tries five times with growing pauses (5, 10, 20, 40 seconds). Until December 2026 the chain of scans ended there, after about 75 seconds, until an operator started it again. Now every scheduler tick (API and worker) also starts the latest failed scan of a source again, after 5, 10, 20, 40 and then every 60 minutes:
+
+- in the same row (`requeue_count`), so an outage of any length adds no jobs, and only while no other scan of that source waits or runs;
+- from the beginning of the feed, because it may have changed; what is already stored is recognised and not stored twice;
+- never for a job that failed permanently (unknown source, wrong payload) and never for a source that is switched off. These stay dead for `admin:jobs dead`. A source that is switched on again continues by itself;
+- never for a source that nobody has started. There is still no automatic activation.
+
+Between two rounds the job is dead and visible as such. If a second chain appears for one source (a scan started by hand, a dead job retried by an operator), it ends as soon as another scan is waiting. The queues of the sources are separate, so one that fails does not delay the others.
 
 ## Queue scheduling correction
 
