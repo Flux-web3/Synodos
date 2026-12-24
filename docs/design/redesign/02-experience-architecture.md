@@ -30,7 +30,7 @@ The finished redesign was re-audited with a populated account (5 forecasts, 4 pa
 | # | Problem | Severity | Resolution |
 | --- | --- | --- | --- |
 | R1 | A list that failed to load also said it was empty ("No events match") | High | Failures show the error and **Try again**, never an empty message |
-| R2 | On phones, tables hid columns or broke dates one word per line | High | Each row becomes a block of labelled values |
+| R2 | On phones, tables hid columns or broke dates one word per line | High | Each row becomes a block of labelled values. Two Model & signals tables were missed at first: see R12 |
 | R3 | Unknown addresses got an unstyled page, partly blocked by our own security policy; missing records were dead ends | High | Styled 404 and error pages; "Market not found" with a link to the list |
 | R4 | Internal codes used as copy (`USER_ESTIMATE`, `MAX_LOSS_LIMIT`, `140580 min`) | High | Plain words everywhere; the code stays beneath where a report is an audit record |
 | R5 | Ask prices did not say which side; ask and midpoint shared one line in the trade report | High | "Market ask, NO"; midpoint on its own line, marked "not a price you can trade" |
@@ -40,6 +40,7 @@ The finished redesign was re-audited with a populated account (5 forecasts, 4 pa
 | R9 | Reasons for "No trade" and publication gates squeezed into slivers | Medium | Reasons sit on their own line |
 | R10 | Disabled buttons did not say why | Medium | Paper exit and browser notifications explain what is missing |
 | R11 | Link targets of 21 px; chart axis titles and dates colliding | Medium | At least 24 px; axis text spaced and shortened on narrow screens |
+| R12 | Found in the final review: on phones, the Model & signals score and reliability tables still hid columns, including Observed YES. They only appear once forecasts are scored, so the audit account never showed them | Medium | Labelled blocks, with mean forecast and Observed YES side by side; tested with filled tables at five widths in both themes |
 
 ## Information architecture
 

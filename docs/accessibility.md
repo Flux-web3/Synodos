@@ -60,14 +60,14 @@ Already correct, and now asserted:
 
 | Finding | WCAG | Fix | Regression test (`shell.spec.ts` unless stated) |
 | --- | --- | --- | --- |
-| Phone tables pushed columns out of view | 1.4.10 | Rows become labelled blocks at 720 px and below. CSS removes table semantics when it changes `display`, so `TableScroll` sets the ARIA table roles itself | `phone (390px / 320px): every column…` |
+| Phone tables pushed columns out of view, last of all two on Model & signals | 1.4.10 | Rows become labelled blocks at 720 px and below. CSS removes table semantics when it changes `display`, so `TableScroll` sets the ARIA table roles itself | `phone (390px / 320px): every column…`; `accessibility.spec.ts`: `Model & signals with scores…` |
 | Default 404 page relied on blocked inline styles; missing records offered no way on | 3.3.1 | `not-found.tsx`; `LoadFailure` keeps an h1, announces the problem and links to the list | `an unknown address…`, `a missing record…` |
 | A failed list also announced that it was empty | 3.3.1 | `EmptyState unless={error}`, with **Try again** | `a list that fails to load…` |
 | Links of 21 to 23 px in lists and card headers | 2.5.8 | At least 24 px | Checked by script; axe `target-size` covers part of it |
 | Detail pages were never scanned in dark on a phone, or at tablet width | — | Scanned with an overflow check | `accessibility.spec.ts`: `detail pages at 390px, dark`, `820px, light` |
 
 ## Automated evidence
-- **Suite:** `apps/web/e2e/accessibility.spec.ts`, 11 tests. It runs in CI in the `web e2e` job.
+- **Suite:** `apps/web/e2e/accessibility.spec.ts`, 12 tests. It runs in CI in the `web e2e` job.
 - **Results:** passed, and stable across 3 local runs (7 + 14 runs).
 - **Mutation checks:** MD1–MD7. See [build4-hardening.md](build4-hardening.md).
 

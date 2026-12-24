@@ -605,3 +605,7 @@ flow. No API, database or business-rule change. Research, decisions, status and 
 failed lists that read as empty, phone tables that hid columns, dead-end "not found" pages and internal codes used as copy.
 Frontend, tests and docs only. Findings: [design/redesign/02](design/redesign/02-experience-architecture.md#second-audit-24-december-2026);
 results: [design/redesign/04](design/redesign/04-implementation-handoff.md#qa-evidence).
+
+**Final review and closeout (24 Dec 2026).** A review from a clean clone found two Model & signals tables that still hid
+columns on phones; both are fixed and tested. The strict current-page assertion is back, and the handoff now lists every
+changed test, all three browser modes and the failing Vercel previews. The redesign is closed and awaits owner review.
