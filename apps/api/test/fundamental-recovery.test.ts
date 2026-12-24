@@ -243,8 +243,9 @@ describe('recovery of official source scans', () => {
       const second = requeueFailedScans(t.db, new Date(clock.getTime() + 120 * MIN));
       await vi.waitFor(async () =>
         expect(
+          // As the role that waits: another one that is no superuser may not see this.
           (
-            await owner.query(
+            await t.db.query(
               `SELECT count(*)::int AS n FROM pg_stat_activity
                 WHERE datname = current_database() AND wait_event_type = 'Lock'`,
             )
@@ -254,6 +255,7 @@ describe('recovery of official source scans', () => {
       await first.query('COMMIT');
       expect(await second).toBe(0);
     } finally {
+      await first.query('ROLLBACK'); // only after a failure is there anything left to undo
       first.release();
     }
     expect(await jobs(FED)).toMatchObject([{ status: 'QUEUED', requeue_count: 1 }]);
