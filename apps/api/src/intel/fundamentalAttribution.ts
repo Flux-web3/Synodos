@@ -1,5 +1,6 @@
 import type { Db } from '../db/pool';
 import { withSnapshot } from '../db/pool';
+import { OFFICIAL_SOURCE_CLASSES, OWN_STATEMENTS } from './fundamentalEvents';
 
 export type AttributionTiming =
   | 'SCANNER_KNOWN_BEFORE_MOVE'
@@ -198,8 +199,8 @@ export function hasPreMoveConfidenceEvidence(
   if (sourceConfidence === 'PRIMARY_CONFIRMED') {
     return available.some(
       (item) =>
-        ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(item.sourceClass) &&
-        item.lineageType === 'ORIGINATES',
+        OFFICIAL_SOURCE_CLASSES.includes(item.sourceClass) &&
+        OWN_STATEMENTS.includes(item.lineageType),
     );
   }
   if (sourceConfidence === 'INDEPENDENTLY_CORROBORATED') {

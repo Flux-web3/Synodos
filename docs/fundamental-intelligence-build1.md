@@ -47,9 +47,11 @@ A source observation records:
 - event, publication, source-update, first-seen and ingestion timestamps;
 - source rights version and data class.
 
-A canonical event is versioned. Source observations are linked to each version with lineage labels such as origin, syndicated copy, independent corroboration, update, correction or retraction. Syndicated copies do not increase the independent-source count. A primary-origin observation from a source classified as OFFICIAL_PRIMARY yields PRIMARY_CONFIRMED; otherwise at least two distinct origin/independent source IDs are required for independently corroborated classification.
+A canonical event is versioned. Source observations are linked to each version with lineage labels such as origin, syndicated copy, independent corroboration, update, correction or retraction. Syndicated copies do not increase the independent-source count. A statement of an official source (OFFICIAL_PRIMARY, MACRO_OFFICIAL, HAZARD_OFFICIAL) about its own event, whether its first one, an update, a correction or a retraction, yields PRIMARY_CONFIRMED; otherwise at least two distinct origin/independent source IDs are required for independently corroborated classification.
 
 The canonical key is versioned and combines normalized title, event category, UTC event day and verified canonical asset IDs. It is a deterministic grouping key, not a claim that semantic duplicate detection is solved. Ambiguous cases must be reviewed rather than automatically merged.
+
+The key finds an event the first time it is reported. After that, an entry of an **official** source is recognised by the ID the source gives it, so a corrected title or date is a new version of the same event and not a second event. See [Build 3, corrections](fundamental-intelligence-build3.md#corrections-by-the-source).
 
 Coin identity uses a canonical asset ID and, where available, chain/network plus contract address. Ticker matches alone are insufficient for a high-confidence asset link. Only assets whose identity status is VERIFIED can receive event-to-asset links. Each link records a mechanism and source observations supporting the exact event version.
 

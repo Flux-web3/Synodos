@@ -77,6 +77,8 @@ export const eventEnvelopeSchema = z
   .object({
     observation: sourceObservationInputSchema,
     event: eventCandidateSchema,
+    /** Set when the feed gives the ID of this entry to another entry too: then it does not identify the event. */
+    sharedEntryId: z.literal(true).optional(),
   })
   .strict();
 
@@ -456,7 +458,10 @@ export function createFundamentalEventHandlers(
         },
         ctx.now(),
         ctx.fence,
+        { sourceEntry: envelope.sharedEntryId !== true },
       );
+      const evidence = event.evidenceObservationId;
+      if (evidence === null) return; // an older state of the entry: it says nothing about the event as it is
       for (const link of assetLinks ?? []) {
         await writeEventAssetLink(
           tx,
@@ -464,7 +469,7 @@ export function createFundamentalEventHandlers(
             eventId: event.eventId,
             eventVersion: event.version,
             ...link,
-            evidenceObservationIds: [observation.observationId],
+            evidenceObservationIds: [evidence],
           },
           ctx.now(),
           ctx.fence,

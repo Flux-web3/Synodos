@@ -45,6 +45,13 @@ export const SOURCE_LINEAGE_TYPES = [
   'CORRECTS',
   'RETRACTS',
 ] as const;
+/** What an official source says about an event of its own: that there is one, and every later change of it. */
+export const OWN_STATEMENTS: readonly string[] = ['ORIGINATES', 'UPDATES', 'CORRECTS', 'RETRACTS'];
+export const OFFICIAL_SOURCE_CLASSES: readonly string[] = [
+  'OFFICIAL_PRIMARY',
+  'MACRO_OFFICIAL',
+  'HAZARD_OFFICIAL',
+];
 
 const HASH = /^[a-f0-9]{64}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
@@ -570,7 +577,13 @@ export function canonicalEventFingerprint(input: {
   );
 }
 
-type EventSourceRow = { observation_id: string; source_id: string; source_class: string };
+type EventSourceRow = {
+  observation_id: string;
+  source_id: string;
+  source_class: string;
+  source_event_id: string;
+  source_updated_at: Date | null;
+};
 type EventLineageInput = {
   observationId: string;
   lineageType: (typeof SOURCE_LINEAGE_TYPES)[number];
@@ -593,8 +606,8 @@ function confidenceFromLineage(
     if (item.lineageType === 'ORIGINATES' || item.lineageType === 'INDEPENDENT_CORROBORATION')
       independent.add(source.source_id);
     if (
-      ['OFFICIAL_PRIMARY', 'MACRO_OFFICIAL', 'HAZARD_OFFICIAL'].includes(source.source_class) &&
-      item.lineageType === 'ORIGINATES'
+      OFFICIAL_SOURCE_CLASSES.includes(source.source_class) &&
+      OWN_STATEMENTS.includes(item.lineageType)
     )
       primaryOrigin = true;
   }
@@ -604,17 +617,190 @@ function confidenceFromLineage(
   return 'UNVERIFIED';
 }
 
+/** What a version of an event says, apart from who said it. */
+const statementOf = (v: {
+  category: string;
+  status: string;
+  severity: string;
+  title: string;
+  summary: string | null;
+  eventOccurredAt: string | Date | null;
+  timePrecision: string;
+  facts: readonly { factType: string; subject: string; valueText: string }[];
+  geographies: readonly string[];
+}) => {
+  const { category, title, summary, timePrecision, geographies, status, severity } = v;
+  const content = stableJson({
+    category,
+    title,
+    summary,
+    timePrecision,
+    geographies,
+    eventOccurredAt: v.eventOccurredAt ? new Date(v.eventOccurredAt).toISOString() : null,
+    facts: v.facts.map(({ factType, subject, valueText }) => ({ factType, subject, valueText })),
+  });
+  return { content, all: stableJson({ content, status, severity }) };
+};
+
+type VersionRow = {
+  version: number;
+  content_sha256: string;
+  category: string;
+  status: string;
+  severity: string;
+  title: string;
+  summary: string | null;
+  eventOccurredAt: Date | null;
+  timePrecision: string;
+  facts: { factType: string; subject: string; valueText: string }[];
+  geographies: string[];
+};
+const VERSION_COLUMNS =
+  'version, content_sha256, category, status, severity, title, summary, facts, geographies, ' +
+  'event_occurred_at AS "eventOccurredAt", time_precision AS "timePrecision"';
+
+/** Serialises the versions of one event. Always taken after the lock of a canonical key, never before one. */
+async function lockEvent(tx: Queryable, eventId: string): Promise<void> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event-id:' || $1, 0))", [
+    eventId,
+  ]);
+}
+
+async function versionOf(
+  tx: Queryable,
+  eventId: string,
+  version: number | null = null,
+): Promise<VersionRow | null> {
+  const { rows } = await tx.query<VersionRow>(
+    `SELECT ${VERSION_COLUMNS} FROM intel_event_versions
+      WHERE event_id = $1 AND ($2::int IS NULL OR version = $2) ORDER BY version DESC LIMIT 1`,
+    [eventId, version],
+  );
+  return rows[0] ?? null;
+}
+
+const keyOf = (v: VersionRow, assetIds: readonly string[]) =>
+  canonicalEventFingerprint({
+    category: v.category,
+    title: v.title,
+    eventOccurredAt: v.eventOccurredAt?.toISOString() ?? null,
+    assetIds,
+  });
+
+/**
+ * The event that an entry of an official source is about, found by the ID the source gives that entry and not
+ * by its wording: a corrected title or date is then a new version of the same event.
+ *
+ * Null when the ID does not name exactly one event: never seen, several events under one ID, or several entries
+ * of this source in one event. Nothing is guessed then; title, day and coins decide, as for any other source.
+ */
+async function eventOfSourceEntry(
+  tx: Queryable,
+  entry: EventSourceRow,
+  canonicalKey: string | null,
+  assetIds: readonly string[],
+): Promise<string | null> {
+  if (!OFFICIAL_SOURCE_CLASSES.includes(entry.source_class)) return null;
+  const { rows } = await tx.query<{ event_id: string }>(
+    `SELECT DISTINCT eo.event_id::text AS event_id
+       FROM intel_source_observations o JOIN intel_event_observations eo USING (observation_id)
+      WHERE o.source_id = $1 AND o.source_event_id = $2 ORDER BY 1`,
+    [entry.source_id, entry.source_event_id],
+  );
+  if (rows.length > 1) {
+    for (const { event_id } of rows) {
+      const latest = await versionOf(tx, event_id);
+      if (latest && canonicalKey !== null && keyOf(latest, assetIds) === canonicalKey)
+        return event_id;
+    }
+    return null;
+  }
+  if (!rows[0]) return null;
+  const others = await tx.query(
+    `SELECT 1 FROM intel_event_observations eo JOIN intel_source_observations o USING (observation_id)
+      WHERE eo.event_id = $1 AND o.source_id = $2 AND o.source_event_id <> $3 LIMIT 1`,
+    [rows[0].event_id, entry.source_id, entry.source_event_id],
+  );
+  return others.rows.length > 0 ? null : rows[0].event_id;
+}
+
+/**
+ * The event with this title, day and coins: the one created under the key, unless a correction has moved it to
+ * another title or day since; else one that a correction has moved to it; else a new one.
+ */
+async function eventOfKey(
+  tx: Queryable,
+  key: string,
+  assetIds: readonly string[],
+  category: string,
+  observationIds: readonly string[],
+): Promise<string> {
+  let createKey = key;
+  for (;;) {
+    const { rows } = await tx.query<{ event_id: string }>(
+      "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1",
+      [createKey],
+    );
+    if (!rows[0]) break;
+    const eventId = rows[0].event_id;
+    await lockEvent(tx, eventId);
+    const latest = await versionOf(tx, eventId);
+    if (!latest || keyOf(latest, assetIds) === key) return eventId;
+    // Told again exactly what was told before the correction: nothing new, and no event of its own.
+    const known = await tx.query(
+      'SELECT 1 FROM intel_event_observations WHERE event_id = $1 AND observation_id = ANY ($2::uuid[]) LIMIT 1',
+      [eventId, observationIds],
+    );
+    if (known.rows.length > 0) return eventId;
+    // The key belongs to an event that is something else now. Whoever still reports this one reports another.
+    createKey = sha256(stableJson({ version: 'event-key-v1', key, after: eventId }));
+  }
+  const moved = await tx.query<{ event_id: string; canonical_key: string }>(
+    `SELECT e.event_id::text, e.canonical_key FROM intel_events e
+      WHERE EXISTS (SELECT 1 FROM intel_event_versions v WHERE v.event_id = e.event_id AND v.category = $1)
+        AND EXISTS (SELECT 1 FROM intel_event_observations eo WHERE eo.event_id = e.event_id
+                       AND eo.lineage_type IN ('CORRECTS', 'RETRACTS'))
+      ORDER BY e.created_at, e.event_id`,
+    [category],
+  );
+  for (const e of moved.rows) {
+    const first = await versionOf(tx, e.event_id, 1);
+    // The key holds the coins of the event: they are the same only if its first version gives that key.
+    if (!first || keyOf(first, assetIds) !== e.canonical_key) continue;
+    await lockEvent(tx, e.event_id);
+    const latest = await versionOf(tx, e.event_id);
+    if (latest && keyOf(latest, assetIds) === key) return e.event_id;
+  }
+  const eventId = randomUUID();
+  await tx.query(
+    "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1')",
+    [eventId, createKey],
+  );
+  await lockEvent(tx, eventId);
+  return eventId;
+}
+
+/**
+ * Writes one statement about an event as a version of it. Versions are only ever added.
+ *
+ * With `sourceEntry`, the single observation is an entry of a feed whose ID the source keeps when it corrects
+ * the entry. The correction is then the next version of the same event, whatever has changed; an older state of
+ * the entry that arrives late is not one. `evidenceObservationId` is the observation that supports `version`,
+ * or null if the entry changes nothing because it is out of date.
+ */
 export async function writeCanonicalEvent(
   tx: Queryable,
   rawInput: CanonicalEventInput,
   now: Date,
   fence?: (tx: Queryable) => Promise<void>,
+  options: { sourceEntry?: boolean } = {},
 ): Promise<{
   eventId: string;
   version: number;
   duplicateVersion: boolean;
   canonicalKey: string;
   sourceConfidence: string;
+  evidenceObservationId: string | null;
 }> {
   const input = eventInputSchema.parse(rawInput);
   const sourceObservationIds = [
@@ -632,11 +818,6 @@ export async function writeCanonicalEvent(
     eventOccurredAt: input.eventOccurredAt ?? null,
     assetIds: input.assetIdsForFingerprint,
   });
-  if (!canonicalKey)
-    throw new FundamentalEventError(
-      'INSUFFICIENT_CANONICAL_IDENTITY',
-      'A canonical event needs an event date or resolved asset identity.',
-    );
   const factObservationIds = new Set(input.facts.map((fact) => fact.observationId));
   if ([...factObservationIds].some((id) => !sourceObservationIds.includes(id))) {
     throw new FundamentalEventError(
@@ -647,7 +828,7 @@ export async function writeCanonicalEvent(
 
   const observed = await tx.query<EventSourceRow>(
     [
-      'SELECT o.observation_id::text, o.source_id, s.source_class',
+      'SELECT o.observation_id::text, o.source_id, s.source_class, o.source_event_id, o.source_updated_at',
       '  FROM intel_source_observations o',
       '  JOIN intel_content_sources s ON s.source_id = o.source_id',
       ' WHERE o.observation_id = ANY ($1::uuid[]) ORDER BY o.source_id, o.observation_id',
@@ -668,16 +849,6 @@ export async function writeCanonicalEvent(
     await assertSourceEnabled(tx, sourceId);
     assertRightsPolicyCurrent(await currentSourceRights(tx, sourceId), now, 'DERIVE');
   }
-  const sourceConfidence = confidenceFromLineage(observed.rows, input.sourceObservations);
-  if (
-    input.status === 'CORROBORATED' &&
-    !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)
-  ) {
-    throw new FundamentalEventError(
-      'CORROBORATION_NOT_INDEPENDENT',
-      'A corroborated event requires independent sources or an official primary origin.',
-    );
-  }
   for (const assetId of input.assetIdsForFingerprint) {
     const asset = await tx.query<{ identity_status: string }>(
       'SELECT identity_status FROM intel_assets WHERE asset_id = $1',
@@ -691,27 +862,98 @@ export async function writeCanonicalEvent(
     }
   }
 
-  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [
-    canonicalKey,
-  ]);
-  await fence?.(tx);
-  const candidateId = randomUUID();
-  await tx.query(
-    "INSERT INTO intel_events (event_id, canonical_key, canonical_key_version) VALUES ($1, $2, 'event-key-v1') ON CONFLICT (canonical_key_version, canonical_key) DO NOTHING",
-    [candidateId, canonicalKey],
-  );
-  // Writers of one event are serialised by the advisory lock above; a row lock would need UPDATE.
-  const found = await tx.query<{ event_id: string }>(
-    "SELECT event_id::text FROM intel_events WHERE canonical_key_version = 'event-key-v1' AND canonical_key = $1",
-    [canonicalKey],
-  );
-  const eventId = found.rows[0]?.event_id;
-  if (!eventId)
+  // The source rights are locked: no other entry of these sources can be written at the same time.
+  const entry = options.sourceEntry && observed.rows.length === 1 ? observed.rows[0]! : null;
+  const own = entry
+    ? await eventOfSourceEntry(tx, entry, canonicalKey, input.assetIdsForFingerprint)
+    : null;
+  if (!own && !canonicalKey)
     throw new FundamentalEventError(
-      'EVENT_WRITE_FAILED',
-      'Canonical event identity could not be created.',
+      'INSUFFICIENT_CANONICAL_IDENTITY',
+      'A canonical event needs an event date or resolved asset identity.',
     );
+  if (canonicalKey)
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('intel-event:' || $1, 0))", [
+      canonicalKey,
+    ]);
+  await fence?.(tx);
+  const eventId =
+    own ??
+    (await eventOfKey(
+      tx,
+      canonicalKey!,
+      input.assetIdsForFingerprint,
+      input.category,
+      sourceObservationIds,
+    ));
+  await lockEvent(tx, eventId);
+  const identity = await tx.query<{ canonical_key: string }>(
+    'SELECT canonical_key FROM intel_events WHERE event_id = $1',
+    [eventId],
+  );
+  const answer = async (version: number, evidenceObservationId: string | null) => {
+    const { rows } = await tx.query<{ source_confidence: string }>(
+      'SELECT source_confidence FROM intel_event_versions WHERE event_id = $1 AND version = $2',
+      [eventId, version],
+    );
+    return {
+      eventId,
+      version,
+      duplicateVersion: true,
+      canonicalKey: identity.rows[0]!.canonical_key,
+      sourceConfidence: rows[0]!.source_confidence,
+      evidenceObservationId,
+    };
+  };
 
+  const latest = await versionOf(tx, eventId);
+  let lineage: EventLineageInput[] = input.sourceObservations;
+  if (own && entry && latest) {
+    const said = await tx.query<{ version: number; observation_id: string }>(
+      `SELECT eo.event_version AS version, eo.observation_id::text
+         FROM intel_event_observations eo JOIN intel_source_observations o USING (observation_id)
+        WHERE eo.event_id = $1 AND o.source_id = $2 AND o.source_event_id = $3
+        ORDER BY eo.event_version DESC, eo.recorded_at, eo.observation_id LIMIT 1`,
+      [eventId, entry.source_id, entry.source_event_id],
+    );
+    const last = said.rows[0]!;
+    const newer = await tx.query(
+      `SELECT 1 FROM intel_source_observations
+        WHERE source_id = $1 AND source_event_id = $2 AND observation_id <> $3 AND source_updated_at > $4 LIMIT 1`,
+      [entry.source_id, entry.source_event_id, entry.observation_id, entry.source_updated_at],
+    );
+    if (newer.rows.length > 0) return answer(latest.version, null); // an older state, delivered late
+    const before = statementOf((await versionOf(tx, eventId, last.version))!);
+    const after = statementOf({
+      ...input,
+      summary: input.summary ?? null,
+      eventOccurredAt: input.eventOccurredAt ?? null,
+    });
+    // The source repeats itself. The observation is kept; that is no new version, even if another source has
+    // changed the event since.
+    if (before.all === after.all) return answer(last.version, last.observation_id);
+    lineage = [
+      {
+        observationId: entry.observation_id,
+        lineageType:
+          input.status === 'RETRACTED'
+            ? 'RETRACTS'
+            : before.content === after.content
+              ? 'UPDATES'
+              : 'CORRECTS',
+      },
+    ];
+  }
+  const sourceConfidence = confidenceFromLineage(observed.rows, lineage);
+  if (
+    input.status === 'CORROBORATED' &&
+    !['INDEPENDENTLY_CORROBORATED', 'PRIMARY_CONFIRMED'].includes(sourceConfidence)
+  ) {
+    throw new FundamentalEventError(
+      'CORROBORATION_NOT_INDEPENDENT',
+      'A corroborated event requires independent sources or an official primary origin.',
+    );
+  }
   const versionContent = {
     category: input.category,
     status: input.status,
@@ -724,16 +966,23 @@ export async function writeCanonicalEvent(
     facts: input.facts,
     geographies: input.geographies,
   };
-  const contentHash = sha256(stableJson(versionContent));
-  const prior = await tx.query<{ version: number; content_sha256: string }>(
-    'SELECT version, content_sha256 FROM intel_event_versions WHERE event_id = $1 ORDER BY version DESC LIMIT 1',
-    [eventId],
-  );
-  let version = Number(prior.rows[0]?.version ?? 0);
-  let duplicateVersion = false;
-  if (prior.rows[0]?.content_sha256 === contentHash) {
-    duplicateVersion = true;
-  } else {
+  let contentHash = sha256(stableJson(versionContent));
+  let version = latest?.version ?? 0;
+  const duplicateVersion = latest?.content_sha256 === contentHash;
+  if (!duplicateVersion) {
+    const same = await tx.query<{ version: number; known: number }>(
+      `SELECT v.version, (SELECT count(*)::int FROM intel_event_observations eo WHERE eo.event_id = v.event_id
+                             AND eo.event_version = v.version AND eo.observation_id = ANY ($3::uuid[])) AS known
+         FROM intel_event_versions v WHERE v.event_id = $1 AND v.content_sha256 = $2`,
+      [eventId, contentHash, sourceObservationIds],
+    );
+    if (same.rows[0]) {
+      // An earlier version told again by the same observations, while others have added versions: nothing new.
+      if (!own && same.rows[0].known === sourceObservationIds.length)
+        return answer(same.rows[0].version, sourceObservationIds[0]!);
+      // The source has gone back to it. That is a new version too, told apart by the one it follows.
+      contentHash = sha256(stableJson({ ...versionContent, follows: version }));
+    }
     version += 1;
     await tx.query(
       [
@@ -758,13 +1007,20 @@ export async function writeCanonicalEvent(
       ],
     );
   }
-  for (const item of input.sourceObservations) {
+  for (const item of lineage) {
     await tx.query(
       'INSERT INTO intel_event_observations (event_id, event_version, observation_id, lineage_type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [eventId, version, item.observationId, item.lineageType],
     );
   }
-  return { eventId, version, duplicateVersion, canonicalKey, sourceConfidence };
+  return {
+    eventId,
+    version,
+    duplicateVersion,
+    canonicalKey: identity.rows[0]!.canonical_key,
+    sourceConfidence,
+    evidenceObservationId: sourceObservationIds[0]!,
+  };
 }
 
 export async function recordCanonicalEvent(

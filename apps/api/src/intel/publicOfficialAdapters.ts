@@ -200,6 +200,12 @@ export interface FeedReading extends FeedSummary {
   items: unknown[];
 }
 
+type Envelope = { observation: SourceObservationInput };
+
+/** The ID of an entry in at most 240 characters. A longer one keeps its start and a hash of the whole. */
+const entryId = (id: string): string =>
+  id.length <= 240 ? id : `${id.slice(0, 175)}:${sha256(id)}`;
+
 /** Reads a feed entry by entry. One that cannot be read is named and left out; the others are kept. */
 function readFeed(
   name: string,
@@ -214,7 +220,7 @@ function readFeed(
 ): FeedReading {
   // As an empty result it would look like a source without news, and nobody would notice that it is lost.
   if (!complete) throw new FeedInvalidError(`${name} answer is not a complete feed.`);
-  const items: unknown[] = [];
+  const items: Envelope[] = [];
   const sample: UnreadableEntry[] = [];
   entries.forEach((entry, index) => {
     const r = read(entry as never);
@@ -229,7 +235,7 @@ function readFeed(
           reason = 'FUTURE_DATE';
       }
     }
-    if (!reason) items.push(r.envelope);
+    if (!reason) items.push(r.envelope as Envelope);
     else if (sample.length < 20)
       sample.push({ entry: entryLabel(`entry ${index + 1}`, r.id), reason });
   });
@@ -237,7 +243,22 @@ function readFeed(
     throw new FeedInvalidError(
       `${name} feed has entries, but none can be read (first: ${sample[0]!.reason}).`,
     );
-  return { items, entries: entries.length, unreadable: entries.length - items.length, sample };
+  const contents = new Map<string, Set<string>>();
+  for (const { observation: o } of items)
+    contents.set(
+      o.sourceEventId,
+      (contents.get(o.sourceEventId) ?? new Set()).add(o.contentSha256),
+    );
+  return {
+    items: items.map((item) =>
+      contents.get(item.observation.sourceEventId)!.size > 1
+        ? { ...item, sharedEntryId: true }
+        : item,
+    ),
+    entries: entries.length,
+    unreadable: entries.length - items.length,
+    sample,
+  };
 }
 
 export function readBlsCalendar(body: string, now: Date): FeedReading {
@@ -269,7 +290,7 @@ export function readBlsCalendar(body: string, now: Date): FeedReading {
       : null;
     const cancelled = fields.get('STATUS')?.value.toUpperCase() === 'CANCELLED';
     const title = cleanIcsText(summary);
-    const sourceEventId = uid.slice(0, 240);
+    const sourceEventId = entryId(uid);
     const hashInput = {
       uid,
       title,
@@ -362,7 +383,7 @@ export function readFederalReserveRss(body: string, now: Date): FeedReading {
     if (!published) return { id, reason: 'MISSING_DATE' };
     if (!Number.isFinite(published.getTime())) return { id, reason: 'INVALID_DATE' };
     const publishedAt = published.toISOString();
-    const sourceEventId = guid.slice(0, 240);
+    const sourceEventId = entryId(guid);
     const observation: SourceObservationInput = {
       sourceId: FED_SOURCE,
       sourceEventId,

@@ -71,6 +71,37 @@ One job tries five times with growing pauses (5, 10, 20, 40 seconds). Until Dece
 
 Between two rounds the job is dead and visible as such. If a second chain appears for one source (a scan started by hand, a dead job retried by an operator), it ends as soon as another scan is waiting. The queues of the sources are separate, so one that fails does not delay the others.
 
+### Corrections by the source
+
+Until 24 December 2026 a corrected title or day changed the canonical key, so the correction became a second event next to the wrong one. Approved decision: **a correction is a new version of the same event.**
+
+- **Recognised by** source and entry ID (BLS `UID`, Federal Reserve `guid`, USGS `id`), whatever has changed: title, day, time, place, facts, category, status.
+- **Nothing is rewritten.** The correction is version *n + 1* with its own observation. Earlier versions, their sources and their links stay as they are.
+
+| Lineage of the new version | When |
+| --- | --- |
+| `CORRECTS` | title, time, category, summary, places or facts differ |
+| `UPDATES` | only status or severity differ, e.g. USGS automatic → reviewed |
+| `RETRACTS` | the source cancels the entry |
+
+- **No new version:** the source repeats itself (also with a new time stamp only), or an older state arrives after a newer one (by the update time of the source). The observation is kept without a link to a version. The Federal Reserve gives no update time; there, what the feed says at the scan counts.
+- **Back to an earlier text** is a new version too.
+- **Never guessed.** The ID decides only if it names exactly one event. Two entries under one ID, several events under one ID, or several entries of the source in one event: title, day and coins decide, as before.
+- **Other sources** cannot undo a correction. A report that still gives the old title or day becomes an event of its own; one that gives the corrected ones joins the corrected event.
+
+**What refers to an event keeps its version.** Event studies and their results name the event version they were made with, and stored surge attributions hold their result. None of them is changed. Forecasts, orders, reports, settlements and ledger entries do not refer to fundamental events at all, and a correction writes to none of their tables.
+
+After a correction:
+- A study of the corrected version needs its own evidenced link to the coin. Links belong to one version and are not carried over.
+- Sending a stored surge again is refused (`ATTRIBUTION_CONTEXT_CHANGED`), because the context is no longer the same. The stored result stays.
+- `GET /fundamental/events` and `/fundamental/attribution` show the newest version. For a move before the correction, the corrected version counts as not known before the move. That is cautious, but not a view of what was known then.
+
+**Limits, not solved here:**
+- **Corrected outcomes need a policy of their own.** An official source here never decides the outcome of a market. A correction therefore resolves, reopens or corrects no market, forecast score or settlement. Corrections of a *market resolution* keep their own chain and operator step ([paper loop](paper-loop.md)). Whether an official correction should ever start one is open.
+- A source that gives a corrected entry a new ID, or USGS moving an earthquake to another ID, starts a new event.
+- Events that were already split are not merged. If a corrected event ends up with the title and day of another existing event, both stay.
+- Applies to official source classes only.
+
 ## Queue scheduling correction
 
 Dedupe keys now include a scan ID. Cursor pages in the same scan share that ID; each completed polling cycle receives a new scan ID based on its next scheduled run time. This fixes the original permanent dedupe behavior that would otherwise stop a source from being polled again after its first scan. Poll intervals are validated between one minute and one day.
