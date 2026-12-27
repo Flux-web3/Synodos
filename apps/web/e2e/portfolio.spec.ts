@@ -75,6 +75,13 @@ const axe = async (page: Page) => {
 const kpi = (page: Page, label: string) =>
   page.locator('.card', { has: page.locator('.kpi-label', { hasText: label }) });
 
+/**
+ * Some pages ask the same question twice. The assertions can be satisfied while a handler of page.route() still
+ * reads the second answer; closing the page then takes that answer away and fails the test. So a test is over
+ * only when its handlers are. An error in one of them still fails the test.
+ */
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'wait' }));
+
 test('portfolio: P&L by venue, market, strategy and version agrees with the totals', async ({
   page,
 }) => {

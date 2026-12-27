@@ -28,6 +28,7 @@ import {
   faults,
   nextMarket,
   now,
+  openMarkets,
   pausingDb,
   provider,
   resolve,
@@ -81,7 +82,10 @@ class Reports extends TradeReportRepository {
 
 let t: TestContext;
 let admin: Db;
-/** ACTIONABLE signals to trade against, one use each. */
+/**
+ * ACTIONABLE signals to trade against, one use each. Always in the same order (action ids are random), and never
+ * on a market of `nextMarket`: this file resolves those, and a resolved market refuses new trades.
+ */
 let signals: { strategy: string; signal_id: string; action_id: string; momentum: string | null }[];
 beforeAll(async () => {
   t = await makeApp({ now, provider, universe, env, reports: new Reports() });
@@ -100,8 +104,9 @@ beforeAll(async () => {
          JOIN signal_versions v ON v.signal_id = a.signal_id AND v.version = a.version
         WHERE a.status = 'ACTIONABLE' AND s.state = 'ENTRY_TRIGGERED'
           AND (s.strategy = 'PRICE_SCALP' OR ARRAY(SELECT jsonb_array_elements_text(v.content#>'{provenance,sources}')) <@ $1)
-        ORDER BY a.action_id`,
-      [granted.filter((p) => p.status === 'GRANTED').map((p) => p.sourceId)],
+          AND a.market_id <> ALL ($2)
+        ORDER BY s.strategy, a.market_id, a.outcome_id`,
+      [granted.filter((p) => p.status === 'GRANTED').map((p) => p.sourceId), openMarkets()],
     )
   ).rows;
 }, 120_000);
@@ -154,10 +159,9 @@ const rejected = async (c: Client, body: unknown): Promise<string> => {
   return r.json().error.details.decisionId;
 };
 const fromSignal = async (c: Client, strategy: 'PROBABILITY_VALUE' | 'PRICE_SCALP') => {
-  const s = signals.splice(
-    signals.findIndex((x) => x.strategy === strategy),
-    1,
-  )[0]!;
+  const s = signals.find((x) => x.strategy === strategy);
+  if (!s) throw new Error(`no unused ${strategy} signal left`);
+  signals = signals.filter((x) => x !== s);
   const post = (body: Json = {}) =>
     c.post(`/signals/${s.signal_id}/actions/${s.action_id}/paper-entry`, {
       idempotencyKey: randomUUID(),

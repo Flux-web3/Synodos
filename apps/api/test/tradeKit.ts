@@ -14,7 +14,8 @@ export const now = () => clock;
 export const setClock = (at: Date) => (clock = at);
 export const universe = createIntelUniverse('medium');
 let markets: string[] | null = null;
-const openMarkets = () =>
+/** The markets that `nextMarket` hands out. A test may resolve them; nothing else may count on them being open. */
+export const openMarkets = () =>
   universe.seeds.mock
     .filter(
       (m) =>
