@@ -118,7 +118,13 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
       );
       if (r.unanswered)
         d.log.warn(
-          { resolver: { unanswered: r.unanswered.length, sample: r.unanswered.slice(0, 5) } },
+          {
+            resolver: {
+              checked: r.checked,
+              unanswered: r.unanswered.length,
+              sample: r.unanswered.slice(0, 5),
+            },
+          },
           'markets without a usable resolution answer (isolated, asked again later)',
         );
     },

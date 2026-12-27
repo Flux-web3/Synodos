@@ -227,8 +227,10 @@ export async function appendResolutionEvent(
 }
 
 const RESOLVER = 'resolve-markets';
-/** This many markets in a row without an answer is an outage of the source, not a problem of one market. */
-const OUTAGE_AFTER = 5;
+/** A market no source has. A source that works says so; one that is down cannot. */
+export const CONTROL_MARKET = 'synodos-control:no-such-market';
+/** Runs are scheduled this often (jobs.ts); a run does not go on when the next one is due. */
+const RUN_MS = 300_000;
 
 export interface UnansweredMarket {
   marketId: string;
@@ -248,10 +250,13 @@ export interface ResolverRun {
  *
  * - One market without a usable answer is skipped, reported and asked again later; the others go on.
  * - A run asks at most `limit` markets, starting after the last one asked (checkpoint `resolve-markets`) and
- *   going round, so every eligible market is asked once within ceil(eligible / limit) runs, however many
- *   older ones stay unresolved.
- * - An outage of the source or an error of the database still fails the run (the job is retried). The market
- *   it happened at counts as asked, so the retry starts at the next one.
+ *   going round, so every eligible market is asked once within ceil(eligible / limit) complete runs, however
+ *   many older ones stay unresolved.
+ * - After each market without an answer the source is asked for CONTROL_MARKET. An answer, normally "not
+ *   found", shows that it works: the silence belongs to that market. No answer is an outage: the run stops and
+ *   fails (the job is retried). A number of silent markets proves neither, so none is counted.
+ * - An outage or an error of the database counts the market it happened at as asked: the retry starts behind it.
+ * - A run ends after `maxMs` (many markets may each cost a timeout); the next one goes on from there.
  */
 export async function resolveFromSyntheticProvider(
   db: Db,
@@ -259,6 +264,7 @@ export async function resolveFromSyntheticProvider(
   timeoutMs: number,
   now: Date,
   limit = 200,
+  maxMs = RUN_MS,
 ): Promise<ResolverRun> {
   if (provider.dataClass !== 'SYNTHETIC') return { checked: 0, recorded: 0 };
   const { rows: cp } = await db.query<{ cursor: string | null }>(
@@ -290,8 +296,9 @@ export async function resolveFromSyntheticProvider(
   const unanswered: UnansweredMarket[] = [];
   let checked = 0;
   let recorded = 0;
-  let answered = 0;
-  let silent = 0; // markets in a row for which the source did not answer
+  const started = performance.now();
+  const ask = (marketId: string) =>
+    withTimeout(provider.venue, timeoutMs, () => provider.getResolution(marketId));
   const save = async (cursor: string | null, state: 'RUNNING' | 'COMPLETED' | 'FAILED') => {
     await db.query(
       `INSERT INTO pipeline_checkpoints (name, run_id, cursor, batch, completed, failed, state, details, last_success_at)
@@ -316,18 +323,15 @@ export async function resolveFromSyntheticProvider(
     const cursor = JSON.stringify([m.close_us, m.market_id]);
     let outage: unknown = null;
     try {
-      const r = await withTimeout(provider.venue, timeoutMs, () =>
-        provider.getResolution(m.market_id),
-      ).catch((err: unknown) => {
+      const r = await ask(m.market_id).catch(async (err: unknown) => {
         const unknown = err instanceof MarketNotFoundError;
         unanswered.push({ marketId: m.market_id, reason: unknown ? 'NOT_FOUND' : 'UNAVAILABLE' });
-        if (!unknown) outage = err ?? new Error('no answer');
+        if (!unknown)
+          await ask(CONTROL_MARKET).catch((e: unknown) => {
+            if (!(e instanceof MarketNotFoundError)) outage = e ?? new Error('no answer');
+          });
         return null;
       });
-      if (outage === null) {
-        silent = 0;
-        answered += 1;
-      } else silent += 1;
       const status =
         r?.status === 'RESOLVED' && r.resolvedOutcomeId
           ? ('RESOLVED' as const)
@@ -367,12 +371,13 @@ export async function resolveFromSyntheticProvider(
       await save(cursor, 'FAILED').catch(() => undefined); // the database may be what failed
       throw err;
     }
-    const last = checked === rows.length;
-    if (outage !== null && (silent >= OUTAGE_AFTER || (last && answered === 0))) {
+    if (outage !== null) {
       await save(cursor, 'FAILED');
       throw outage;
     }
+    const last = checked === rows.length || performance.now() - started >= maxMs;
     await save(cursor, last ? 'COMPLETED' : 'RUNNING');
+    if (last) break;
   }
   if (rows.length === 0) await save(null, 'COMPLETED');
   return { checked, recorded, ...(unanswered.length ? { unanswered } : {}) };

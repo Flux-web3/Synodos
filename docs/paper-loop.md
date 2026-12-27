@@ -143,9 +143,17 @@ operator can retry it (`admin:jobs retry <id>`).
       have) is skipped, logged and asked again later. The other markets are resolved in the same run.
     - A run asks at most 200 markets, starting after the last one asked, and goes round (checkpoint
       `resolve-markets`). Older markets that stay unresolved therefore cannot hold back newer ones: each
-      eligible market is asked once within ⌈eligible ÷ 200⌉ runs.
-    - Five markets in a row without an answer, no answer from any of them, or a database error still fails
-      the run. The retry starts behind the market where it stopped.
+      eligible market is asked once within ⌈eligible ÷ 200⌉ complete runs.
+    - **One silent market or an outage?** After each market without an answer (error or timeout) the adapter is
+      asked for a market that no source has. If it answers, normally "not found", it works, and the silence
+      belongs to that market: the run goes on. If it does not, it is an outage: the run stops at once and fails.
+      A number of silent markets cannot tell the two apart: five broken markets next to each other are no
+      outage, and an outage can hit a run that has only one market to ask.
+    - An outage or a database error fails the run. The retry starts behind the market where it stopped, so a
+      market that brings the source down cannot stop the others either.
+    - A run ends after 5 minutes, when the next one is due; that one continues behind the last market asked.
+    - Limit: a source that still answers the control question but none of its own markets does not fail the
+      run. It shows in the warning and in the checkpoint, as all markets asked and none answered.
 - **Once a market has any resolution event, no new entry, exit, forecast or fill is accepted.**
 
 **Execution against resolution.** Every append takes an exclusive advisory lock per market
