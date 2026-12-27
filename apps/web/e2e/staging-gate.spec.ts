@@ -110,7 +110,8 @@ test('a valid access session lets normal SYNODOS registration, sign-in and the a
   await expect(page).toHaveURL(/\/staging-access$/);
   await page.getByLabel('Staging access key').fill('definitely not the key');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('alert')).toContainText('Access was not granted');
+  // Next.js adds an empty alert of its own to every page.
+  await expect(page.getByRole('alert').filter({ hasText: 'Access was not granted' })).toBeVisible();
   await page.getByLabel('Staging access key').fill(SECRET);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/login$/);
