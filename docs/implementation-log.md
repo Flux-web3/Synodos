@@ -1017,3 +1017,12 @@ orders, the same 31 migrations. Nothing was pushed. Details: [evidence manifest]
 - The first CI job may take 40 minutes, not 20. Hosted CI has still not run (billing).
 - API tests: 300 on PR #11, 502 on the portfolio branch, 469 on `fix/pr10-migrations`, 716 on the candidate. Old data was not migrated again.
 - Three tests fail now and then because of the test itself, not the product (manifest section 11). Not corrected: needs approval.
+
+## 27 December 2026: three tests and the rule for outages (local)
+
+New commits: `2e71f04` and `490b73a` on top of PR #11, `8e0cbe3` on the portfolio branch; `fix/pr10-migrations` is unchanged. New merged candidate `bc8a01e`, the same files in both orders, the
+same 31 migrations. Nothing was pushed. Details: [evidence manifest](ops/release-evidence.md) sections 10 to 12.
+
+- Three tests no longer depend on chance. Nothing they check was removed.
+- The resolver of markets no longer counts silent markets to recognise an outage. It asks the source for a market that does not exist; only a source that does not answer that either is down.
+- API tests: 309 on PR #11, 502 on the portfolio branch, 725 on the candidate. Hosted CI has still not run (billing). Old data was not migrated again.

@@ -16,6 +16,8 @@ prevent hosted CI. **R5 does, for the portfolio branch and the merged code, but 
 > | **R4** | decided: a correction is a new version of the same event. Implemented | `15c2eca`, on `fix/pr10-migrations` |
 > | **R5** | approved: 40 minutes | `e9217ca`, on `feat/portfolio-breakdown` |
 >
+> **27 December:** the rule of R2 for an outage was replaced and three tests were corrected ([evidence](release-evidence.md) section 12). Heads now: `490b73a`, `8e0cbe3`, `15c2eca`.
+>
 > Behaviour, tests and limits: [evidence](release-evidence.md) section 9. The time estimate for the new commits: section 10 there. The new commits need the owner's review.
 
 ## 1. Findings

@@ -11,7 +11,7 @@ Background: [hosting configuration](hosting-configuration.md), [operations runbo
 | 4. `main` protected | not protected, no rules | owner |
 | 5. Database, worker, secrets | nothing exists | owner, later |
 
-Gates 1 and 2 are enough for CI on PR #11; its corrections R1–R3 (`3bc9ea8`) have to be pushed first, and CI then has to run on that commit.
+Gates 1 and 2 are enough for CI on PR #11; its corrections (`490b73a`: R1–R3, the rule for outages, one browser test) have to be pushed first, and CI then has to run on that commit.
 
 ## 1. GitHub billing
 
@@ -20,20 +20,20 @@ the 'Billing & plans' section in your settings"*. The jobs ended after 2 to 3 se
 
 1. Sign in as the owner of the account `Flux-web3` → Settings → Billing. Settle the failed payment, or raise the budget for Actions. The repository is private, so its runs use paid or included minutes.
 2. PR #11 → Checks → newest CI run → **Re-run all jobs** (possible for 30 days after 22 December). Later: Actions → CI → Run workflow, branch `feat/build6-close-paper-loop`.
-   **If the corrections are to be released with PR #11** (recommended), push `3bc9ea8` to its branch instead: an ordinary push of one commit, which starts CI itself.
-3. It counts only if all three jobs are `success`, on exactly the head of PR #11 (`3bc9ea8`, after the push), with **more than 0 steps**:
+   **If the corrections are to be released with PR #11** (recommended), push `490b73a` to its branch instead: an ordinary push of three commits, which starts CI itself.
+3. It counts only if all three jobs are `success`, on exactly the head of PR #11 (`490b73a`, after the push), with **more than 0 steps**:
    ```bash
-   gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=3bc9ea837878cb40b8f59633d7eadb3f75acacc3" --jq '.workflow_runs[]|[.id,.run_attempt,.conclusion]|@tsv'
+   gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=490b73ae48d564d543887c7393ad7b78e3db9924" --jq '.workflow_runs[]|[.id,.run_attempt,.conclusion]|@tsv'
    gh api repos/Flux-web3/Synodos/actions/runs/<run id>/jobs --jq '.jobs[]|[.name,.conclusion,(.steps|length)]|@tsv'
    ```
 
 A pull request that conflicts with its base starts **no** CI. PR #10 does today, also after its corrections are pushed, until the conflicts are solved (step C2 of the
 [release candidate](release-candidate.md)).
 
-**Time limit (R5).** The first job had 20 minutes; the portfolio branch raises it to 40. PR #11 keeps 20 and needs about 7. Estimate for the merged code: 25 to 26 of 40
+**Time limit (R5).** The first job had 20 minutes; the portfolio branch raises it to 40. PR #11 keeps 20 and needs about 8. Estimate for the merged code: 22 to 25 of 40
 minutes, [evidence](release-evidence.md) section 10. The browser job keeps 25 minutes and is estimated at 18 for the merged code: little room, watch the first hosted run.
 
-**A known test race can turn the browser job of PR #11 red** without a defect in the product: [evidence](release-evidence.md) section 11.
+**The present head of PR #11 on GitHub, `4d73491`, has a test that can turn the browser job red** without a defect in the product. `490b73a` corrects it: [evidence](release-evidence.md) section 12.
 
 ## 2. Vercel: Ignored Build Step
 
