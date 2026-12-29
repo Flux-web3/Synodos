@@ -1,19 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
+  CompositeMarketDataProvider,
   createSyntheticMarketData,
   MarketNotFoundError,
+  MockMarketDataProvider,
   ProviderUnavailableError,
   type MarketDataProvider,
 } from '@synodos/venues';
 import { createPool, type Db } from '../src/db/pool';
 import { runWorkerOnce } from '../src/intel/jobs';
 import { createIntelUniverse } from '../src/intel/universe';
-import {
-  appendResolutionEvent,
-  CONTROL_MARKET,
-  resolveFromSyntheticProvider,
-} from '../src/loop/resolution';
+import { appendResolutionEvent, resolveFromSyntheticProvider } from '../src/loop/resolution';
 import { isolatedUrl, TEST_ADMIN_DATABASE_URL, TEST_DATABASE_URL, testConfig } from './env';
 import {
   count,
@@ -45,7 +43,11 @@ let client: Client;
 type Answer = 'YES' | 'NO_SUCH_OUTCOME' | 'VOID' | 'OPEN' | 'UNKNOWN' | 'DOWN' | 'SILENT';
 let answers = new Map<string, Answer>();
 let asked: string[] = [];
+/** How often a market was asked again whose resolution is recorded: the check whether the source works. */
 let controls = 0;
+let recorded = new Set<string>();
+/** What the source says about such a market. */
+let known: Answer = 'VOID';
 /** The state of the source as a whole. By default it works, whatever single markets do. */
 let source: 'UP' | 'DOWN' | 'SILENT' = 'UP';
 let onAsk: ((marketId: string) => void) | null = null;
@@ -53,15 +55,13 @@ const provider = {
   venue: 'mock',
   dataClass: 'SYNTHETIC',
   getResolution: async (marketId: string) => {
-    if (marketId === CONTROL_MARKET) controls += 1;
-    else asked.push(marketId);
-    onAsk?.(marketId);
-    const a =
-      source !== 'UP'
-        ? source
-        : marketId === CONTROL_MARKET
-          ? 'UNKNOWN'
-          : (answers.get(marketId) ?? 'OPEN');
+    const control = recorded.has(marketId) || asked.includes(marketId);
+    if (control) controls += 1;
+    else {
+      asked.push(marketId);
+      onAsk?.(marketId);
+    }
+    const a = source !== 'UP' ? source : control ? known : (answers.get(marketId) ?? 'OPEN');
     if (a === 'UNKNOWN') throw new MarketNotFoundError(marketId);
     if (a === 'DOWN') throw new ProviderUnavailableError('mock', new Error('refused'));
     if (a === 'SILENT') return new Promise(() => undefined);
@@ -89,27 +89,36 @@ beforeAll(async () => {
   });
   expect(f.statusCode).toBe(201);
   forecastId = f.json().forecast.id;
+  // The venue has resolved a market before.
+  await markets(1, '1999-01-01T00:00:00Z', 'YES');
+  expect(await run()).toEqual({ checked: 1, recorded: 1 });
 });
 afterAll(async () => {
   await t?.close();
   await admin?.end();
 });
 
-const run = (limit?: number, db: Db = t.db, timeoutMs = 1_000, maxMs?: number) => {
+const run = async (limit?: number, db: Db = t.db, timeoutMs = 1_000, maxMs?: number) => {
+  recorded = new Set(await resolved());
   asked = [];
   controls = 0;
   return resolveFromSyntheticProvider(db, provider, timeoutMs, NOW_2000, limit, maxMs);
 };
 /** Closed SYNTHETIC markets, each with a forecast, closing one second after another from `firstClose`. */
-async function markets(n: number, firstClose: string, answer: Answer = 'OPEN'): Promise<string[]> {
+async function markets(
+  n: number,
+  firstClose: string,
+  answer: Answer = 'OPEN',
+  venue = 'mock',
+): Promise<string[]> {
   const tag = randomUUID().slice(0, 8);
   const ids = Array.from({ length: n }, (_, i) => `r-${tag}-${String(i).padStart(4, '0')}`);
   await admin.query(
     `INSERT INTO markets SELECT r.* FROM markets m, unnest($2::text[]) WITH ORDINALITY AS u(id, i),
        LATERAL jsonb_populate_record(m, jsonb_build_object('market_id', u.id, 'venue_market_id', u.id,
-         'close_time', $3::timestamptz + u.i * interval '1 second')) r
+         'venue_id', $4::text, 'close_time', $3::timestamptz + u.i * interval '1 second')) r
       WHERE m.market_id = $1`,
-    [TEMPLATE, ids, firstClose],
+    [TEMPLATE, ids, firstClose, venue],
   );
   await admin.query(
     `INSERT INTO user_forecasts SELECT r.* FROM user_forecasts f, unnest($2::text[]) AS u(id),
@@ -121,10 +130,10 @@ async function markets(n: number, firstClose: string, answer: Answer = 'OPEN'): 
   for (const id of ids) answers.set(id, answer);
   return ids;
 }
-const resolved = async (ids: string[]) =>
+const resolved = async (ids: string[] | null = null) =>
   (
     await t.db.query<{ market_id: string }>(
-      `SELECT market_id FROM market_resolution_events WHERE market_id = ANY ($1) ORDER BY market_id`,
+      `SELECT market_id FROM market_resolution_events WHERE $1::text[] IS NULL OR market_id = ANY ($1) ORDER BY market_id`,
       [ids],
     )
   ).rows.map((r) => r.market_id);
@@ -141,22 +150,26 @@ const expectOnce = async (ids: string[]) => {
   );
   expect(rows).toEqual(ids.map((id) => ({ id, events: 1, jobs: 1, audits: 1 })));
 };
-const checkpoint = async () =>
+const checkpoint = async (venue = 'mock') =>
   (
     await t.db.query(
-      `SELECT state, completed, failed, details FROM pipeline_checkpoints WHERE name = 'resolve-markets'`,
+      `SELECT state, completed, failed, details FROM pipeline_checkpoints WHERE name = $1`,
+      [`resolve-markets:${venue}`],
     )
   ).rows[0];
 
 afterEach(async () => {
   source = 'UP';
+  known = 'VOID';
   onAsk = null;
   for (const id of answers.keys()) answers.set(id, 'VOID');
   for (let i = 0; i < 20 && (await run()).checked > 0; i += 1);
   expect((await run()).checked).toBe(0);
   answers = new Map();
   // Each test starts with the oldest market.
-  await admin.query(`UPDATE pipeline_checkpoints SET cursor = NULL WHERE name = 'resolve-markets'`);
+  await admin.query(
+    `UPDATE pipeline_checkpoints SET cursor = NULL WHERE name LIKE 'resolve-markets:%'`,
+  );
   for (let i = 0; i < 50; i += 1) {
     const r = await runWorkerOnce(t.db, t.app.intel.handlers, NOW_2000, {
       limit: 50,
@@ -358,12 +371,216 @@ describe('one market without a usable answer does not stop the others', () => {
   it('a market that brings the source down each time does not keep the others from being resolved', async () => {
     const ids = await markets(4, '2000-01-01T00:00:00Z', 'YES');
     onAsk = (id) => {
-      if (id !== CONTROL_MARKET) source = id === ids[0] ? 'DOWN' : 'UP';
+      source = id === ids[0] ? 'DOWN' : 'UP';
     };
     await expect(run()).rejects.toBeInstanceOf(ProviderUnavailableError);
     await expect(run()).rejects.toBeInstanceOf(ProviderUnavailableError); // round to the first again
     expect(asked).toEqual([ids[1], ids[2], ids[3], ids[0]]);
     await expectOnce(ids.slice(1));
+  });
+
+  it.each(['DOWN', 'SILENT', 'UNKNOWN', 'OPEN'] as const)(
+    'a source that no longer gives a result it has given before (%s) is in trouble, not the market',
+    async (how) => {
+      const ids = await markets(3, '2000-01-01T00:00:00Z', 'YES');
+      answers.set(ids[0]!, 'DOWN');
+      known = how;
+      await expect(run(undefined, t.db, 200)).rejects.toBeInstanceOf(ProviderUnavailableError);
+      expect([asked, controls]).toEqual([[ids[0]], 1]);
+      expect(await checkpoint()).toMatchObject({ state: 'FAILED', completed: 0, failed: 1 });
+      // Nothing is lost by that: the retry starts behind it.
+      known = 'VOID';
+      expect(await run()).toMatchObject({ checked: 3, recorded: 2 });
+      await expectOnce(ids.slice(1));
+    },
+  );
+
+  it('only a result that came from the source itself shows that it works, not one an operator recorded', async () => {
+    const [byOperator, silent] = await markets(2, '2000-01-01T00:00:00Z', 'DOWN');
+    await appendResolutionEvent(
+      t.db,
+      {
+        marketId: byOperator!,
+        status: 'VOID',
+        source: 'SYNTHETIC_FIXTURE',
+        evidenceRef: 'operator',
+        supersedesEventId: null,
+        dedupeKey: `test:${randomUUID()}`,
+        recordedBy: 'test',
+        resolvedAt: NOW_2000,
+      },
+      NOW_2000,
+    );
+    const calls: string[] = [];
+    const tracked = {
+      ...provider,
+      // The source never had a result for the market of the operator.
+      getResolution: (id: string) => {
+        calls.push(id);
+        return id === byOperator
+          ? Promise.reject(new ProviderUnavailableError('mock'))
+          : provider.getResolution(id);
+      },
+    } as unknown as MarketDataProvider;
+    await run(0);
+    expect(await resolveFromSyntheticProvider(t.db, tracked, 1_000, NOW_2000)).toEqual({
+      checked: 1,
+      recorded: 0,
+      unanswered: [{ marketId: silent, reason: 'UNAVAILABLE' }],
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls).not.toContain(byOperator);
+  });
+
+  it.each([
+    ['nothing', () => null],
+    ['a status that does not exist', (id: string) => ({ marketId: id, status: 'MAINTENANCE' })],
+    ['a winner without a name', (id: string) => ({ marketId: id, status: 'RESOLVED' })],
+    [
+      'another market',
+      () => ({ marketId: 'another', status: 'RESOLVED', resolvedOutcomeId: 'yes' }),
+    ],
+  ] as const)('an answer without use (%s) is never recorded', async (_name, answer) => {
+    const ids = await markets(3, '2000-01-01T00:00:00Z', 'YES');
+    let everywhere = false;
+    const odd = {
+      ...provider,
+      getResolution: async (id: string) =>
+        everywhere || id === ids[0] ? answer(id) : provider.getResolution(id),
+    } as unknown as MarketDataProvider;
+    // From one market: it is named, the others go on.
+    expect(await resolveFromSyntheticProvider(t.db, odd, 1_000, NOW_2000, 2)).toEqual({
+      checked: 2,
+      recorded: 1,
+      unanswered: [{ marketId: ids[0], reason: 'INVALID_ANSWER' }],
+    });
+    // From all: the source is in trouble, although it answers.
+    everywhere = true;
+    await expect(resolveFromSyntheticProvider(t.db, odd, 1_000, NOW_2000)).rejects.toBeInstanceOf(
+      ProviderUnavailableError,
+    );
+    expect(await resolved(ids)).toEqual([ids[1]]);
+  });
+
+  describe('through the router of the application, only the last step to the venue replaced', () => {
+    /** A venue of the application whose server, for the given markets, does what `reply` says. */
+    class Venue extends MockMarketDataProvider {
+      readonly calls: string[] = [];
+      constructor(
+        venue: 'mock' | 'mock_alt',
+        private readonly ids: readonly string[],
+        public reply: (id: string) => Promise<Answer>,
+      ) {
+        super({ venue });
+      }
+      override owns(id: string) {
+        return this.ids.includes(id);
+      }
+      override async getResolution(id: string) {
+        this.calls.push(id);
+        const a = await this.reply(id);
+        return {
+          marketId: id,
+          status: a === 'YES' ? ('RESOLVED' as const) : ('CLOSED' as const),
+          resolvedOutcomeId: a === 'YES' ? 'yes' : null,
+          resolutionSource: 'Fictional source',
+          rulesHash: 'x',
+        };
+      }
+    }
+    const refuse = (why: string) => async (): Promise<Answer> => {
+      throw new ProviderUnavailableError('mock', new Error(why));
+    };
+    const ask = (...venues: Venue[]) =>
+      resolveFromSyntheticProvider(t.db, new CompositeMarketDataProvider(venues), 200, NOW_2000);
+
+    it.each([
+      ['connection refused', refuse('ECONNREFUSED')],
+      ['HTTP 401', refuse('HTTP 401')],
+      ['HTTP 403', refuse('HTTP 403')],
+      ['HTTP 429', refuse('HTTP 429')],
+      ['HTTP 503, maintenance', refuse('HTTP 503')],
+      ['no answer at all', () => new Promise<Answer>(() => undefined)],
+    ] as const)('a venue that is down (%s) is noticed, and recovers', async (_name, reply) => {
+      const ids = await markets(4, '2000-01-01T00:00:00Z', 'YES');
+      const [before] = ids;
+      const venue = new Venue('mock', ids, async (id) => (id === before ? 'YES' : 'OPEN'));
+      expect(await ask(venue)).toEqual({ checked: 4, recorded: 1 });
+      venue.calls.length = 0;
+      venue.reply = reply;
+      await expect(ask(venue)).rejects.toBeInstanceOf(ProviderUnavailableError);
+      // The second question really reaches the venue, and is about a market it has.
+      expect(venue.calls).toEqual([ids[1], before]);
+      expect(await checkpoint()).toMatchObject({ state: 'FAILED', completed: 0, failed: 1 });
+      venue.reply = async () => 'YES';
+      expect(await ask(venue)).toEqual({ checked: 3, recorded: 3 });
+      await expectOnce(ids);
+    });
+
+    it('a venue that is down holds back no market of another one, however many older ones it has', async () => {
+      const down = await markets(BATCH + 5, '2000-01-01T00:00:00Z', 'OPEN', 'mock_alt');
+      const up = await markets(3, '2000-02-01T00:00:00Z');
+      const alt = new Venue('mock_alt', down, refuse('HTTP 503'));
+      const mock = new Venue('mock', up, async () => 'YES');
+      // This venue has never resolved anything: whether it works is not known, and that is not called a success.
+      await expect(ask(alt, mock)).rejects.toBeInstanceOf(ProviderUnavailableError);
+      await expectOnce(up);
+      expect(alt.calls).toEqual([down[0]]);
+      expect(await checkpoint('mock')).toMatchObject({ state: 'COMPLETED', completed: 3 });
+      expect(await checkpoint('mock_alt')).toMatchObject({ state: 'FAILED', failed: 1 });
+      // One of its markets stays broken: the next run starts behind it, and from then on it is an isolated one.
+      alt.reply = async (id) => (id === down[0] ? refuse('HTTP 500')() : 'YES');
+      expect(await ask(alt, mock)).toEqual({ checked: BATCH, recorded: BATCH });
+      expect(await ask(alt, mock)).toEqual({
+        checked: 5,
+        recorded: 4,
+        unanswered: [{ marketId: down[0], reason: 'UNAVAILABLE' }],
+      });
+      await expectOnce(down.slice(1));
+    });
+  });
+
+  it('runs cut off at any point: no market is lost, starved or recorded twice', async () => {
+    const ids = await markets(30, '2000-01-01T00:00:00Z');
+    let seed = 7;
+    const chance = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+    for (const id of ids)
+      answers.set(id, chance() < 0.3 ? 'DOWN' : chance() < 0.5 ? 'YES' : 'OPEN');
+    const order: string[] = [];
+    let cut = 0;
+    for (let i = 0; i < 60; i += 1) {
+      // The connection is lost for good after some statements, as if the worker had died there.
+      let left = i % 3 === 2 ? Infinity : Math.floor(chance() * 40);
+      const dying = new Proxy(t.db, {
+        get(target, key) {
+          const v = Reflect.get(target, key) as unknown;
+          if (key !== 'query' && key !== 'connect')
+            return typeof v === 'function' ? v.bind(target) : v;
+          return async (...args: unknown[]) => {
+            if ((left -= 1) < 0) throw Object.assign(new Error('gone'), { code: '08006' });
+            return (v as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      }) as Db;
+      await run(5, dying).catch(() => (cut += 1));
+      order.push(...asked);
+    }
+    expect(cut).toBeGreaterThan(10);
+    const yes = ids.filter((id) => answers.get(id) === 'YES');
+    await expectOnce(yes);
+    // Strictly in turn: after a market comes the same one, if the run was cut off before it was noted, or the
+    // next one that is not resolved yet. Nothing is ever passed over, wherever the runs were cut off.
+    const passedOver = order.slice(1).flatMap((id, i) => {
+      const between: string[] = [];
+      if (id !== order[i])
+        for (let k = ids.indexOf(order[i]!) + 1; ids[k % ids.length] !== id; k += 1)
+          between.push(ids[k % ids.length]!);
+      return between.filter((x) => answers.get(x) !== 'YES' || order.indexOf(x) > i);
+    });
+    expect(passedOver).toEqual([]);
+    // The 20 runs that were not cut off ask 5 each: three full rounds and more.
+    for (const id of ids.filter((x) => answers.get(x) !== 'YES'))
+      expect(order.filter((x) => x === id).length).toBeGreaterThanOrEqual(3);
   });
 
   it('nothing to ask: the source is not contacted, even in an outage, and the position is kept', async () => {

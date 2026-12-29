@@ -142,18 +142,26 @@ operator can retry it (`admin:jobs retry <id>`).
     - A market the adapter does not know, does not answer for, or answers unusably (an outcome it does not
       have) is skipped, logged and asked again later. The other markets are resolved in the same run.
     - A run asks at most 200 markets, starting after the last one asked, and goes round (checkpoint
-      `resolve-markets`). Older markets that stay unresolved therefore cannot hold back newer ones: each
+      `resolve-markets:<venue>`). Older markets that stay unresolved therefore cannot hold back newer ones: each
       eligible market is asked once within ⌈eligible ÷ 200⌉ complete runs.
-    - **One silent market or an outage?** After each market without an answer (error or timeout) the adapter is
-      asked for a market that no source has. If it answers, normally "not found", it works, and the silence
-      belongs to that market: the run goes on. If it does not, it is an outage: the run stops at once and fails.
-      A number of silent markets cannot tell the two apart: five broken markets next to each other are no
-      outage, and an outage can hit a run that has only one market to ask.
+    - **One silent market or an outage?** After each market without a usable answer (error, timeout, or an answer
+      that says nothing about it) the venue is asked again for the latest resolution it has already given. If it
+      gives a final answer about that market, it works, and the silence belongs to the one market: the run goes
+      on. If not, or if the venue has never resolved anything, it counts as an outage: the run stops for this
+      venue and fails.
+    - Why not a market that no source has: "not found" can come from an adapter or router that never asked. The
+      router of the application does exactly that, so until 29 December 2026 no outage of a venue was noticed.
+      Why not a number of silent markets: it says nothing about the source, whatever the number.
+    - Each venue has its own position (`resolve-markets:<venue>`) and its own outages: one that is down holds
+      back no market of another.
     - An outage or a database error fails the run. The retry starts behind the market where it stopped, so a
       market that brings the source down cannot stop the others either.
     - A run ends after 5 minutes, when the next one is due; that one continues behind the last market asked.
-    - Limit: a source that still answers the control question but none of its own markets does not fail the
-      run. It shows in the warning and in the checkpoint, as all markets asked and none answered.
+    - **Limits.** The only sources are synthetic and answer from memory, so an outage of a real provider has
+      never been observed; the tests cut off the last step to the venue. An adapter that answers from a cache
+      would hide an outage (`getResolution` forbids it; nothing can check it from outside). "Not found" for all
+      markets, for example after the venue changed its IDs, does not fail the run: it is in the warning and in
+      the checkpoint. Closed markets that a venue leaves unresolved for ever are not reported.
 - **Once a market has any resolution event, no new entry, exit, forecast or fill is accepted.**
 
 **Execution against resolution.** Every append takes an exclusive advisory lock per market

@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { MarketNotFoundError, withTimeout, type MarketDataProvider } from '@synodos/venues';
+import { MarketStatus } from '@synodos/domain';
+import {
+  MarketNotFoundError,
+  ProviderUnavailableError,
+  withTimeout,
+  type MarketDataProvider,
+  type ResolutionInfo,
+} from '@synodos/venues';
 import { audit } from '../audit';
 import { withTransaction, type Db, type Queryable } from '../db/pool';
 import { AppError } from '../errors';
@@ -227,8 +234,6 @@ export async function appendResolutionEvent(
 }
 
 const RESOLVER = 'resolve-markets';
-/** A market no source has. A source that works says so; one that is down cannot. */
-export const CONTROL_MARKET = 'synodos-control:no-such-market';
 /** Runs are scheduled this often (jobs.ts); a run does not go on when the next one is due. */
 const RUN_MS = 300_000;
 
@@ -243,20 +248,20 @@ export interface ResolverRun {
   unanswered?: UnansweredMarket[];
 }
 
+const isFinal = (r: ResolutionInfo) => r.status === 'RESOLVED' || r.status === 'VOIDED';
+/** An answer about this market that says something: a source in trouble may also answer with nothing usable. */
+const isUsable = (r: ResolutionInfo | null | undefined, marketId: string): r is ResolutionInfo =>
+  r?.marketId === marketId &&
+  MarketStatus.safeParse(r.status).success &&
+  (r.status !== 'RESOLVED' || Boolean(r.resolvedOutcomeId));
+
 /**
  * RESOLVE_MARKETS: ask the SYNTHETIC market-data adapter for the resolution of closed synthetic markets
  * that matter (open positions or forecasts) and record what it reports. Never consults a real source:
  * a non-SYNTHETIC provider is refused outright.
  *
- * - One market without a usable answer is skipped, reported and asked again later; the others go on.
- * - A run asks at most `limit` markets, starting after the last one asked (checkpoint `resolve-markets`) and
- *   going round, so every eligible market is asked once within ceil(eligible / limit) complete runs, however
- *   many older ones stay unresolved.
- * - After each market without an answer the source is asked for CONTROL_MARKET. An answer, normally "not
- *   found", shows that it works: the silence belongs to that market. No answer is an outage: the run stops and
- *   fails (the job is retried). A number of silent markets proves neither, so none is counted.
- * - An outage or an error of the database counts the market it happened at as asked: the retry starts behind it.
- * - A run ends after `maxMs` (many markets may each cost a timeout); the next one goes on from there.
+ * Each venue is a source of its own, with its own position and its own outages: one that is down holds back no
+ * market of another. The run fails, and is retried, if any of them is down.
  */
 export async function resolveFromSyntheticProvider(
   db: Db,
@@ -267,30 +272,69 @@ export async function resolveFromSyntheticProvider(
   maxMs = RUN_MS,
 ): Promise<ResolverRun> {
   if (provider.dataClass !== 'SYNTHETIC') return { checked: 0, recorded: 0 };
+  const { rows: venues } = await db.query<{ venue_id: string }>(
+    `SELECT DISTINCT venue_id FROM markets WHERE data_class = 'SYNTHETIC' ORDER BY venue_id`,
+  );
+  const runs = await Promise.allSettled(
+    venues.map((v) => resolveVenue(db, provider, v.venue_id, timeoutMs, now, limit, maxMs)),
+  );
+  const total: Required<ResolverRun> = { checked: 0, recorded: 0, unanswered: [] };
+  for (const r of runs) {
+    if (r.status === 'rejected') throw r.reason;
+    total.checked += r.value.checked;
+    total.recorded += r.value.recorded;
+    total.unanswered.push(...r.value.unanswered);
+  }
+  const { unanswered, ...counts } = total;
+  return { ...counts, ...(unanswered.length ? { unanswered } : {}) };
+}
+
+/**
+ * The markets of one venue.
+ *
+ * - One market without a usable answer is skipped, reported and asked again later; the others go on.
+ * - A run asks at most `limit` markets, starting after the last one asked (checkpoint `resolve-markets:<venue>`)
+ *   and going round, so every eligible market is asked once within ceil(eligible / limit) complete runs, however
+ *   many older ones stay unresolved.
+ * - After a market without a usable answer the venue is asked for its latest resolution that is already recorded.
+ *   Only if it gives a final answer about that real market again is the silence known to belong to the one market.
+ *   Otherwise, also while the venue has not resolved anything yet, it counts as an outage: the run stops and
+ *   fails (the job is retried). "Not found" proves nothing: an adapter or router can say so without asking.
+ * - An outage or an error of the database counts the market it happened at as asked: the retry starts behind it.
+ * - A run ends after `maxMs` (many markets may each cost a timeout); the next one goes on from there.
+ */
+async function resolveVenue(
+  db: Db,
+  provider: MarketDataProvider,
+  venueId: string,
+  timeoutMs: number,
+  now: Date,
+  limit: number,
+  maxMs: number,
+): Promise<Required<ResolverRun>> {
+  const name = `${RESOLVER}:${venueId}`;
   const { rows: cp } = await db.query<{ cursor: string | null }>(
     `SELECT cursor FROM pipeline_checkpoints WHERE name = $1`,
-    [RESOLVER],
+    [name],
   );
   const [afterTime, afterId] = cp[0]?.cursor
     ? (JSON.parse(cp[0].cursor) as [string, string])
     : [null, null];
   const { rows } = await db.query<{
     market_id: string;
-    rules_hash: string;
-    venue_id: string;
     close_us: string;
   }>(
-    `SELECT m.market_id, m.rules_hash, m.venue_id,
+    `SELECT m.market_id,
             to_char(m.close_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS close_us
        FROM markets m
-      WHERE m.data_class = 'SYNTHETIC' AND m.close_time <= $1
+      WHERE m.data_class = 'SYNTHETIC' AND m.venue_id = $5 AND m.close_time <= $1
         AND NOT EXISTS (SELECT 1 FROM market_resolution_events e WHERE e.market_id = m.market_id)
         AND (EXISTS (SELECT 1 FROM positions p WHERE p.market_id = m.market_id AND p.status = 'OPEN')
              OR EXISTS (SELECT 1 FROM user_forecasts f WHERE f.market_id = m.market_id))
       ORDER BY COALESCE((m.close_time, m.market_id) <= ($3::timestamptz, $4::text), false),
                m.close_time, m.market_id
       LIMIT $2`,
-    [now.toISOString(), limit, afterTime, afterId],
+    [now.toISOString(), limit, afterTime, afterId, venueId],
   );
   const runId = `resolve:${now.toISOString()}`;
   const unanswered: UnansweredMarket[] = [];
@@ -298,7 +342,19 @@ export async function resolveFromSyntheticProvider(
   let recorded = 0;
   const started = performance.now();
   const ask = (marketId: string) =>
-    withTimeout(provider.venue, timeoutMs, () => provider.getResolution(marketId));
+    withTimeout(venueId, timeoutMs, () => provider.getResolution(marketId));
+  /** Does the venue answer for a market of which it is known that it can? */
+  const works = async (): Promise<boolean> => {
+    const { rows: known } = await db.query<{ market_id: string }>(
+      `SELECT e.market_id FROM market_resolution_events e JOIN markets m USING (market_id)
+        WHERE e.source = 'SYNTHETIC_PROVIDER' AND m.venue_id = $1 ORDER BY e.id DESC LIMIT 1`,
+      [venueId],
+    );
+    const id = known[0]?.market_id;
+    if (id === undefined) return false;
+    const r = await ask(id).catch(() => null);
+    return isUsable(r, id) && isFinal(r);
+  };
   const save = async (cursor: string | null, state: 'RUNNING' | 'COMPLETED' | 'FAILED') => {
     await db.query(
       `INSERT INTO pipeline_checkpoints (name, run_id, cursor, batch, completed, failed, state, details, last_success_at)
@@ -308,7 +364,7 @@ export async function resolveFromSyntheticProvider(
          completed = EXCLUDED.completed, failed = EXCLUDED.failed, state = EXCLUDED.state, details = EXCLUDED.details,
          last_success_at = COALESCE(EXCLUDED.last_success_at, pipeline_checkpoints.last_success_at), updated_at = now()`,
       [
-        RESOLVER,
+        name,
         runId,
         cursor,
         checked - unanswered.length,
@@ -323,17 +379,23 @@ export async function resolveFromSyntheticProvider(
     const cursor = JSON.stringify([m.close_us, m.market_id]);
     let outage: unknown = null;
     try {
-      const r = await ask(m.market_id).catch(async (err: unknown) => {
-        const unknown = err instanceof MarketNotFoundError;
-        unanswered.push({ marketId: m.market_id, reason: unknown ? 'NOT_FOUND' : 'UNAVAILABLE' });
-        if (!unknown)
-          await ask(CONTROL_MARKET).catch((e: unknown) => {
-            if (!(e instanceof MarketNotFoundError)) outage = e ?? new Error('no answer');
-          });
-        return null;
-      });
+      const r = await ask(m.market_id).then(
+        (answer) => {
+          if (isUsable(answer, m.market_id)) return answer;
+          unanswered.push({ marketId: m.market_id, reason: 'INVALID_ANSWER' });
+          outage = new ProviderUnavailableError(venueId, new Error('unusable answer'));
+          return null;
+        },
+        (err: unknown) => {
+          const unknown = err instanceof MarketNotFoundError;
+          unanswered.push({ marketId: m.market_id, reason: unknown ? 'NOT_FOUND' : 'UNAVAILABLE' });
+          if (!unknown) outage = err ?? new ProviderUnavailableError(venueId);
+          return null;
+        },
+      );
+      if (outage !== null && (await works())) outage = null;
       const status =
-        r?.status === 'RESOLVED' && r.resolvedOutcomeId
+        r?.status === 'RESOLVED'
           ? ('RESOLVED' as const)
           : r?.status === 'VOIDED'
             ? ('VOID' as const)
@@ -347,7 +409,7 @@ export async function resolveFromSyntheticProvider(
             status,
             outcomeId: status === 'RESOLVED' ? r.resolvedOutcomeId : null,
             source: 'SYNTHETIC_PROVIDER',
-            evidenceRef: `synthetic-adapter:${m.venue_id}:${r.rulesHash}`,
+            evidenceRef: `synthetic-adapter:${venueId}:${r.rulesHash}`,
             evidence: { resolutionSource: r.resolutionSource, providerStatus: r.status },
             supersedesEventId: null,
             dedupeKey: `provider:${m.market_id}:first`,
@@ -380,5 +442,5 @@ export async function resolveFromSyntheticProvider(
     if (last) break;
   }
   if (rows.length === 0) await save(null, 'COMPLETED');
-  return { checked, recorded, ...(unanswered.length ? { unanswered } : {}) };
+  return { checked, recorded, unanswered };
 }
