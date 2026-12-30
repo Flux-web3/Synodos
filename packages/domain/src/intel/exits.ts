@@ -10,6 +10,8 @@ import type { SignalState, SignalStrategy } from './signals';
 export interface ExitInputs {
   strategy: SignalStrategy;
   signalState: SignalState;
+  /** The operator kill switch orders this position closed, whatever state its signal is in. */
+  killSwitch: boolean;
   plan: {
     exit: { targetPrice: string | null };
     stop: { price: string | null };
@@ -31,6 +33,8 @@ export interface ExitDecision {
 const none = (detail: string): ExitDecision => ({ exit: false, reason: null, detail });
 
 export function decidePaperExit(i: ExitInputs): ExitDecision {
+  if (i.killSwitch)
+    return { exit: true, reason: 'RISK_CONTROL', detail: 'operator kill switch activated' };
   if (i.signalState === 'CANCELLED')
     return {
       exit: true,

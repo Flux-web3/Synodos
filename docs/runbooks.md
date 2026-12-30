@@ -167,9 +167,22 @@ Resolution of manual-review orders is an engineering task with owner sign-off. N
   - Failed jobs retry with backoff.
   - A job is dead-lettered after 5 attempts, or after a crashed final attempt (`LEASE_EXPIRED`).
 - **Kill switch:** `pnpm --filter @synodos/api admin:kill-switch on|off "<reason>"` (after build).
+  - No new paper entry is accepted, manual or signal. Entries already queued are expired, not filled.
   - Live signals are CANCELLED on the next pass.
-  - Signal-linked paper positions exit with RISK_CONTROL.
+  - Open signal positions are closed with RISK_CONTROL by the exit monitor (every minute, so the worker
+    must be running), whatever state their signal is in. A position needs a bid: without one it stays open,
+    the worker logs `NO_BID` or `PROVIDER_UNAVAILABLE`, and the next minute tries again.
+  - Releasing the switch does not cancel this: positions open at the activation are still closed.
+  - Manual positions are **not** closed. The command prints how many are open; their owners can exit them.
+  - Engaging twice is safe: the repeat is recorded and changes nothing.
   - Record the printed correlation id with your name.
+- **What an activation did:** in `audit_events`, with `<id>` the printed correlation id of the first `on`:
+  - `ops.kill_switch_engaged` (correlation id `<id>`): reason, `activatedAt`, `affectedReportIds`;
+  - `ops.kill_switch_position_affected` (`kill-switch:<id>`): one per position, as it was at activation;
+  - `ops.kill_switch_position_outcome` (`kill-switch:<id>`): one per position once it ended (exit or
+    settlement, realized P&L at that time; later corrections are in `market_settlements`);
+  - `ops.kill_switch_completed` (`<id>`): written when every affected position has an outcome. If it is
+    missing, some are still open.
 - **Replay:** `pnpm --filter @synodos/api intel:replay <fromDay> <days> [runId]`. It is synthetic,
   refuses production and writes REPLAY rows only.
 - **Details:** `docs/signal-to-paper-mvp.md` §13.

@@ -9,7 +9,6 @@ import {
   evaluateProposition,
   expireSignals,
   generateSignals,
-  killSwitchEngaged,
   loadActivePropositions,
   loadProposition,
 } from './engine';
@@ -26,6 +25,7 @@ import { resolveFromSyntheticProvider } from '../loop/resolution';
 import type { KeyedLimiter } from './limit';
 import { scoreSignals } from './scoring';
 import { settlePropositions } from './settlement';
+import { killSwitchEngaged } from './controls';
 import { monitorPaperExits } from './signalPaper';
 import type { IntelUniverse } from './universe';
 

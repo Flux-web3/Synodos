@@ -55,6 +55,7 @@ import {
   syntheticObservationSource,
   type ObservationSource,
 } from './catalog';
+import { killSwitchEngaged } from './controls';
 import { enqueueJob } from './jobs';
 import type { KeyedLimiter } from './limit';
 import { contentSources, RightsEvaluator } from './currentRights';
@@ -149,14 +150,6 @@ interface Candidate {
 const bucketEnd = (now: Date, ms: number) => new Date(Math.floor(now.getTime() / ms) * ms + ms);
 const iso = (d: Date) => d.toISOString();
 const floorTo = (x: Decimal, step: string) => x.dividedBy(step).floor().times(step);
-
-export async function killSwitchEngaged(q: Queryable): Promise<boolean> {
-  const { rows } = await q.query<{ engaged: boolean }>(
-    `SELECT engaged FROM system_controls WHERE key = 'KILL_SWITCH'`,
-  );
-  // Fail closed: a missing control row is treated as engaged.
-  return rows[0]?.engaged ?? true;
-}
 
 const PROP_COLS = `p.proposition_id, p.kind, p.title, p.category, p.terms, p.terms_hash, p.feature_instruments`;
 type PropRow = {

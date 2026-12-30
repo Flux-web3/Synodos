@@ -18,7 +18,8 @@ import {
 import { loadBars } from './catalog';
 import { contentSources, RightsEvaluator } from './currentRights';
 import { decodeCursor, encodeCursor, filterHash, PageQuery } from './cursor';
-import { killSwitchEngaged, OBSERVATION_MAX_AGE_MS } from './engine';
+import { killSwitchEngaged } from './controls';
+import { OBSERVATION_MAX_AGE_MS } from './engine';
 import { evaluationReport, paperExecutionReport, SEGMENTS, type Segment } from './scoring';
 import { performance } from './settlement';
 import type { SignalPaperService } from './signalPaper';

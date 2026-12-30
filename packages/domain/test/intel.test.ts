@@ -13,6 +13,7 @@ import {
   isMaterialChange,
   matchThresholdContract,
   resolveThreshold,
+  SIGNAL_STATES,
   signalActionability,
   thresholdProbability,
   assessObservationQuality,
@@ -694,6 +695,7 @@ describe('decidePaperExit (signal-linked paper positions)', () => {
   const base = {
     strategy: 'PROBABILITY_VALUE' as const,
     signalState: 'ENTRY_TRIGGERED' as const,
+    killSwitch: false,
     plan: { exit: { targetPrice: '0.40' }, stop: { price: '0.20' }, maxHoldSeconds: 3600 },
     entryPrice: '0.30',
     bestBid: '0.30',
@@ -710,6 +712,21 @@ describe('decidePaperExit (signal-linked paper positions)', () => {
       'THESIS_INVALIDATION',
     );
   });
+  it.each(
+    SIGNAL_STATES.flatMap((s) =>
+      (['PROBABILITY_VALUE', 'PRICE_SCALP'] as const).map((x) => [s, x] as const),
+    ),
+  )(
+    'kill switch: closes a position whose signal is %s (%s), before every other rule',
+    (signalState, strategy) => {
+      for (const bestBid of ['0.50', '0.30', '0.10', null])
+        expect(
+          decidePaperExit({ ...base, strategy, signalState, bestBid, killSwitch: true }),
+        ).toEqual({ exit: true, reason: 'RISK_CONTROL', detail: 'operator kill switch activated' });
+    },
+  );
+  it('an expired value signal alone does not close its position (only the kill switch does)', () =>
+    expect(decidePaperExit({ ...base, signalState: 'EXPIRED' }).exit).toBe(false));
   it('stop is inclusive and beats target; target is inclusive', () => {
     expect(decidePaperExit({ ...base, bestBid: '0.20' }).reason).toBe('STOP_LOSS');
     expect(decidePaperExit({ ...base, bestBid: '0.40' }).reason).toBe('EDGE_CONVERGENCE');

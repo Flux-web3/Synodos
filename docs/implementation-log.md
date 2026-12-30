@@ -594,3 +594,22 @@ Checked once, at `624ae0a` (migrations unchanged since):
   [ops/hosted-queue-validation.md](ops/hosted-queue-validation.md).
 - Open decisions: [build6-owner-brief.md](build6-owner-brief.md). Merge and CI steps:
   [ops/build6-merge-runbook.md](ops/build6-merge-runbook.md).
+
+## Kill switch correction (30 Dec 2026)
+
+**Defect found in review:** the switch refused only signal entries, not manual ones. It closed a signal position only if
+its signal was still live and so became CANCELLED; the position of a signal that had already expired stayed open.
+
+**Changed:**
+- Every paper entry checks the switch inside the authorization transaction, and again inside the fill transaction, under a
+  lock that an activation takes exclusively (`apps/api/src/intel/controls.ts`).
+- The exit monitor closes every signal position open at an activation, also after a release.
+- Reason, time, affected positions and outcomes are recorded as audit events ([runbooks.md](runbooks.md) §9a).
+- Manual positions stay open, by decision. No migration.
+
+**Not solved by this:** a position cannot close without a bid. Detecting a real source's outage, stops and exits during one,
+and a listing that changes back to an earlier version remain open release risks.
+
+**Verification:** `apps/api/test/unit/kill-switch.unit.test.ts` and the domain tests ran and passed. The PostgreSQL tests,
+`apps/api/test/kill-switch.test.ts`, were written but **have not been run**: no database server was allowed at the time. The
+locking, rollback and concurrency guarantees are therefore not yet demonstrated.

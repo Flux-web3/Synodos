@@ -16,7 +16,7 @@ import type { Db, Tx } from '../db/pool';
 import { contentSources, lockSources, RightsEvaluator, type SourceRef } from './currentRights';
 import { AppError } from '../errors';
 import type { PaperTradingService, TradeResult } from '../trading/paperService';
-import { killSwitchEngaged } from './engine';
+import { killSwitchEngaged, killSwitchExitScope, recordKillSwitchOutcomes } from './controls';
 
 /** Deterministic RFC-4122-shaped UUID (version 5 layout) from a string, for idempotent automation. */
 import { deterministicUuid } from './ids';
@@ -240,7 +240,11 @@ export interface ExitMonitorResult {
   errors: { reportId: string; code: string }[];
 }
 
-/** Automated paper exits for signal-linked positions (target / stop / time / invalidation / reversal). */
+/**
+ * Automated paper exits for signal-linked positions (kill switch / target / stop / time / invalidation /
+ * reversal), then the outcome record of positions a kill switch activation closed. Each pass decides from
+ * the current state, so a pass that failed, crashed or filled only part is simply continued by the next.
+ */
 export async function monitorPaperExits(d: {
   db: Db;
   trading: PaperTradingService;
@@ -269,8 +273,11 @@ export async function monitorPaperExits(d: {
        JOIN signals s ON s.signal_id = l.signal_id
       ORDER BY p.opened_at`,
   );
+  // Read after the positions: if the switch is engaged now, every position listed above was opened before it.
+  const closedByKillSwitch = await killSwitchExitScope(d.db);
   const res: ExitMonitorResult = { checked: rows.length, exited: [], errors: [] };
   for (const r of rows) {
+    const killSwitch = closedByKillSwitch(r.report_id);
     let bid: string | null = null;
     try {
       const book = await withTimeout(d.provider.venue, d.providerTimeoutMs, () =>
@@ -287,6 +294,7 @@ export async function monitorPaperExits(d: {
     const decision = decidePaperExit({
       strategy: r.strategy,
       signalState: r.state,
+      killSwitch,
       plan: {
         exit: { targetPrice: r.plan.exit.targetPrice },
         stop: { price: r.plan.stop.price },
@@ -297,6 +305,8 @@ export async function monitorPaperExits(d: {
       openedAt: r.opened_at,
       now,
     });
+    // Not silent: the operator ordered this position closed and it cannot be.
+    if (killSwitch && bid === null) res.errors.push({ reportId: r.report_id, code: 'NO_BID' });
     if (!decision.exit || !decision.reason || bid === null) continue;
     const bucket = Math.floor(now.getTime() / 60_000);
     try {
@@ -321,5 +331,6 @@ export async function monitorPaperExits(d: {
       res.errors.push({ reportId: r.report_id, code: (err as { code?: string }).code ?? 'ERROR' });
     }
   }
+  await recordKillSwitchOutcomes(d.db);
   return res;
 }

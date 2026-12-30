@@ -312,7 +312,7 @@ rights at all. A policy that expired or was restricted after generation therefor
 4. `UNIQUE (user_id, action_id)` makes a second entry on the same action a 409. The same idempotency
    key replays the original result.
 5. The exit monitor (`MONITOR_PAPER_EXITS`, every minute) applies `decidePaperExit`:
-   - RISK_CONTROL (cancelled / kill switch) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
+   - RISK_CONTROL (kill switch, whatever the signal's state; or signal cancelled) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
      or TAKE_PROFIT) > TIME_EXIT > SIGNAL_REVERSAL (scalp).
    - It exits at the current bid, IOC, with deterministic idempotency keys.
    - Exits are **system-attributed**: report event actor `system:exit-monitor`, audit actor SYSTEM

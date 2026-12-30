@@ -48,11 +48,17 @@ MUTANTS = [
     ('A2', SVC, "await lockMarketResolution(tx, a.marketId, 'shared');", '', 'fill transaction does not lock out resolutions'),
     ('A3', SVC, """        await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
         await assertMarketUnresolved(tx, e.ctx.market.marketId);
+        // Every entry, manual or signal, is authorized here: an activation either committed first (refused
+        // now) or waits until this entry is committed (and stops it before its fill).
+        await lockKillSwitch(tx, 'shared');
+        await assertEntriesAllowed(tx);
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
 """, """        await tx.query('SELECT id FROM portfolios WHERE id = $1 FOR UPDATE', [e.portfolio.id]);
         await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
         await assertMarketUnresolved(tx, e.ctx.market.marketId);
+        await lockKillSwitch(tx, 'shared');
+        await assertEntriesAllowed(tx);
 """, 'lock order inverted (portfolio before resolution): deadlock with a fill'),
     ('A4', SVC, 'await assertMarketUnresolved(tx, e.ctx.market.marketId);', '', 'entries authorized on a resolved market'),
     ('A5', SVC, 'await assertMarketUnresolved(tx, r.market_id);', '', 'exits authorized on a resolved market'),
