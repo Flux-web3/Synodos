@@ -18,6 +18,8 @@ prevent hosted CI. **R5 does, for the portfolio branch and the merged code, but 
 >
 > **27 December:** the rule of R2 for an outage was replaced and three tests were corrected ([evidence](release-evidence.md) section 12). Heads now: `490b73a`, `8e0cbe3`, `15c2eca`.
 >
+> **29 December:** that rule did not recognise an outage and was replaced ([evidence](release-evidence.md) section 13). Head of `fix/pr11-resolution` now: `f729663`.
+>
 > Behaviour, tests and limits: [evidence](release-evidence.md) section 9. The time estimate for the new commits: section 10 there. The new commits need the owner's review.
 
 ## 1. Findings

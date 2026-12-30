@@ -1,6 +1,6 @@
 # Release candidate — PR #11, portfolio branch, PR #10
 
-**27 Dec 2026, after the correction of three tests and of the rule for outages. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
+**30 Dec 2026, after the readiness audit ([report](release-readiness.md)) and a new rule for outages. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
 **Final review, 24 December:** [findings](owner-review.md) · [evidence](release-evidence.md) · [hosted gates](hosted-release-gates.md). All five findings are corrected or decided;
 the corrections wait for the owner's review. Hosted CI has not run on any of these commits.
@@ -15,11 +15,11 @@ commits below stay exactly the ones that were tested. That branch started from t
 | --- | --- | --- | --- |
 | `main` | `ffc99cf0f444cf1930bb2470ceeb27bf3f165241` | GitHub | live base |
 | PR #11, contains #4, #5, #7, #8, #9 | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | GitHub, open | unchanged; its base is still PR #9's branch |
-| `fix/pr11-resolution` | `490b73ae48d564d543887c7393ad7b78e3db9924` | **local only** | 3 commits on top of `4d73491`: R1–R3, the rule for outages, one browser test |
+| `fix/pr11-resolution` | `f7296639a4693416ac18dc88280eaf90a984192e` | **local only** | 4 commits on top of `4d73491`: R1–R3, a rule for outages that did not work, one browser test, the rule that replaces it |
 | `feat/portfolio-breakdown` | `8e0cbe394af32b152b992207f3de34ab3d8a3b58` | **local only** | 38 commits on top of `4d73491`; the last two are the time limit (R5) and two tests. **Does not contain R1–R3** |
 | PR #10 | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | GitHub, draft | cannot be merged as it is ([review](pr10-migration-review.md)) |
 | `fix/pr10-migrations` | `15c2ecab45c1ebb6d7d39e6ad8dafe55311766af` | **local only** | 21 commits on top of `1edfd34`; the last one is R4 |
-| Merged candidate | `bc8a01eb23a37219248ab3bcca6444974bdf171a` | **local only** | replaces `c677e27` and older ones, which are kept; for testing; the merges on GitHub get other ids and must have the same files |
+| Merged candidate, `candidate/2026-12-29` | `ae4df356bf98fc68854447610dfda28ecbc11141` | **local only** | replaces `bc8a01e`, `c677e27` and older ones, which are kept; for testing; the merges on GitHub get other ids and must have the same files |
 
 PR #6 (`195512c`, documentation) is in none of these: [merge runbook](build6-merge-runbook.md) §1.
 
@@ -36,10 +36,10 @@ conflicts are solved once, in the draft. The other order (PR #10 second) gives e
 
 | Step | PR #10 last | PR #10 second |
 | --- | --- | --- |
-| Merge PR #11 into `main` | `7801d3f99c40c9cf3f329b9108cd9effaf60bdf6` | the same |
-| Second | portfolio: `213c83d6ee717ec98d98a84c38012e68f0c171a2` | PR #10: `e46ed42b6a38bfc5afab309c12dbe4845ade9532` |
-| Third | PR #10: `bc8a01eb23a37219248ab3bcca6444974bdf171a` | portfolio: `4873e6a5c592ad58a3e7d848f14cc2cf88e54223` |
-| Files (tree) | `d91d8d02628d8a5220b1cc349acb544a99e1c899` | the same |
+| Merge PR #11 into `main` | `d586202fe1b1f0f19450c458acc9daf9a81ebe07` | the same |
+| Second | portfolio: `903cc4413a2ccde44961d6670e8e4d2209f95ad4` | PR #10: `bb16bc3ead766df24ff8ef956d423caecd873ff0` |
+| Third | PR #10: `ae4df356bf98fc68854447610dfda28ecbc11141` | portfolio: `f84600a5dc0551b78e33b490648b8ee92e64b80a` |
+| Files (tree) | `345a7b0e42528fc6e4182bb05ed2d54d3164df98` | the same |
 
 Rebuild the candidate, in either order. The files (tree) are always the same. The commit ids above contain the signature of the container they were made in: a machine
 without it gets other ids, so compare the tree. An earlier version of this page said that the ids are always the same; that was wrong.
@@ -83,13 +83,13 @@ older versions. Rules for files and versions: [database](../database.md), "Migra
 | PR #10: recovery of official sources, visible unreadable entries, decimal event studies, states of `/discover` and of all other lists, decimal forecast scores, refused entries | local check | written and tested, see the manifest, sections 5 and 8. Needs the owner's review with PR #10; that branch also changes `/discover`, `/signals`, `/watchlist` and `/alerts`, which are not PR #10's own pages |
 | CI time limit of the first job | local estimate | 40 minutes since `e9217ca`; 22 to 25 expected for the merged code: [manifest](release-evidence.md) section 10. To be confirmed by the first hosted run |
 | Findings R1–R4 of the final review | local check | corrected and tested: [manifest](release-evidence.md) section 9. The commits need the owner's review |
-| Three tests that failed now and then through the test itself; rule for outages of the market source | local check | corrected with approval, [manifest](release-evidence.md) section 12. The commits need the owner's review |
+| Three tests that failed now and then through the test itself; rule for outages of the market source | local check | the tests: corrected with approval, [manifest](release-evidence.md) section 12. The rule for outages of 27 December **did not work** with the application's own source and was replaced: section 13. The commits need the owner's review |
 | GitHub CI on PR #11, the portfolio branch and PR #10 | hosted CI | **blocked by billing.** No step has ever run on these heads. Local checks do not replace it |
 | Pushing the three local branches | owner | open |
 | Review of PR #11; review of the portfolio pages and of one Probability and one Scalp report; ADR-007 v2, v3 and 0031 | owner | open |
 | Taking PR #10 out of draft after its review, including the new route `POST /fundamental/event-studies` | owner | open |
 | Merge approval, one per step | owner | open |
-| Vercel: a push to `main` starts a **production** deployment unless the Ignored Build Step is "Don't build anything" | deployment | **not in effect**: three pushes were built on 23 and 24 December, see [hosted gates](hosted-release-gates.md) |
+| Vercel: a push to `main` starts a **production** deployment unless the Ignored Build Step is "Don't build anything" | deployment | **not in effect**: six pushes were built from 23 to 29 December, see [hosted gates](hosted-release-gates.md) |
 | Hosted database, worker, secrets, access gate | deployment | not there: [hosting configuration](hosting-configuration.md) |
 | Backup before each migration; API and workers stopped while migrating | deployment | applies from the first hosted database on |
 
@@ -99,14 +99,14 @@ One at a time. After each merge: wait until CI on `main` has passed, then contin
 
 **A. PR #11**
 1. Fix GitHub billing. Save the Vercel setting and prove it ([hosted gates](hosted-release-gates.md) sections 1 and 2).
-2. Push `fix/pr11-resolution` to PR #11's branch (three commits, an ordinary push). Change the base of PR #11 to `main`. Wait for three green jobs with more than 0 steps on `490b73a`.
+2. Change the base of PR #11 to `main` (starts no CI). Then push `fix/pr11-resolution` to PR #11's branch (four commits, an ordinary push). Wait for three green jobs with more than 0 steps and 0 flaky tests on `f729663`: [conditions](release-readiness.md) section 5.
 3. Owner approves. **Merge commit, no squash**, otherwise the portfolio branch no longer follows from `main`.
-4. `git diff --stat origin/main 490b73a` prints nothing. Details: [merge runbook](build6-merge-runbook.md), route A.
+4. `git diff --stat origin/main f729663` prints nothing. Details: [merge runbook](build6-merge-runbook.md), route A.
 
 **B. Portfolio branch**
 1. Push `feat/portfolio-breakdown`, open a pull request to `main`. No conflict is expected.
 2. CI green on its exact head; the owner reviews and approves. Merge commit.
-3. `main` must have the files of `213c83d`: `git rev-parse origin/main^{tree}` gives `7b61a41b8fbdba2b99213066b2e9e92df7e9b5ce`. (A comparison with the branch itself shows R1–R3 and the rule for outages, which it does not contain.)
+3. `main` must have the files of `903cc44`: `git rev-parse origin/main^{tree}` gives `613d405d00eb850a88ded1d2a8fb6f2c976cf7fa`. (A comparison with the branch itself shows R1–R3 and the rule for outages, which it does not contain.)
 
 **C. PR #10**
 1. Push the 21 commits of `fix/pr10-migrations` to PR #10's branch: an ordinary push, not forced, as they follow its head.
@@ -123,11 +123,12 @@ migrations: a migrated database needs a correction in a new migration, or the ba
 
 ## 6. Archives
 
-All checksums were compared again on 27 December; none of these files has been changed, replaced or deleted.
+All checksums were compared again on 29 December; none of these files has been changed, replaced or deleted.
 
 | File | Bytes | SHA-256 | State and content |
 | --- | ---: | --- | --- |
-| **`synodos-test-corrections.tar.gz`** | in its `.sha256` file | in its `.sha256` file | **present state:** all branches, both merge orders, documentation, patches, results, faults, every log of a failure. Needs no other file |
+| **`synodos-release-readiness.tar.gz`** | in its `.sha256` file | in its `.sha256` file | **present state:** all branches, both merge orders, documentation, patches, results, faults, every log of a failure. Needs no other file |
+| `synodos-test-corrections.tar.gz` | 11,422,368 | `d5fb9c929a5bd3150e78d1cada758d7ccde62b8b5373665d0d8ec0d1fe3140d9` | 27 December, three tests and the second rule for outages, `490b73a`, `bc8a01e` |
 | `synodos-rc-correction.tar.gz` | 11,341,718 | `41458c7d5cd2e4b5a6ca6cca1436c9937fb18b105ba365e41d57d58421dd9ce5` | 24 December, correction of R1–R5, `c677e27` |
 | `synodos-cross-page.tar.gz` | 11,091,757 | `daa9af5287719b00742bb56fc17e68fcf0a611ab4d50160be7735079609af49b` | earlier on 24 December, `0adf246`, `ec7758d` |
 | `synodos-owner-review.tar.gz` | 48,758 | `560943b7381b3daaa4a01f8d05e17848f758f17abdcd2e226995c5564f2cc0b6` | the final review: documentation commit, scripts and results. Needs the package above |
@@ -138,23 +139,23 @@ All checksums were compared again on 27 December; none of these files has been c
 | `synodos-release-candidate.tar.gz` | 2,083,501 | `89eabdef5be662b64d11a619aa393f3e39954167d9036f39b245ee8b2facb195` | 23 December, first archive. **Not enough on its own:** needs `main` from GitHub |
 | `synodos-release-audit-docs.bundle` | 12,801 | `ea0c0477997d9c493bed8e8e16a1c7f7ef86c4c2f7ad05e48be08f9eed96ead7` | 23 December: documentation of that audit |
 
-**Keep at least** `synodos-test-corrections`, `synodos-rc-correction`, `synodos-cross-page`, `synodos-owner-review`, `synodos-release-candidate-complete` and `synodos-test-history`, each with its checksum.
+**Keep at least** `synodos-release-readiness`, `synodos-test-corrections`, `synodos-rc-correction`, `synodos-cross-page`, `synodos-owner-review`, `synodos-release-candidate-complete` and `synodos-test-history`, each with its checksum.
 
 **Recovery, without GitHub:**
 
 ```bash
-sha256sum -c synodos-test-corrections.sha256                 # must say OK
-tar xzf synodos-test-corrections.tar.gz && cd synodos-test-corrections && sha256sum -c SHA256SUMS
+sha256sum -c synodos-release-readiness.sha256                # must say OK
+tar xzf synodos-release-readiness.tar.gz && cd synodos-release-readiness && sha256sum -c SHA256SUMS
 git clone -b main synodos-branches.bundle ../synodos && cd ../synodos && git fsck
-git checkout fix/pr11-resolution                           # 490b73a, three commits after 4d73491, PR #11 as on GitHub
+git checkout fix/pr11-resolution                           # f729663, four commits after 4d73491, PR #11 as on GitHub
 git checkout feat/portfolio-breakdown                      # 8e0cbe3
 git checkout fix/pr10-migrations                           # 15c2eca
-git checkout candidate/2026-12-27                          # bc8a01e; the other order: candidate/2026-12-27-pr10-first
+git checkout candidate/2026-12-29                          # ae4df35; the other order: candidate/2026-12-29-pr10-first
 git checkout docs/release-audit                            # this page
 ```
 
-- Tried on 27 December in an empty directory without network and without the original signing key: exact commits, clean trees, `git fsck` without errors, the patches give the same files, both
-  merge orders rebuilt to tree `d91d8d02…`. Migration files: PR #11 16, portfolio 20, PR #10 27, candidates 31.
+- Tried on 30 December in an empty directory without network and without the original signing key: exact commits, clean trees, `git fsck` without errors, the patches give the same files, both
+  merge orders rebuilt to tree `345a7b0e…`. Migration files: PR #11 16, portfolio 20, PR #10 27, candidates 31.
 - **A durable second copy is not confirmed.** The files are in the working container, which is temporary, and were handed over in the session. Until the owner has stored them, the three
   local branches exist nowhere else.
 

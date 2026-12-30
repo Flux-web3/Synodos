@@ -1026,3 +1026,12 @@ same 31 migrations. Nothing was pushed. Details: [evidence manifest](ops/release
 - Three tests no longer depend on chance. Nothing they check was removed.
 - The resolver of markets no longer counts silent markets to recognise an outage. It asks the source for a market that does not exist; only a source that does not answer that either is down.
 - API tests: 309 on PR #11, 502 on the portfolio branch, 725 on the candidate. Hosted CI has still not run (billing). Old data was not migrated again.
+
+## 30 December 2026: readiness audit (local)
+
+New commit `f729663` on `fix/pr11-resolution`; the portfolio branch and `fix/pr10-migrations` are unchanged. New merged candidate `ae4df35`, the same files in both orders, the same 31 migrations. Nothing was
+pushed. [Release readiness](ops/release-readiness.md), [evidence](ops/release-evidence.md) section 13.
+
+- The rule of 27 December for outages of the market source did not work with the application's own source: an outage ended as a successful run. The entry above about it is wrong. Now a market that the
+  same venue has already resolved must be answered again. Never seen with a real source; there is none.
+- API tests: 326 on PR #11, 502 on the portfolio branch, 469 on `fix/pr10-migrations`, 742 on the candidate. Hosted CI has still not run (billing); Vercel still builds every push. Old data was not migrated again.

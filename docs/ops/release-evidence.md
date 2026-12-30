@@ -1,66 +1,82 @@
 # Release candidate: evidence manifest
 
-27 December 2026, after the correction of three tests and of the rule for outages (section 12). **This is the only valid list of evidence;** it replaces earlier manifests. A result counts
+30 December 2026, after the readiness audit (section 13). Short version: [release readiness](release-readiness.md). **This is the only valid list of evidence;** it replaces earlier manifests. A result counts
 only for the commit in its column. All data is synthetic. Release order and gates: [release candidate](release-candidate.md).
 
 | | Commit | Tree |
 | --- | --- | --- |
-| **R** PR #11 with its corrections, `fix/pr11-resolution` | `490b73ae48d564d543887c7393ad7b78e3db9924` | `4c717a2d4108b126a568a3692795ddafff3adc45` |
+| **R** PR #11 with its corrections, `fix/pr11-resolution` | `f7296639a4693416ac18dc88280eaf90a984192e` | `e87347e14baf9d93f0d2d9a212cf913e300d46ec` |
 | **P** `feat/portfolio-breakdown` | `8e0cbe394af32b152b992207f3de34ab3d8a3b58` | `adedaa630f002dd305715fba99447e01aec9badd` |
 | **F** `fix/pr10-migrations` | `15c2ecab45c1ebb6d7d39e6ad8dafe55311766af` | `1e98184c77b1db2b3751b70f6804cb5bd36414fd` |
-| **N** R and P merged: `main` after step B | `213c83d6ee717ec98d98a84c38012e68f0c171a2` | `7b61a41b8fbdba2b99213066b2e9e92df7e9b5ce` |
-| **M** merged candidate, `candidate/2026-12-27` | `bc8a01eb23a37219248ab3bcca6444974bdf171a` | `d91d8d02628d8a5220b1cc349acb544a99e1c899` |
-| **M2** the other merge order | `4873e6a5c592ad58a3e7d848f14cc2cf88e54223` | the same as M |
+| **N** R and P merged: `main` after step B | `903cc4413a2ccde44961d6670e8e4d2209f95ad4` | `613d405d00eb850a88ded1d2a8fb6f2c976cf7fa` |
+| **M** final candidate, `candidate/2026-12-29` | `ae4df356bf98fc68854447610dfda28ecbc11141` | `345a7b0e42528fc6e4182bb05ed2d54d3164df98` |
+| **M2** the other merge order, `candidate/2026-12-29-pr10-first` | `f84600a5dc0551b78e33b490648b8ee92e64b80a` | the same as M: 567 files, 31 migrations |
 
-Before, on 24 December: R `3bc9ea8`, P `e9217ca`, N `a54ce1d`, M `c677e27`; F is unchanged. What changed since: in R `loop/resolution.ts`, one log line in `intel/processing.ts`, their test
-and one browser test; in P two tests and the helper of one; in N and M exactly these together. No migration, no web page, no dependency, no workflow.
+P and F have not changed since 27 and 24 December. Since then R, N and M changed in exactly five files: `loop/resolution.ts`, `market-resolver.test.ts`, one test in `paper-loop.test.ts`, a comment in
+`packages/venues/src/provider.ts` and `docs/paper-loop.md`. No migration, no web page, no dependency, no workflow.
 
 ## Evidence at a glance
 
-Four kinds of evidence, never to be added together:
-
 | Kind | State |
 | --- | --- |
-| **Product tests, local** | passed on R, P, F, N and M, each at the first run. The three tests that failed now and then are corrected: section 12 |
-| **Deliberate faults, local** (shows whether tests notice errors; says nothing about hosting) | 0 known unnoticed, 1 without effect (section 12) |
-| **Hosted CI** | **none.** The jobs for `4d73491` and PR #10 ended with 0 steps (billing); no commit of the table above is on GitHub |
+| **Product tests, local** | passed on R, P, F, N and M |
+| **Deliberate faults, local** (shows whether tests notice errors; says nothing about hosting) | 0 known unnoticed, 1 without effect |
+| **Hosted CI** | **none, on any commit of this table.** The jobs for `4d73491` and PR #10 ended with 0 steps (billing) |
 | **Hosted database, worker, deployment** | **none** |
 
-**Fresh** = run on exactly these commits, 27 December. *24 Dec* = run on this same commit F then; F has not changed. **Inherited** = from an earlier commit; the reason it still says something is given.
+Environment: this container, 4 cores, Node 22.24, PostgreSQL 16 on the same machine, Chromium of Playwright 1.65.1. Each cell has one of four labels; they are never to be added together.
 
-| Check (command: section 1) | R | P | F | N | M |
-| --- | --- | --- | --- | --- | --- |
-| Format, lint, types, build | pass | pass | *24 Dec*: pass; build again: pass | pass | pass |
-| Unit | 195 | 340 | *24 Dec*: 195 | 340 | 340 |
-| Scripts | 26 | 26 | *24 Dec*: 26 | 26 | 26 |
-| API and worker, one suite, restricted role | 309 | 502 | *24 Dec*: 469 | 524 | 725 |
-| The same, owner like Neon / like Supabase | 309 / 309 | 502 / 502 | *24 Dec*: 469 / 469 | 524 / 524 | 725 / 725 |
-| The same, transaction pooler | 309 | 502 | *24 Dec*: 469 | 524 | 725 |
-| Browser | 79 | 91 | 132, with R's test files | 91 | 144 |
-| Browser, API inside the web server | 66 + 1 n/a | 78 + 1 n/a | never run | 78 + 1 n/a | 131 + 1 n/a |
-| Browser, staging configuration | 9 | 9 | never run | 9 | 9 |
-| Migration paths, no data | — | 19 of 19 over P, F and both | | | |
-| Dependency audit, all / production | pass / pass | pass / pass | *24 Dec*: **fails** (1 critical, 2 high; development only) / pass | pass / pass | pass / pass |
-| Secret scan, files; history of both candidates | no finding | no finding | *24 Dec*: no finding | no finding | no finding |
-| Faults for the three tests (section 12) | 5 of 5 caught | 6 of 6 caught; 5 of 5 caught; a failing handler of the test is noticed too | — | — | — |
-| Faults for R1–R3 and the new rule (section 12) | 28 of 29 caught, 1 without effect | — | — | — | 28 of 29 caught, 1 without effect |
-| Older faults in the changed files | 15 of 15 caught | — | — | — | 56 + 3 = 59 of 59 caught |
-| *All of the above, except 24 Dec: fresh. Below: inherited* | | | | | |
-| Faults for R4 (section 9) | — | — | 25 caught, 24 Dec | — | 25 caught, 24 Dec; the files are the same |
-| Other older faults (section 2) | 37 of 52 | 254 of 254 | 173 + 4 of 4 older | — | the rest of 173 + 4 + 4 |
-| Migration paths **with old data** | — | 80 of 80, **23 December only**, on the commits of that day; not repeated | | | |
-| API and two workers on 5 starting schemas; simulator versions on old data | — | 23 December only, on `1acb029` | | | |
-| Performance (section 7) | — | 23 December, `29523c7` | — | — | not measured |
-| Hosted CI | not run | not run | not run | not run | not run |
+- **FRESH**: run on exactly this commit on 29 or 30 December.
+- **SAME COMMIT, date**: run on exactly this commit, but earlier. Not repeated.
+- **INHERITED, date**: run on an earlier commit whose relevant files are the same byte for byte. A reason, not a repetition.
+- **NEVER**: not run.
 
-- API and worker tests are one suite: some of its tests start real worker processes. They are not counted separately.
-- The runs as other owner and through the pooler are the **same** tests in another environment, not further tests.
-- M2 was not tested on its own: it has the same files as M (same tree).
-- Inherited faults: the code they change is byte for byte the same as then. Inherited migration results: the 31 files are byte for byte the same. That is a reason, not a repetition.
-- P on its own does **not** contain R1–R3; `main` gets them with PR #11, before P. N is that state.
+| Check | Command | R | P | F | N | M |
+| --- | --- | --- | --- | --- | --- | --- |
+| Format, lint, types, build | `pnpm format:check`, `lint`, `typecheck`, `build` | FRESH pass | FRESH pass | FRESH pass | FRESH pass | FRESH pass |
+| Unit | `pnpm test:unit` | FRESH 195 | FRESH 340 | FRESH 195 | FRESH 340 | FRESH 340 |
+| Scripts | `pnpm test:scripts` | FRESH 26 | FRESH 26 | FRESH 26 | FRESH 26 | FRESH 26 |
+| API and worker, restricted role | `vitest run` in `apps/api` | FRESH 326 | FRESH 502 | FRESH 469 | FRESH 541 | FRESH 742 |
+| The same, Neon-like / Supabase-like owner | `emurun.sh`, with the two checks of access rights | FRESH 326 / 326 | SAME COMMIT, 27 Dec: 502 / 502 | SAME COMMIT, 24 Dec: 469 / 469 | FRESH 541 / 541 | FRESH 742 / 742 |
+| The same, transaction pooler | `scripts/db/pooler-transaction-test.sh` | FRESH 326 | SAME COMMIT, 27 Dec: 502 | SAME COMMIT, 24 Dec: 469 | FRESH 541 | FRESH 742 |
+| Browser | `playwright test` | FRESH 79 | FRESH 91 | FRESH 132, with R's test files | FRESH 91 | FRESH 144 |
+| Browser, API inside the web server | the same, `E2E_API_MODE=embedded` | FRESH 66, 1 n/a | FRESH 78, 1 n/a | NEVER | FRESH 78, 1 n/a | FRESH 131, 1 n/a |
+| Browser, staging configuration | `playwright test -c playwright.embedded-staging.config.ts` | FRESH 9 | FRESH 9 | NEVER | FRESH 9 | FRESH 9 |
+| Dependencies, high or critical | `pnpm audit --audit-level high` | FRESH pass | FRESH pass | FRESH **fails**: 1 critical, 2 high, development only | FRESH pass | FRESH pass |
+| Dependencies, production | the same with `--prod` | FRESH pass | FRESH pass | FRESH pass | FRESH pass | FRESH pass |
+| Secrets, files | `gitleaks dir` 8.24.2 | FRESH none | FRESH none | FRESH none | FRESH none | FRESH none |
+| Secrets, history of M and M2, 258 commits each | `gitleaks detect` | FRESH none, contained | FRESH none, contained | FRESH none, contained | FRESH none, contained | FRESH none |
+| Faults, resolver, 41 | `faults_r2.py` | FRESH 40 of 41 caught, 1 without effect | — | — | — | FRESH 40 of 41 caught, 1 without effect |
+| Faults, older ones of the resolver and settlement, 15 | `scripts/mutation/build6.py` | FRESH 15 of 15 | — | — | — | INHERITED from R |
+| Faults, three corrected tests | `faults_tests2.py` | FRESH 5 of 5 (staging) | FRESH 6 of 6 (portfolio), 6 of 6 (report) | — | — | INHERITED from R and P |
+| Faults, official events (R4), 25 | sections 9 and 12 | — | — | SAME COMMIT, 24 Dec: 25 | — | INHERITED, 24 Dec: 25 |
+| Faults, other older ones | sections 2, 4, 5, 8 | INHERITED: 37 of 52, 23 Dec | INHERITED: 254 of 254, 23 Dec | INHERITED: 173 + 4 | — | INHERITED: 59 of 59 on 27 Dec, rest earlier |
+| Hosted CI | GitHub Actions | NEVER | NEVER | NEVER | NEVER | NEVER |
 
-**Still never run:** hosted CI on R, P, F, M; migrations, backup and restore on a hosted database; a real pooler of a provider; TLS to a provider; a deployed web server, worker and cron; client
-address behind Vercel; any real feed; old data on the present commits; the timing of the CI jobs on GitHub (section 10 is an estimate).
+"1 n/a": the one test that needs an API listener of its own. No other test was skipped, and none was repeated to pass. In F's browser run eight test files are those of R, as in step C2 of the release.
+M2 was not tested on its own; its tree is that of M. The runs as another owner and through the pooler are the **same** tests in another environment.
+
+| Migrations | State |
+| --- | --- |
+| **19 paths without data**, P, F and both together | FRESH: 19 of 19 agree. The files are byte for byte those of 23 December |
+| **80 paths with old data** | **NOT REPEATED.** Last on 23 December, on the commits of that day. The 19 paths do not replace them: they show the same schema at the end, not what happens to existing rows |
+| API and two workers on five starting schemas; simulator versions on old data | NOT REPEATED, 23 December, on `1acb029` |
+| On a hosted database; backup and restore with 31 migrations | NEVER |
+
+| Time | R | P | F | N | M |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| API suite, alone on the machine | 38 s | — | — | 114 s | 154 s |
+| API suite, next to others | 61 s | 164 s | 73 s | 222 s | 271 s |
+| Browser, two servers | 127 s | 164 s | 179 s | 172 s | 320 s |
+| Browser, API inside the web server | 125 s | 161 s | — | 183 s | 279 s |
+
+The machine was faster than on 27 December (M alone: 216 to 258 s then). The estimate of section 10 for the first CI job, 22 to 25 of 40 minutes, therefore stays as it is; it is an estimate until the first hosted run.
+Performance under load: NOT REPEATED, 23 December, `29523c7` (section 7).
+
+First runs of this round that failed: two API tests on R, N and M, corrected before the final commits, and a set of browser runs without their database, my mistake in the setup. Section 13; logs in `failures/`.
+
+**Still never run:** hosted CI on any of these commits; migrations, backup and restore on a hosted database; a real pooler of a provider; TLS to a provider; a deployed web server, worker and cron; client
+address behind Vercel; any real feed or market source; old data on the present commits; the timing of the CI jobs on GitHub.
 
 Patch identities (`git patch-id --stable`) of the commits after `7719560` and of the PR #10 corrections:
 
@@ -103,6 +119,8 @@ e9217ca1a1c23f3d460d0d429db189df40ecf4de  d758bb3fad5a9b390f3626dcd228864730a0fd
 ```
 
 ## 1. Checks
+
+**State of 27 December, on the commits of that day** (R `490b73a`, N `213c83d`, M `bc8a01e`). The present results are in the matrix above.
 
 Exit code 0 and no failed or skipped test ("n/a": the one test that needs an API listener, in the mode without one). R, P, N and M: fresh, 27 December, logs in `results/` of
 `synodos-test-corrections.tar.gz`, named by the letter of the commit and a running number; no log was overwritten. F: 24 December, logs in `synodos-rc-correction.tar.gz`, except the
@@ -457,6 +475,8 @@ repeated (`faults_pf_again.txt`).
 
 ### The rule for outages (R2)
 
+> **Wrong, corrected on 29 December: section 13.** This rule did not recognise an outage of the application's own source. The text below is kept as it was written.
+
 **Result: the threshold of five is not justified and was replaced.** It counted; but no number of silent markets says whether the market or the source is at fault. Shown on `3bc9ea8` with a source
 that works (`r2-old-rule-false-outages.log`):
 
@@ -492,3 +512,86 @@ only now and then can fail a run at one market and answer at the next. The contr
 The run on M was stopped after 23 faults by the time limit of the tool that ran it; the other 6 were run afterwards on a clean copy (`*.stopped-by-time-limit.txt`, `faults_M_rest_*`).
 
 `market-resolver.test.ts` alone: 20 of 20 on R, 20 of 20 on M.
+
+## 13. Readiness audit, 29 and 30 December
+
+### The rule for outages (R2) of 27 December did not work
+
+Section 12 says that asking for a market that does not exist shows whether the source works. That was tested with a made-up source that answered as assumed. **The application's own source answers
+that question itself, without asking the venue:** `CompositeMarketDataProvider` and `MockMarketDataProvider` throw "not found" for an ID they do not know before any request is made.
+
+Shown on `490b73a` with that source and a venue that is completely down (refused, HTTP 503, silent): 3 of 3 runs ended as **success**, each after asking all markets, and the control question never reached
+the venue (`r2_control_question_original.log`; its three failed tests are the demonstration). Nothing was resolved wrongly; the outage was only not noticed and not retried.
+
+| Source | What it is | Can it say "not found" by itself? |
+| --- | --- | --- |
+| `mock`, `mock_alt` | in memory, synthetic | yes, always |
+| `CompositeMarketDataProvider` | chooses the venue by the ID | yes, for an ID without a known venue |
+| BLS, Fed, USGS | official events, another mechanism: each scan reads one complete feed. Every status except 2xx, a time limit of 15 s, a redirect, too much data or an unreadable feed is an error of the scan; an empty feed is noted as `EMPTY` | there is no question about a single market, so R2 does not concern them. All are off |
+
+**There is no adapter for a real market source**, and the resolver refuses markets and sources that are not synthetic. So no test here can show that a real outage would be recognised.
+
+### The rule now (`f729663`)
+
+After a market without a usable answer, the source is asked again for **the last market of the same venue that it has already resolved**. Only the same kind of answer, final and about that same market, shows
+that the source works. Everything else is an outage: the run for this venue stops, fails and is retried behind that market. Each venue has a run and a position of its own.
+
+| Case | Behaviour | Tested |
+| --- | --- | --- |
+| Connection refused, time limit, 401, 403, 429, 503, maintenance as an error | outage, first silent market | simulated, through the application's own source |
+| After a silent market, the source says "not found" or "open" for one it has resolved before (new ID format, wrong access, partial outage) | outage | simulated |
+| Answer without content, about another market, with an unknown status, or resolved without a winner | never recorded; treated as no answer, `INVALID_ANSWER` | simulated |
+| One or many broken markets, source works | skipped, named in the log and in the checkpoint, the others are resolved | simulated |
+| One venue down, another works | only the first one fails | simulated |
+| No market of this venue was ever resolved by the source | nothing to compare with: treated as an outage, the run fails, later runs go on behind the market | simulated |
+| Market is unknown to the source (404) and the source works | skipped with a warning, no further question | simulated |
+
+**Not proven, and possible with a real source:**
+
+- An answer from a cache, at the provider or on the way, can look like a working source during an outage. Kalshi documents that its answer for one market "is cached for a short time".
+- "Not found" can mean "not here": Kalshi defines it as not existing on the part of the exchange that was reached. If a venue answers "not found" for all its open markets, only a warning is written.
+- Polymarket slows down requests above its limit instead of refusing them; that looks like a time limit, and so like an outage. The run then stops at once, which lowers the load.
+- The question costs one request for each silent market; none if all answer, and one in an outage. The run does not read `Retry-After`; the next attempt follows the queue's own delays.
+- If the reference market itself is broken, every run with a silent market fails. That is noise, not a wrong result; the other markets still get their turn.
+
+A real adapter must therefore meet the contract now written at `getResolution` in `packages/venues/src/provider.ts` (never from a cache; a refusal or maintenance is an error, not "not found") and prove it with recorded
+answers of that provider. It needs its own decision (ADR) anyway.
+
+### No market is lost, starved or settled twice
+
+| Guarantee | Through | Evidence |
+| --- | --- | --- |
+| Not lost | the list of markets to ask is read anew in each run: closed and without a result. The position only says where to begin | runs cut off at any point (39 tests of `market-resolver.test.ts`) |
+| Not starved | the run continues behind the last market asked and goes round. With complete runs of 200 markets, each market of a venue is asked after at most ⌈eligible ÷ 200⌉ runs. Runs that stop after 5 minutes ask at least 50 (two time limits of 3 s for each) | the order of every request is compared, also with runs cut off |
+| Not resolved twice | one lock for each market, one fixed key for the first result, and only markets without a result are read | 24 real worker processes, stopped with SIGKILL at random moments, 60 markets: 30 with an answer, each recorded once with one settlement job (`sigkill.log`) |
+
+The first version of the cut-off test counted turns, with a bound that depended on the speed of the machine; it failed in the complete suites on `1c522a4`. It now checks the order itself. An older test had a made-up source
+that did not name the market in its answer; the new rule refuses such an answer, so the test's source now names it. Both logs are in `failures/`.
+
+### R1, R3 and R4 again
+
+- **R1:** report, list, CSV and position give the same closing time for won, lost, void and disputed markets; repeats and corrections keep it.
+- **R3:** above.
+- **R4, existing references:** orders, forecasts, reports, settlements and the ledger do not refer to official events at all, so a correction cannot change them. Event studies and links to coins do, by event **and version**;
+  they keep theirs. A test corrects an event that is already referenced and compares everything before and after. Title, date, place, category, size, withdrawal, late, older and simultaneous corrections each have a test.
+- **R4, limits:** a changed ID is a new event; the old one stays as it is, nothing is rewritten. An entry that disappears from the feed is **not** noted as withdrawn: the feeds only hold recent entries, so absence has no clear meaning.
+
+### Reliability of the browser tests
+
+- **`report-details.spec.ts` and `build3.spec.ts`: no change needed.** The question was whether a handler can still be running when its test ends, as in the portfolio test. Four tests replace answers in a way that could run late. A copy of them counted requests and running handlers, 10 times each as it is and 10 times with each handler slowed by 1.5 s: 80 of 80 passed, exactly one request each, **no handler still running at the end**. The portfolio test failed because its page repeated the request; these pages do not, within the time of the test.
+- **Staging test:** the limit is 5 attempts for each client and 20 for all, in 15 minutes. One complete run uses about 12 of the 20, and every start begins with a new database; it cannot exhaust itself.
+  Repeating it many times on one server would. It was therefore repeated in 6 separate starts, twice each. 12 of 12 passed; the last start had used 2 places.
+- **CI repeats a failed browser test once** (`retries: 1`). Local runs do not. A hosted run counts only with 0 "flaky".
+
+### Faults and repetitions of this audit
+
+| Faults | On | Result |
+| --- | --- | --- |
+| The resolver, 41 | R | 40 of 41 caught, 1 without effect |
+| The same | M | 40 of 41 caught, 1 without effect |
+| Older ones in `resolution.ts`, `marketSettlement.ts`, `processing.ts` | R | 15 of 15 |
+| The three corrected tests | R (staging), P (report, portfolio) | 5 of 5; 6 of 6 and 6 of 6 |
+
+The fault without effect is the one of section 9: a different key for each run changes nothing, because only markets without a result are read and a second first result is refused. In a first round (`faults_R_*`) a second fault was not noticed: a result entered by an operator could have served as the reference. A test was added, and the complete list was repeated on the final commits (`faults_R_final`, `faults_M_final`). The proof with SIGKILL ran before that test was added; the resolver itself did not change after it.
+
+Repeated without a failure: `market-resolver.test.ts` 20 of 20 on R and on M, `report-details.test.ts` 10 of 10 on M, the portfolio browser test 20 of 20 on M.

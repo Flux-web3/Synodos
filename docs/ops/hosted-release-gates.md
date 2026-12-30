@@ -1,6 +1,6 @@
 # Hosted release gates
 
-**24 December 2026.** What has to be true before hosted CI, a merge and a deployment. Accounts were only read; **no setting, secret, service or database was changed or opened.**
+**30 December 2026.** What has to be true before hosted CI, a merge and a deployment. Accounts were only read; **no setting, secret, service or database was changed or opened.**
 Background: [hosting configuration](hosting-configuration.md), [operations runbook](staging-operations-runbook.md), [variables](staging-environment-matrix.md).
 
 | Gate | State | Who |
@@ -11,19 +11,19 @@ Background: [hosting configuration](hosting-configuration.md), [operations runbo
 | 4. `main` protected | not protected, no rules | owner |
 | 5. Database, worker, secrets | nothing exists | owner, later |
 
-Gates 1 and 2 are enough for CI on PR #11; its corrections (`490b73a`: R1–R3, the rule for outages, one browser test) have to be pushed first, and CI then has to run on that commit.
+Gates 1 and 2 are enough for CI on PR #11; its corrections (`f729663`, four commits) have to be pushed first, and CI then has to run on that commit. **The exact sequence, with the conditions for a valid run: [release readiness](release-readiness.md) section 5.**
 
 ## 1. GitHub billing
 
 Message on both failed jobs of `4d73491` (run 51174045903): *"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check
-the 'Billing & plans' section in your settings"*. The jobs ended after 2 to 3 seconds with **0 steps**; the browser job was skipped. This is no statement about the code.
+the 'Billing & plans' section in your settings"*. The jobs ended after 2 to 3 seconds with **0 steps**; the browser job was skipped. This is no statement about the code. **Still so on 29 December:** runs 52504189423, 52544520597 and 52545088921, of two other branches, ended with 0 steps and the same message.
 
 1. Sign in as the owner of the account `Flux-web3` → Settings → Billing. Settle the failed payment, or raise the budget for Actions. The repository is private, so its runs use paid or included minutes.
-2. PR #11 → Checks → newest CI run → **Re-run all jobs** (possible for 30 days after 22 December). Later: Actions → CI → Run workflow, branch `feat/build6-close-paper-loop`.
-   **If the corrections are to be released with PR #11** (recommended), push `490b73a` to its branch instead: an ordinary push of three commits, which starts CI itself.
-3. It counts only if all three jobs are `success`, on exactly the head of PR #11 (`490b73a`, after the push), with **more than 0 steps**:
+2. Change the base of PR #11 to `main`, then push `f729663` to its branch: an ordinary push of four commits, which starts CI itself. Do not re-run the old commit `4d73491`: it does not contain the corrections.
+3. It counts only if all three jobs are `success`, on exactly the head of PR #11 (`f729663`), with **more than 0 steps** and with **0 flaky** browser tests. In CI a failed browser test is repeated once, and one that
+   then passes leaves the job green; it is still a failure to examine.
    ```bash
-   gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=490b73ae48d564d543887c7393ad7b78e3db9924" --jq '.workflow_runs[]|[.id,.run_attempt,.conclusion]|@tsv'
+   gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=f7296639a4693416ac18dc88280eaf90a984192e" --jq '.workflow_runs[]|[.id,.run_attempt,.conclusion]|@tsv'
    gh api repos/Flux-web3/Synodos/actions/runs/<run id>/jobs --jq '.jobs[]|[.name,.conclusion,(.steps|length)]|@tsv'
    ```
 
@@ -33,19 +33,22 @@ A pull request that conflicts with its base starts **no** CI. PR #10 does today,
 **Time limit (R5).** The first job had 20 minutes; the portfolio branch raises it to 40. PR #11 keeps 20 and needs about 8. Estimate for the merged code: 22 to 25 of 40
 minutes, [evidence](release-evidence.md) section 10. The browser job keeps 25 minutes and is estimated at 18 for the merged code: little room, watch the first hosted run.
 
-**The present head of PR #11 on GitHub, `4d73491`, has a test that can turn the browser job red** without a defect in the product. `490b73a` corrects it: [evidence](release-evidence.md) section 12.
+**The present head of PR #11 on GitHub, `4d73491`, has a test that can turn the browser job red** without a defect in the product. `f729663` contains the correction: [evidence](release-evidence.md) section 12.
 
 ## 2. Vercel: Ignored Build Step
 
-**It is not in effect.** Since the last documentation of this point Vercel has built three more pushes, all of the branch `claude/keen-cerf-d2a1lv`:
+**It is not in effect.** Vercel has built six more pushes since 23 December, of the branches `claude/keen-cerf-d2a1lv`, `chore/strict-coderabbit-baseline` and `chore/husky-staged-checks`:
 
 | Time (UTC) | Commit | Result |
 | --- | --- | --- |
 | 23 Dec 23:33 | `4aa203a` | `ERROR` |
 | 24 Dec 03:13 | `38ebf0f` | `ERROR` |
 | 24 Dec 04:15 | `fe23f3d` | `ERROR` |
+| 29 Dec 10:47 | `b8d4b52` | `ERROR` |
+| 29 Dec 14:45 | `45b2367` | `ERROR` |
+| 29 Dec 14:48 | `08e84b4` | `ERROR` |
 
-The log of the last one shows a complete build: clone, install, `pnpm run build`, then "No Output Directory named "public" found". A stopped build would be `CANCELED` and have no such log. The project's
+The logs of `fe23f3d` and `08e84b4` show a complete build: clone, install, `pnpm run build`, then "No Output Directory named "public" found". A stopped build would be `CANCELED` and have no such log. The project's
 last change is still the time of its creation, 22 December 20:50, so the setting was probably never saved. The interface used here does not show the setting itself.
 
 Nothing is public, only because every build fails. **As long as this is so, a push to `main` starts a production build.**
