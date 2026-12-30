@@ -148,6 +148,26 @@ async function untilWaiting(n: number) {
   throw new Error(`expected ${n} waiting backends, saw ${JSON.stringify(await waiting())}`);
 }
 
+/** A pool whose transactions run something between BEGIN and their first statement. */
+function afterBegin(db: Db, hook: (tx: Pick<Db, 'query'>) => Promise<unknown>): Db {
+  const over = <T extends object>(target: T, name: string, fn: unknown): T =>
+    new Proxy(target, {
+      get(o, key) {
+        if (key === name) return fn;
+        const v: unknown = Reflect.get(o, key);
+        return typeof v === 'function' ? (v as () => unknown).bind(o) : v;
+      },
+    });
+  return over(db, 'connect', async () => {
+    const client = await db.connect();
+    return over(client, 'query', async (sql: string, params?: unknown[]) => {
+      const result = await client.query(sql, params);
+      if (sql === 'BEGIN') await hook(client);
+      return result;
+    });
+  });
+}
+
 /** What must hold for every report in this database, whatever was going on at the same time. */
 async function consistent() {
   const { rows } = await t.db.query(
@@ -255,6 +275,25 @@ describe('an activation and a fill that overlap', () => {
   });
 });
 
+describe('an order authorized while the activation was on its way', () => {
+  it('is stopped although the activation began first and was released before the worker ran', async () => {
+    const c = await newUser(queued.app);
+    let orderId = '';
+    const activating = afterBegin(t.db, async () => {
+      const r = await enterSignal(c.client);
+      expect(r.json()).toMatchObject({ execution: 'QUEUED' });
+      orderId = r.json().orderId;
+    });
+    expect((await setKillSwitch(activating, true, 'began before the order')).changed).toBe(true);
+    await setKillSwitch(t.db, false, 'released');
+    expect(await work(['EXECUTE_PAPER_ORDER'])).toMatchObject({ succeeded: 1, failed: 0 });
+    const { rows } = await t.db.query(`SELECT status, cancel_reason FROM orders WHERE id = $1`, [
+      orderId,
+    ]);
+    expect(rows[0]).toEqual({ status: 'EXPIRED', cancel_reason: 'KILL_SWITCH_ENGAGED' });
+  });
+});
+
 describe('an activation that dies', () => {
   it('its connection is killed while it holds the lock: nothing changed, entries go on, a repeat works', async () => {
     const [u, v] = await users(2);
@@ -268,7 +307,8 @@ describe('an activation that dies', () => {
         () => 'failed',
       );
       const [w] = await untilWaiting(1);
-      await admin.query('SELECT pg_terminate_backend($1)', [w!.pid]);
+      // As the runtime role: a role may end its own connections; a managed provider's owner may not end others'.
+      await t.db.query('SELECT pg_terminate_backend($1)', [w!.pid]);
       expect(await activation).toBe('failed');
     } finally {
       await hold.query('ROLLBACK').catch(() => undefined);
@@ -291,28 +331,7 @@ describe('an activation that dies', () => {
       await hold.query('BEGIN');
       await lockKillSwitch(hold, 'shared');
       // As the runtime's statement timeout, only shorter (set in the transaction: works through a pooler).
-      const impatient = new Proxy(t.db, {
-        get(target, key) {
-          if (key === 'connect')
-            return async () => {
-              const c = await target.connect();
-              return new Proxy(c, {
-                get(client, k) {
-                  if (k === 'query')
-                    return async (sql: string, params?: unknown[]) => {
-                      const r = await client.query(sql, params);
-                      if (sql === 'BEGIN') await client.query(`SET LOCAL statement_timeout = 200`);
-                      return r;
-                    };
-                  const v: unknown = Reflect.get(client, k);
-                  return typeof v === 'function' ? (v as () => unknown).bind(client) : v;
-                },
-              });
-            };
-          const v: unknown = Reflect.get(target, key);
-          return typeof v === 'function' ? (v as () => unknown).bind(target) : v;
-        },
-      });
+      const impatient = afterBegin(t.db, (tx) => tx.query(`SET LOCAL statement_timeout = 200`));
       await expect(setKillSwitch(impatient, true, 'timeout')).rejects.toMatchObject({
         code: '57014',
       });
@@ -337,13 +356,12 @@ describe('everything at once', () => {
     let refused = 0;
     for (let round = 0; round < 4; round += 1) {
       now = new Date(T0.getTime() + round * 61_000);
-      const us = await users(12);
-      const entries = us.map(async (u, i) => {
-        await sleep(i * 12);
+      const us = await users(13);
+      const enter = async (i: number) => {
         const r =
           i % 3 === 0
-            ? await u.client.post('/paper/entries', probabilityEntry({ quantity: '10' }))
-            : await enterSignal(u.client);
+            ? await us[i]!.client.post('/paper/entries', probabilityEntry({ quantity: '10' }))
+            : await enterSignal(us[i]!.client);
         // Only these answers: accepted, or refused by the switch. Never a 5xx.
         if (r.statusCode === 201) entered += 1;
         else {
@@ -351,20 +369,19 @@ describe('everything at once', () => {
           expect(r.json().error.details.reasonCodes).toContain('KILL_SWITCH_ENGAGED');
           refused += 1;
         }
-      });
-      const operator = (async () => {
-        for (const [on, pause] of [
-          [true, 60],
-          [true, 5],
-          [false, 5],
-          [true, 60],
-          [false, 5],
-        ] as const) {
-          await sleep(pause);
-          await setKillSwitch(t.db, on, `round ${round}`);
-        }
-      })();
-      await Promise.all([...entries, operator, monitor(), monitor()]);
+        return r.statusCode;
+      };
+      const set = (on: boolean) => setKillSwitch(t.db, on, `round ${round}`);
+      await set(false); // the last round's on and off were concurrent: either may have come last
+      // One position is open for certain; everything after it overlaps with the switch and the monitor.
+      expect(await enter(1)).toBe(201);
+      const wave = [0, 2, 3, 4].map(enter);
+      await Promise.race(wave.slice(1));
+      await Promise.all([set(true), set(true), enter(5), enter(6), monitor()]);
+      expect(await enter(7)).toBe(409);
+      await Promise.all([set(false), enter(8), enter(9), monitor()]);
+      await Promise.all([set(true), enter(10), enter(11), monitor(), set(false), enter(12)]);
+      await Promise.all(wave);
     }
     expect(entered).toBeGreaterThan(0);
     expect(refused).toBeGreaterThan(0);
