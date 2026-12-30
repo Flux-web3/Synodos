@@ -287,12 +287,16 @@ describe('entries authorized before the activation', () => {
     });
     try {
       const u = await registeredClient(w.app);
-      for (const r of [
-        await u.client.post('/paper/entries', probabilityEntry({ quantity: '10' })),
-        await enterSignal(u.client),
-      ]) {
-        expect(r.statusCode, r.body).toBe(202);
-      }
+      // The signal route answers 201 for a queued entry too; only the manual route distinguishes it (202).
+      const manual = await u.client.post('/paper/entries', probabilityEntry({ quantity: '10' }));
+      const signal = await enterSignal(u.client);
+      expect([manual.statusCode, signal.statusCode]).toEqual([202, 201]);
+      for (const r of [manual, signal])
+        expect(r.json()).toMatchObject({
+          execution: 'QUEUED',
+          reportStatus: 'PENDING_EXECUTION',
+          order: { status: 'AUTHORIZED', filledQuantity: '0' },
+        });
       await setKillSwitch(t.db, true, 'queued entries');
       if (release) await setKillSwitch(t.db, false, 'released');
       for (let i = 0; i < 10; i += 1)
