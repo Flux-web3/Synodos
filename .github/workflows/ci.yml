@@ -102,6 +102,7 @@ jobs:
         env:
           POOLER_ADMIN_URL: postgres://synodos:synodos_ci_only@localhost:5432/synodos_test
         run: |
+          sudo apt-get update -q >/dev/null # the runner image's package index can be out of date (404)
           sudo apt-get install -y -q pgbouncer >/dev/null
           scripts/db/pooler-transaction-test.sh
       - name: Build
