@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyRateLimitStore } from '@fastify/rate-limit';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createPgRateLimitStore, hitBucket } from '../src/db/rateLimitStore';
 import { adminPool, count, makeApp, type TestContext } from './helpers';
 
@@ -32,6 +32,11 @@ beforeAll(async () => {
   t = await makeApp();
 });
 afterAll(() => t.close());
+// Any slot can hold hits of an earlier test or file, so every test starts from empty counters.
+beforeEach(async () => {
+  const admin = adminPool();
+  await admin.query('DELETE FROM rate_limit_slots').finally(() => admin.end());
+});
 
 /** A store bound to a unique route so tests never share buckets with each other or the app. */
 function store(name: string) {

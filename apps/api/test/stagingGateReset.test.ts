@@ -29,10 +29,9 @@ afterAll(async () => {
   await t.close();
   await admin.end();
 });
+// Any slot can hold hits of an earlier test or file, so every test starts from empty counters.
 beforeEach(async () => {
-  await admin.query('DELETE FROM rate_limit_slots WHERE slot = ANY($1)', [
-    [slotOf(GLOBAL), slotOf(SHARED)],
-  ]);
+  await admin.query('DELETE FROM rate_limit_slots');
 });
 
 const auditCount = () =>
@@ -51,8 +50,9 @@ async function live([scope, key]: [string, string]): Promise<boolean> {
     )) === 1
   );
 }
-const uniqueIp = () =>
-  `198.18.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+// Fixed addresses: a random one could share its slot with another bucket of the test by chance.
+let nextIp = 0;
+const uniqueIp = () => `198.18.0.${(nextIp += 1)}`;
 
 /** Owner-installed trigger that makes one statement fail, removed afterwards. */
 async function withFailingTrigger(

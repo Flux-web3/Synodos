@@ -42,15 +42,31 @@ afterAll(async () => {
   await b.close();
   await admin.end();
 });
-// The global bucket is shared by design, so every test starts from an empty one.
+// The global bucket is shared by design, and any slot can hold hits of an earlier test or file, so every
+// test starts from empty counters (test files run one after another).
 beforeEach(async () => {
-  await admin.query('DELETE FROM rate_limit_slots WHERE slot = ANY($1)', [
-    [slotOf('staging-gate|global', 'all'), slotOf('staging-gate|client', 'shared')],
-  ]);
+  await admin.query('DELETE FROM rate_limit_slots');
 });
 
-const uniqueIp = () =>
-  `198.18.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
+/**
+ * A client that shares its slot with no other bucket of this file. Two clients in one slot share the
+ * counter by design (stricter, never weaker), and a random address met such a slot by chance.
+ */
+const usedSlots = new Set([
+  slotOf('staging-gate|global', 'all'),
+  slotOf('staging-gate|client', 'shared'),
+]);
+let nextIp = 0;
+const uniqueIp = (): string => {
+  for (;;) {
+    const ip = `198.18.${nextIp >> 8}.${nextIp & 255}`;
+    nextIp += 1;
+    const slot = slotOf('staging-gate|client', ip);
+    if (usedSlots.has(slot)) continue;
+    usedSlots.add(slot);
+    return ip;
+  }
+};
 
 describe('staging gate: shared (cross-instance) attempt counter', () => {
   it('allows 5 attempts per client across BOTH instances, then refuses with a bounded wait', async () => {
