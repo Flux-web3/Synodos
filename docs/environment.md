@@ -51,7 +51,9 @@ The single-host launcher (`scripts/staging/start-single-service.mjs`) is used fo
 
 Test-only: `TEST_DATABASE_URL` / `E2E_DATABASE_URL` (runtime role `synodos_app`) and `TEST_ADMIN_DATABASE_URL` /
 `E2E_ADMIN_DATABASE_URL` (owner, used only to reset and migrate). Database names must end in `_test` / `_e2e`;
-the reset scripts refuse any other name.
+the reset scripts refuse any other name. **None of them has a default** (since 31 December 2026): these runs drop
+databases, so the server must be named. The load scripts take `LOAD_DATABASE_URL` and `LOAD_ADMIN_URL` or
+`LOAD_ADMIN_DATABASE_URL`, `scripts/mutation/build6.py` takes `MUTATION_ADMIN_URL`; they say which one is missing.
 
 ## Web (`apps/web`)
 

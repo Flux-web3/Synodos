@@ -1,13 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { explicitDatabase } from '../../scripts/db/explicit-database.mjs';
 
 // Isolated E2E stack: its own database and ports, so it never touches the dev environment.
 // Runtime connection uses the least-privilege role; the owner credential only resets and migrates.
-const E2E_DB =
-  process.env.E2E_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e';
-const E2E_ADMIN_DB =
-  process.env.E2E_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e';
+const E2E_DB = explicitDatabase('E2E_DATABASE_URL', '_e2e');
+const E2E_ADMIN_DB = explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e');
 // Production-like: the API rejects calls that do not come through the web proxy (test-only value).
 const E2E_PROXY_SECRET = 'e2e-only-proxy-secret-not-used-anywhere-else';
 const API_PORT = 4100;

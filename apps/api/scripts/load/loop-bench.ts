@@ -19,6 +19,7 @@ import { runWorkerOnce } from '../../src/intel/jobs';
 import { appendResolutionEvent } from '../../src/loop/resolution';
 import { syncReferenceData } from '../../src/trading/referenceData';
 import { ensureAppRole } from '../ensure-app-role';
+import { explicitDatabase } from '../../../../scripts/db/explicit-database.mjs';
 
 const arg = (n: string, d: string) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -28,8 +29,8 @@ const USERS = Number(arg('users', '200'));
 const FORECASTS = arg('forecasts', '100,1000,5000').split(',').map(Number);
 // --distinct: every forecast probability is different (8 dp), the worst case for the scoring memo.
 const DISTINCT = process.argv.includes('--distinct');
-const ADMIN = 'postgres://synodos:synodos_local_dev@localhost:5432/synodos_loop_load_test';
-const RUNTIME = 'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_loop_load_test';
+const ADMIN = explicitDatabase('LOAD_ADMIN_DATABASE_URL', '_test');
+const RUNTIME = explicitDatabase('LOAD_DATABASE_URL', '_test');
 const MARKET = 'mock-arvenia-election-2027';
 const NOW = new Date('2026-11-22T12:00:30Z');
 const pct = (xs: number[], p: number) => {

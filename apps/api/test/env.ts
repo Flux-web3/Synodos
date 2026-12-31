@@ -1,14 +1,11 @@
 import { loadConfig, type AppConfig } from '../src/config';
+import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 /** Runtime connection: the least-privilege synodos_app role, exactly as in staging/production. */
-export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test';
+export const TEST_DATABASE_URL = explicitDatabase('TEST_DATABASE_URL', '_test');
 
 /** Owner connection: ONLY for resetting/migrating the test database and for privileged test fixtures. */
-export const TEST_ADMIN_DATABASE_URL =
-  process.env.TEST_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_test';
+export const TEST_ADMIN_DATABASE_URL = explicitDatabase('TEST_ADMIN_DATABASE_URL', '_test');
 
 /**
  * A per-file clone of the migrated test database (globalSetup copies it before any test runs). Use it for
@@ -31,6 +28,7 @@ export const ISOLATED_DATABASES = [
   'integrity',
   'killswitch',
   'killraces',
+  'settlement',
 ] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);

@@ -75,10 +75,23 @@ Open http://localhost:3000, create a **SYNODOS account** and use the Probability
 ```bash
 pnpm format:check && pnpm lint && pnpm typecheck
 pnpm test:unit            # domain + venues
-pnpm test:integration     # API against PostgreSQL (resets the *_test database)
+pnpm test:integration     # API against PostgreSQL (drops and recreates the *_test databases)
 pnpm build
 pnpm test:e2e             # Playwright; starts an isolated API + web on ports 4100/3100 (*_e2e database)
 ```
+
+The API and browser tests **drop databases**, so they have no default server: without the variables below they stop
+before connecting. Name a disposable PostgreSQL only, never one that holds anything you want to keep. For the local
+database of the quick start:
+
+```bash
+export TEST_DATABASE_URL=postgres://synodos_app:synodos_app_local@localhost:5432/synodos_test
+export TEST_ADMIN_DATABASE_URL=postgres://synodos:synodos_local_dev@localhost:5432/synodos_test
+export E2E_DATABASE_URL=postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e
+export E2E_ADMIN_DATABASE_URL=postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e
+```
+
+API tests that need no database: `pnpm --filter @synodos/api test:unit`.
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gitleaks secret scan.
 

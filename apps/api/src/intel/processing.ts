@@ -325,8 +325,12 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
       const r = await monitorPaperExits(d);
       if (r.errors.length) d.log.warn({ exitMonitor: r.errors }, 'paper exit monitor errors');
     },
-    SETTLE_PROPOSITIONS: async (_job, ctx) =>
-      void (await settlePropositions(d.db, ctx.now(), undefined, d.universe)),
+    SETTLE_PROPOSITIONS: async (_job, ctx) => {
+      const { failed } = await settlePropositions(d.db, ctx.now(), undefined, d.universe);
+      if (failed.length === 0) return;
+      d.log.error({ failed }, 'propositions that could not be settled');
+      throw new Error(`${failed.length} proposition(s) could not be settled`);
+    },
     SCORE_SIGNALS: async (job, ctx) =>
       void (await scoreSignals(d.db, d.provider, ctx.now(), {
         runId: `score-${String(job.payload.bucket ?? job.id)}`,
