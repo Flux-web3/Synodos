@@ -379,3 +379,33 @@ describe('Workstream I — reports frozen from a signal follow CURRENT rights fo
     }
   });
 });
+
+describe('observed value of a resolved proposition', () => {
+  const ID = 'prop-mck-gte-1550-2027-03-31';
+  const detail = async () => {
+    const { client } = await registeredClient(t.app);
+    const r = await client.get(`/propositions/${ID}`);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json().proposition;
+  };
+  it('is shown only with the current display rights of its source; the outcome stays', async () => {
+    await t.db.query(
+      `INSERT INTO proposition_resolutions (proposition_id, outcome, observed_value, compared_value, method, source, data_class)
+       VALUES ($1, 'YES', 1600, 1550, 'test', 'synthetic-fix', 'SYNTHETIC')`,
+      [ID],
+    );
+    expect(await detail()).toMatchObject({ resolution: 'YES', observed_value_withheld: false });
+    expect(Number((await detail()).observed_value)).toBe(1600);
+    try {
+      await sourcePolicy({ status: 'BLOCKED_BY_TERMS' });
+      expect(await detail()).toMatchObject({
+        resolution: 'YES',
+        observed_value: null,
+        observed_value_withheld: true,
+      });
+    } finally {
+      await restoreFix();
+    }
+    expect(Number((await detail()).observed_value)).toBe(1600);
+  });
+});

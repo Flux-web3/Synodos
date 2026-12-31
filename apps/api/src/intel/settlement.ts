@@ -26,6 +26,7 @@ import {
 import { audit } from '../audit';
 import type { Db, Queryable } from '../db/pool';
 import { withTransaction } from '../db/pool';
+import { payoutIfTrue } from '../trading/payout';
 import { appendReportEvent } from '../trading/repository';
 import { insertProposition, loadSourcePolicy } from './catalog';
 import type { IntelUniverse } from './universe';
@@ -39,13 +40,16 @@ export type ObservedValueFn = (instrumentId: string, at: Date, asOf: Date) => De
 export interface SettlementResult {
   resolved: { propositionId: string; outcome: string }[];
   skipped: { propositionId: string; reason: string }[];
+  /** Nothing of these was changed; they are tried again by the next run. */
+  failed: { propositionId: string; error: string }[];
   settledReports: number;
 }
 
 /**
  * Synthetic settlement. One resolution per proposition (PK) and one settlement per report (PK), so a
  * retried or concurrent job can never resolve twice or pay out twice. Unresolvable outcomes are left
- * open (never guessed); unknown source rights block resolution (fail closed).
+ * open (never guessed); unknown source rights block resolution (fail closed). One proposition that cannot be
+ * settled holds back no other; the caller has to report `failed`.
  */
 export async function settlePropositions(
   db: Db,
@@ -56,7 +60,7 @@ export async function settlePropositions(
   const observedFn: ObservedValueFn =
     observed ?? universe?.observation.observedValue ?? syntheticObservedValue;
   const instruments = universe?.observation.instruments ?? SYNTHETIC_INSTRUMENTS;
-  const res: SettlementResult = { resolved: [], skipped: [], settledReports: 0 };
+  const res: SettlementResult = { resolved: [], skipped: [], failed: [], settledReports: 0 };
   const { rows } = await db.query<{
     proposition_id: string;
     terms: unknown;
@@ -70,17 +74,17 @@ export async function settlePropositions(
       ORDER BY p.proposition_id`,
     [new Date(now.getTime() - FINALITY_DELAY_MS).toISOString()],
   );
-  for (const row of rows) {
+  const settleRow = async (row: (typeof rows)[number]): Promise<void> => {
     if (row.kind === 'BINARY_EVENT') {
       // Binary events resolve from the fixture's recorded outcome; disputed ones are never settled.
       if (universe?.disputed(row.proposition_id)) {
         res.skipped.push({ propositionId: row.proposition_id, reason: 'DISPUTED' });
-        continue;
+        return;
       }
       const recorded = universe?.binaryOutcome(row.proposition_id) ?? null;
       if (!recorded) {
         res.skipped.push({ propositionId: row.proposition_id, reason: 'UNRESOLVABLE' });
-        continue;
+        return;
       }
       const n = await withTransaction(db, async (tx) => {
         await tx.query(
@@ -97,13 +101,13 @@ export async function settlePropositions(
       });
       res.resolved.push({ propositionId: row.proposition_id, outcome: recorded });
       res.settledReports += n;
-      continue;
+      return;
     }
     const terms = ThresholdTerms.parse(row.terms);
     const inst = instruments.find((i) => i.instrumentId === terms.referenceId);
     if (!inst) {
       res.skipped.push({ propositionId: row.proposition_id, reason: 'UNKNOWN_REFERENCE' });
-      continue;
+      return;
     }
     const rights = evaluateSourceRights(await loadSourcePolicy(db, inst.sourceId), 'STORAGE', now);
     if (rights.outcome !== 'ALLOW') {
@@ -111,13 +115,13 @@ export async function settlePropositions(
         propositionId: row.proposition_id,
         reason: `RESOLUTION_SOURCE_${rights.reasonCodes.join('_')}`,
       });
-      continue;
+      return;
     }
     const at = new Date(observationInstant(terms));
     const resolution = resolveThreshold(terms, observedFn(inst.instrumentId, at, now));
     if (resolution.outcome === 'UNRESOLVABLE') {
       res.skipped.push({ propositionId: row.proposition_id, reason: 'UNRESOLVABLE' });
-      continue;
+      return;
     }
     const settled = await withTransaction(db, async (tx) => {
       await tx.query(
@@ -142,6 +146,13 @@ export async function settlePropositions(
     });
     res.resolved.push({ propositionId: row.proposition_id, outcome: resolution.outcome });
     res.settledReports += settled;
+  };
+  for (const row of rows) {
+    try {
+      await settleRow(row);
+    } catch (err) {
+      res.failed.push({ propositionId: row.proposition_id, error: (err as Error).message });
+    }
   }
   return res;
 }
@@ -162,17 +173,14 @@ async function settleOpenPositions(
     report_id: string;
     user_id: string;
     portfolio_id: string;
+    market_id: string;
     outcome_id: string;
     yes_outcome_id: string;
-    quantity: string;
-    cost_basis: string;
-    realized_pnl: string;
-    fees_paid: string;
-    canonical: { outcomes: { outcomeId: string; payoutIfTrue: string }[] };
+    canonical: { outcomes: { outcomeId: string; payoutIfTrue?: string }[] };
     base_currency: string;
   }>(
-    `SELECT r.id AS report_id, r.user_id, r.portfolio_id, p.outcome_id, l.yes_outcome_id, p.quantity, p.cost_basis,
-            p.realized_pnl, p.fees_paid, m.canonical, pf.base_currency
+    `SELECT r.id AS report_id, r.user_id, r.portfolio_id, p.market_id, p.outcome_id, l.yes_outcome_id, m.canonical,
+            pf.base_currency
        FROM venue_listings l
        JOIN positions p ON p.market_id = l.market_id AND p.status = 'OPEN'
        JOIN trade_reports r ON r.id = p.report_id AND r.status = 'OPEN'
@@ -185,15 +193,25 @@ async function settleOpenPositions(
   );
   let n = 0;
   for (const r of rows) {
-    const pos = {
-      quantity: dec(r.quantity),
-      costBasis: dec(r.cost_basis),
-      realizedPnl: dec(r.realized_pnl),
-      feesPaid: dec(r.fees_paid),
-    };
-    const payoutIfTrue = dec(
-      r.canonical.outcomes.find((o) => o.outcomeId === r.outcome_id)?.payoutIfTrue ?? '1',
+    // Read after the report lock was granted: an exit that held it may have sold part of the position.
+    const { rows: held } = await tx.query<{
+      quantity: string;
+      cost_basis: string;
+      realized_pnl: string;
+      fees_paid: string;
+    }>(
+      `SELECT quantity, cost_basis, realized_pnl, fees_paid FROM positions
+        WHERE report_id = $1 AND status = 'OPEN' FOR UPDATE`,
+      [r.report_id],
     );
+    const h = held[0];
+    if (!h) continue;
+    const pos = {
+      quantity: dec(h.quantity),
+      costBasis: dec(h.cost_basis),
+      realizedPnl: dec(h.realized_pnl),
+      feesPaid: dec(h.fees_paid),
+    };
     let cash: Decimal;
     let realized: Decimal;
     if (outcome === 'VOID') {
@@ -203,7 +221,7 @@ async function settleOpenPositions(
     } else {
       const won =
         outcome === 'YES' ? r.outcome_id === r.yes_outcome_id : r.outcome_id !== r.yes_outcome_id;
-      const acc = settle(pos, won, payoutIfTrue);
+      const acc = settle(pos, won, payoutIfTrue(r.market_id, r.canonical, r.outcome_id));
       cash = acc.cashDelta;
       realized = acc.realizedPnlDelta;
     }

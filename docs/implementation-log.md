@@ -610,6 +610,24 @@ its signal was still live and so became CANCELLED; the position of a signal that
 **Not solved by this:** a position cannot close without a bid. Detecting a real source's outage, stops and exits during one,
 and a listing that changes back to an earlier version remain open release risks.
 
-**Verification:** `apps/api/test/unit/kill-switch.unit.test.ts` and the domain tests ran and passed. The PostgreSQL tests,
-`apps/api/test/kill-switch.test.ts`, were written but **have not been run**: no database server was allowed at the time. The
-locking, rollback and concurrency guarantees are therefore not yet demonstrated.
+**Verification.** At the time of the commit `335afcf` its PostgreSQL tests had not been run. They ran later the same day on a
+separate, empty server: 357 of 359 API tests passed; the two failures were a wrong expectation in the new test (a queued
+signal entry answers 201, not 202), corrected in `a9b25e7`. `b5ee0b0` adds tests with transactions that really overlap:
+367 of 367 pass directly, through a transaction pooler and on the emulated Neon and Supabase setups; 12 of 12 deliberately
+removed safeguards were noticed. Local results, not hosted CI.
+
+## Older settlement path, display rights, explicit test databases (31 Dec 2026, local)
+
+Three defects known from the review of 30 December, corrected without a migration:
+
+- **Settlement by proposition** (`apps/api/src/intel/settlement.ts`) read the position before it had the report lock, so a
+  partial exit in that moment would have been paid again. It is now read after the lock.
+- **A missing payout** was taken as 1, in both settlement paths. It is now refused (`apps/api/src/trading/payout.ts`).
+- **One proposition that failed** stopped all later ones. Now the others are settled, the failed one stays unchanged, and the
+  job fails, so it is retried and, if it never succeeds, visible as a dead job.
+- **The observed value** on the proposition page ignored the current display rights of its source. Without them it is
+  withheld; the outcome stays.
+- **Tests, load scripts and the mutation campaign** used `localhost:5432` when no database was named and drop databases there.
+  They now stop unless one is named ([environment.md](environment.md)).
+
+Tests: `apps/api/test/settlement-path.test.ts`, `apps/api/test/rights-current.test.ts`; all three new tests fail on the code before.

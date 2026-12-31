@@ -10,6 +10,7 @@ import {
 import { audit } from '../audit';
 import { withTransaction, type Db, type Tx } from '../db/pool';
 import { PermanentJobError, type JobContext, type JobResult, type JobRow } from '../intel/jobs';
+import { payoutIfTrue } from '../trading/payout';
 import { appendReportEvent } from '../trading/repository';
 import { effectiveResolution, type ResolutionEventRow } from './resolution';
 
@@ -166,7 +167,7 @@ async function settleOne(
     quantity: string;
     cost_basis: string;
     realized_pnl: string;
-    canonical: { outcomes: { outcomeId: string; payoutIfTrue: string }[] };
+    canonical: { outcomes: { outcomeId: string; payoutIfTrue?: string }[] };
   }>(
     `SELECT p.outcome_id, p.quantity, p.cost_basis, p.realized_pnl, m.canonical
        FROM positions p JOIN markets m ON m.market_id = p.market_id
@@ -215,14 +216,11 @@ async function settleOne(
     return 'REVIEW';
   }
 
-  const payoutIfTrue = dec(
-    p.canonical.outcomes.find((o) => o.outcomeId === p.outcome_id)?.payoutIfTrue ?? '1',
-  );
   const basis = {
     outcomeId: p.outcome_id,
     quantity: dec(p.quantity),
     costBasis: dec(p.cost_basis),
-    payoutIfTrue,
+    payoutIfTrue: payoutIfTrue(marketId, p.canonical, p.outcome_id),
   };
   const target = settlementTarget(basis, asResolution(head))!;
   const { rows: led } = await tx.query<{ id: string }>(
@@ -337,7 +335,7 @@ async function correctOne(
   const { rows: pos } = await tx.query<{
     outcome_id: string;
     realized_pnl: string;
-    canonical: { outcomes: { outcomeId: string; payoutIfTrue: string }[] };
+    canonical: { outcomes: { outcomeId: string; payoutIfTrue?: string }[] };
   }>(
     `SELECT p.outcome_id, p.realized_pnl, m.canonical FROM positions p JOIN markets m ON m.market_id = p.market_id
       WHERE p.report_id = $1`,
@@ -390,15 +388,12 @@ async function correctOne(
     return 'REVIEW';
   }
 
-  const payoutIfTrue = dec(
-    p.canonical.outcomes.find((o) => o.outcomeId === p.outcome_id)?.payoutIfTrue ?? '1',
-  );
   const target = settlementTarget(
     {
       outcomeId: p.outcome_id,
       quantity: dec(first.quantity),
       costBasis: dec(first.cost_basis),
-      payoutIfTrue,
+      payoutIfTrue: payoutIfTrue(marketId, p.canonical, p.outcome_id),
     },
     asResolution(head),
   )!;

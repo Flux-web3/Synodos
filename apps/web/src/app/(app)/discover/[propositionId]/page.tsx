@@ -24,6 +24,7 @@ interface Detail {
     watched: boolean;
     resolution: string | null;
     observed_value: string | null;
+    observed_value_withheld: boolean;
     resolution_method: string | null;
     resolution_source: string | null;
     resolved_at: string | null;
@@ -150,7 +151,7 @@ export default function PropositionPage() {
             [
               'Resolution',
               p.resolution
-                ? `${p.resolution}${p.observed_value ? ` (observed ${fmt(p.observed_value)})` : ''} · ${p.resolution_method ?? ''} · synthetic`
+                ? `${p.resolution}${p.observed_value ? ` (observed ${fmt(p.observed_value)})` : p.observed_value_withheld ? ' (observed value withheld: no current display rights)' : ''} · ${p.resolution_method ?? ''} · synthetic`
                 : p.status === 'DISPUTED'
                   ? 'Disputed — no outcome is recorded until the dispute is settled'
                   : 'Not resolved',

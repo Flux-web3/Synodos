@@ -370,6 +370,12 @@ export function registerIntelRoutes(
       );
       const prop = rows[0];
       if (!prop) throw new AppError('NOT_FOUND', 404, 'Proposition not found');
+      // The value is the source's data; the outcome is not. Its display rights are those in force now.
+      prop.observed_value_withheld =
+        prop.observed_value !== null &&
+        !(await ev.evaluate([{ kind: 'UNDERLYING', id: prop.resolution_source }], 'DISPLAY'))
+          .allowed;
+      if (prop.observed_value_withheld) prop.observed_value = null;
       const [listings, signals] = await sequential([
         () =>
           tx.query<{
