@@ -4,8 +4,8 @@
 #   scripts/release/build-candidate.sh <new directory> <main> <pr11> <portfolio> <pr10-fixed> [pr10-first]
 #
 # Only makes a detached worktree in <new directory>; no branch, remote or existing worktree is changed. Dates and
-# author are fixed, so the same four commits always give the same commit ids. The two merge orders give the same
-# files. Two conflicts are known and resolved here; any other one stops the script:
+# author are fixed, so the same four commits always give the same files (tree); the commit ids also depend on whether and with
+# which key Git signs commits. The two merge orders give the same files. Two conflicts are known and resolved here; any other one stops the script:
 #   apps/api/test/env.ts           both branches add test databases: all are kept, the portfolio branch's first;
 #   docs/perf/results/small.json   the measurement of PR #11. PR #10 only reformatted the older one.
 set -euo pipefail
@@ -16,7 +16,13 @@ export GIT_AUTHOR_DATE='2026-12-23T00:00:00Z' GIT_COMMITTER_DATE='2026-12-23T00:
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 envts=apps/api/test/env.ts bench=docs/perf/results/small.json
 
-git merge-base --is-ancestor "$pr11" "$portfolio" || { echo 'the portfolio branch does not contain PR #11' >&2; exit 1; }
+# The portfolio branch was started from PR #11. Fixes made on PR #11 since then come in with its own merge.
+fork=$(git merge-base "$pr11" "$portfolio")
+if [ "$fork" = "$(git merge-base "$main" "$portfolio")" ]; then
+  echo 'the portfolio branch is not based on PR #11' >&2
+  exit 1
+fi
+[ "$fork" = "$pr11" ] || echo "PR #11 commits that the portfolio branch does not have: $(git rev-list --count "$portfolio..$pr11")"
 git worktree add --quiet --detach "$dir" "$main"
 root=$PWD
 cd "$dir"

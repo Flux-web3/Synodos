@@ -23,7 +23,7 @@ The single-host launcher (`scripts/staging/start-single-service.mjs`) is used fo
 | `APP_ENV` | yes | — | `local`, `test`, `staging`, `production` |
 | `HOST` / `PORT` | no | `127.0.0.1` / `4000` | Set by the single-service launcher in staging (loopback API) |
 | `LOG_LEVEL` | no | `info` | `silent` disables logging (tests) |
-| `DATABASE_URL` | yes | — | **Secret.** Runtime connection as the least-privilege role `synodos_app` (never the owner; startup aborts when deployed). Staging: Neon, `sslmode=verify-full`, role created with SQL (never the Neon console). Supabase fallback: Supavisor **session** pooler, port 5432 |
+| `DATABASE_URL` | yes | — | **Secret.** Runtime connection as the least-privilege role `synodos_app` (never the owner; startup aborts when deployed). Staging: Supabase (ADR-014), `sslmode=verify-full`, role created with SQL (never the provider's console); web through the **transaction** pooler, port 6543, worker through the **session** pooler, port 5432 |
 | `DATABASE_MIGRATION_URL` | owner workstation only | falls back to `DATABASE_URL` locally | **Secret.** Owner credential used only by `db:migrate` / `db:migrate:deploy`. Must differ from `DATABASE_URL` when deployed. **Never set on the staging host** (the launcher refuses to start) |
 | `DATABASE_SSL` | no | `disable` | `disable` rejected in staging/production; `require` (encrypts, does not authenticate the server) allowed in staging only; **production requires `verify-full`** |
 | `DATABASE_SSL_CA_FILE` | no | — | PEM path of the provider CA for `verify-full`. Only valid with `verify-full`; a missing/unreadable file aborts startup |

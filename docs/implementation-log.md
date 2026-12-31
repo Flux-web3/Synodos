@@ -950,6 +950,92 @@ None is skipped. The browser tests of the merged code also ran with the API insi
 staging configuration (9). `fix/pr10-migrations` still has older browser tests that depend on the time of day:
 [review](ops/pr10-migration-review.md) section 7. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
 
+## 23 December 2026: final audit of the release candidate (local, documentation only)
+
+No code changed; the commits stay `29523c7`, `07ee3ab` and `1acb029`. Results: [release candidate](ops/release-candidate.md) sections 6 to 8 and
+[evidence manifest](ops/release-evidence.md).
+
+- The first archive could not be used without GitHub. A complete one exists, and exports of the 35 test databases.
+- The rows of the five deleted databases cannot be recovered. The two different sets of counts are explained report by report.
+- Gitleaks 8.24.2 ran on the full history and found nothing. The section above was written before that.
+- Correction to "254 and 6, all caught": 259 are caught by a test. The other, 0025 as pushed, stops the migration before a test can start.
+- New gap, in PR #10: no test notices if the job for fundamental events is no longer wired in. It is wired in, and works.
+
+## 24 December 2026: tests for PR #10 completed (local)
+
+Three commits on `fix/pr10-migrations`, now `8ff1445`; new merged candidate `f7c733e`, the same files in both orders, the same 31 migrations. PR #11 and
+the portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 4.
+
+- 24 API tests and 11 browser tests for the job `INGEST_FUNDAMENTAL_EVENTS`, `POST /fundamental/event-studies` and `/fundamentals`. The two wiring faults
+  that nothing noticed are caught on the branch and on the candidate, with 56 further faults on each.
+- The tests found six defects in PR #10; they are corrected there. The most important: an unreadable answer of an official source counted as "no news".
+- API tests: 355 on the branch, 589 on the candidate. Browser tests: 90 and 102. Hosted CI has still not run.
+
+## 24 December 2026: official sources, event studies and `/discover` (local)
+
+Eight commits on `fix/pr10-migrations`, now `3a630d3`; new merged candidate `409a286`, the same files in both orders, the same 31 migrations. PR #11 and the
+portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 5.
+
+- A source that is down for longer than about 75 seconds is scanned again by itself, with pauses that grow to an hour. It stays one job, and it is visible.
+- An entry of a feed that cannot be read is named in a warning and no longer stops or silently leaves the scan.
+- Event studies calculate with decimals (`event-study-v3`); the API answer has the exact values in addition.
+- `/discover` no longer shows a failed request as an empty result.
+- API tests: 408 on the branch, 642 on the candidate. Browser tests: 103 and 115. 122 deliberate faults on each are caught. Hosted CI has still not run.
+- Old data was not migrated again; that result is from 23 December.
+
+## 24 December 2026: states of all lists, forecast scores, refused entries (local)
+
+Four commits on `fix/pr10-migrations`, now `0adf246`; new merged candidate `ec7758d`, the same files in both orders, the same 31 migrations. PR #11 and the
+portfolio branch are unchanged. Details: [evidence manifest](ops/release-evidence.md) section 8.
+
+- `/signals`, `/watchlist` and alerts no longer call a failed request empty. All paged lists follow one written rule for old, partial and late answers.
+- Forecast research is scored with decimals. A model without any skill no longer passes the review gate through a rounding error. The method and stored runs are unchanged.
+- An entry of an official source that the database refuses costs only itself; a database in trouble still fails the scan.
+- API tests: 448 on the branch, 682 on the candidate. Browser tests: 132 and 144. 173 deliberate faults on each are caught, the 122 earlier ones among them. Hosted CI has still not run.
+- Old data was not migrated again; that result is from 23 December.
+
+## 24 December 2026: final review of the release candidate (local, documentation only)
+
+No product code changed; the commits stay `4d73491`, `29523c7`, `0adf246`, `ec7758d` and `8156b02`. [Findings](ops/owner-review.md), [evidence](ops/release-evidence.md),
+[hosted gates](ops/hosted-release-gates.md).
+
+- Two defects in market resolution and a missing closing time in PR #11; an open question about corrected official events in PR #10. None changes money or stored results.
+- The first CI job probably exceeds its limit of 20 minutes on the merged code. Not corrected: needs approval.
+- Vercel still builds every push; the Ignored Build Step is not in effect. Hosted CI has still not run (billing).
+- A second session has pushed a redesign on top of PR #11, `claude/keen-cerf-d2a1lv`. It is not in the candidate and conflicts with it.
+- First runs on the portfolio branch: pooler, API inside the web server, staging configuration.
+
+## 24 December 2026: correction of the review's findings (local)
+
+New commits: `3bc9ea8` on top of PR #11, `e9217ca` on the portfolio branch, `15c2eca` on `fix/pr10-migrations`; new merged candidate `c677e27`, the same files in both
+orders, the same 31 migrations. Nothing was pushed. Details: [evidence manifest](ops/release-evidence.md) sections 9 and 10.
+
+- Trades settled by a market resolution have a closing time in the report, the API and the CSV.
+- A market without a usable answer no longer stops the resolution of the others, and older unresolved markets no longer hold back newer ones.
+- A correction by an official source is a new version of the same event. Studies, attributions and everything else keep the version they were made with. Corrected
+  outcomes still need a policy.
+- The first CI job may take 40 minutes, not 20. Hosted CI has still not run (billing).
+- API tests: 300 on PR #11, 502 on the portfolio branch, 469 on `fix/pr10-migrations`, 716 on the candidate. Old data was not migrated again.
+- Three tests fail now and then because of the test itself, not the product (manifest section 11). Not corrected: needs approval.
+
+## 27 December 2026: three tests and the rule for outages (local)
+
+New commits: `2e71f04` and `490b73a` on top of PR #11, `8e0cbe3` on the portfolio branch; `fix/pr10-migrations` is unchanged. New merged candidate `bc8a01e`, the same files in both orders, the
+same 31 migrations. Nothing was pushed. Details: [evidence manifest](ops/release-evidence.md) sections 10 to 12.
+
+- Three tests no longer depend on chance. Nothing they check was removed.
+- The resolver of markets no longer counts silent markets to recognise an outage. It asks the source for a market that does not exist; only a source that does not answer that either is down.
+- API tests: 309 on PR #11, 502 on the portfolio branch, 725 on the candidate. Hosted CI has still not run (billing). Old data was not migrated again.
+
+## 30 December 2026: readiness audit (local)
+
+New commit `f729663` on `fix/pr11-resolution`; the portfolio branch and `fix/pr10-migrations` are unchanged. New merged candidate `ae4df35`, the same files in both orders, the same 31 migrations. Nothing was
+pushed. [Release readiness](ops/release-readiness.md), [evidence](ops/release-evidence.md) section 13.
+
+- The rule of 27 December for outages of the market source did not work with the application's own source: an outage ended as a successful run. The entry above about it is wrong. Now a market that the
+  same venue has already resolved must be answered again. Never seen with a real source; there is none.
+- API tests: 326 on PR #11, 502 on the portfolio branch, 469 on `fix/pr10-migrations`, 742 on the candidate. Hosted CI has still not run (billing); Vercel still builds every push. Old data was not migrated again.
+
 ## Kill switch correction (30 Dec 2026)
 
 **Defect found in review:** the switch refused only signal entries, not manual ones. It closed a signal position only if

@@ -108,6 +108,9 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `pnpm audit` and a gi
 - [Build 6 owner brief](docs/build6-owner-brief.md) — open decisions, queue limits, proposition ceiling
 - [Hosting owner brief](docs/hosting-owner-brief.md) and [configuration](docs/ops/hosting-configuration.md) — Vercel, database, worker; production blocked
 - [Release candidate](docs/ops/release-candidate.md) — order, conflicts, gates and steps for PR #11, the portfolio branch and PR #10
+- [Evidence manifest](docs/ops/release-evidence.md) — every check of the release candidate with command, commit and result
+- [Final review](docs/ops/owner-review.md) — findings in the three parts of the release candidate
+- [Hosted release gates](docs/ops/hosted-release-gates.md) — billing, Vercel, database, worker, secrets, migration and rollback
 - [Build 6 merge runbook](docs/ops/build6-merge-runbook.md) — PR order, protections, billing and CI re-run
 - [Hosted queue validation](docs/ops/hosted-queue-validation.md) — latency results, test plan, monitoring
 - [Closed paper loop (Build 6)](docs/paper-loop.md) — forecasts, durable execution, synthetic resolution, settlement equations, scoring
