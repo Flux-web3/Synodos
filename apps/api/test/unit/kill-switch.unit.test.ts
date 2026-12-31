@@ -120,8 +120,17 @@ describe('new entries', () => {
           {
             order_id: 'o',
             report_id: 'r',
-            decision_id: 'd',
             request: PaperEntryRequest.parse(body),
+          },
+        ],
+      ],
+      [
+        /FROM orders o JOIN trade_reports r/,
+        [
+          {
+            report_id: 'r',
+            decision_id: 'd',
+            forecast_id: null,
             status: 'FILLED',
             filled_quantity: '1',
             average_fill_price: '0.5',
@@ -161,7 +170,9 @@ describe('new entries', () => {
     expect(db.log[lock]!.params[0]).toBe('kill-switch');
     // The switch is read in a later statement than its lock, before any portfolio row is locked.
     expect(read).toBeGreaterThan(lock);
-    expect(at.at(-1)).toBe('ROLLBACK');
+    expect(at[read + 1]).toBe('ROLLBACK');
+    // Afterwards the service only looks whether a twin of this request was faster; it writes nothing.
+    expect(at.slice(read + 2).filter((s) => !s.startsWith('SELECT o.id AS order_id'))).toEqual([]);
     expect(db.index(/^SELECT id FROM portfolios .* FOR UPDATE/)).toBe(-1);
     expect(db.index(/^INSERT INTO/)).toBe(-1);
     expect(executed()).toBe(0);
@@ -206,6 +217,8 @@ describe('entries already authorized but not filled', () => {
           instrumentFamily: ctx.market.instrumentFamily,
         },
         bookSnapshotId: ctx.book.snapshotId,
+        asksAllocated: true,
+        bidsAllocated: true,
         profile: ctx.profile,
         feeSchedule: ctx.feeSchedule,
         authorizedAt: FIXED_NOW.toISOString(),
@@ -289,7 +302,12 @@ describe('entries already authorized but not filled', () => {
 });
 
 describe('exit monitor', () => {
-  const plan = { exit: { targetPrice: '0.99' }, stop: { price: '0.01' }, maxHoldSeconds: 1e9 };
+  const plan = {
+    listing: { venueId: 'mock' },
+    exit: { targetPrice: '0.99' },
+    stop: { price: '0.01' },
+    maxHoldSeconds: 1e9,
+  };
   const row = (report_id: string, state: string, market_id = 'mock-arvenia-election-2027') => ({
     report_id,
     user_id: USER,
