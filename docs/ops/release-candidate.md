@@ -1,5 +1,8 @@
 # Release candidate — PR #11, portfolio branch, PR #10
 
+> **Replaced on 31 December 2026** by [approvals and release sequence](../handover/release-approvals.md) and [reconciliation](../handover/github-reconciliation.md): new commits, and hosted
+> CI runs again because the repository is public. Kept as the record of 30 December.
+
 **30 Dec 2026, after the readiness audit ([report](release-readiness.md)) and a new rule for outages. Nothing here has been pushed, merged or deployed.** Paper trading only; all data and outcomes are synthetic.
 
 **Final review, 24 December:** [findings](owner-review.md) · [evidence](release-evidence.md) · [hosted gates](hosted-release-gates.md). All five findings are corrected or decided;

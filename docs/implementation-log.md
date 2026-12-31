@@ -1072,3 +1072,16 @@ Three defects known from the review of 30 December, corrected without a migratio
   They now stop unless one is named ([environment.md](environment.md)).
 
 Tests: `apps/api/test/settlement-path.test.ts`, `apps/api/test/rights-current.test.ts`; all three new tests fail on the code before.
+
+## Owner handover (31 Dec 2026, local)
+
+- The kill switch and the corrections above are merged into the portfolio branch and into the candidate
+  `b328fe427f634c643a7e2672e2f51eac8b36a950`. Both merge orders give the same files. This was the first complete test run of kill switch and portfolio together:
+  11 tests failed because of their set-ups (one shared order book for all buyers; missing fields in scripted answers). The set-ups are corrected, the
+  expected outcomes are unchanged.
+- The watchlist button says when a change was not saved.
+- **Hosted CI runs again**, since the repository is public. The first real run, on the old commit of PR #11, failed while installing PgBouncer: outdated
+  package index. Corrected, together with a new advisory in `js-yaml` that would have failed the next step.
+- Rate-limit tests used random addresses and kept the counters of earlier tests. Once, an attempt was refused too early (4 of 5): two addresses shared a
+  counter, as designed. The tests now start from empty counters. No assertion changed.
+- Documents: [HANDOVER.md](../HANDOVER.md), [NEXT-CLAUDE-SESSION.md](../NEXT-CLAUDE-SESSION.md), [docs/handover](handover/project-audit.md).

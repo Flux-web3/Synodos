@@ -1,7 +1,7 @@
 # SYNODOS — repository rules
 
 Product source of truth: Notion *SYNODOS | Product & Engineering Workspace*. Engineering decisions: `docs/adr/`.
-Current state and open decisions: `docs/sprint-0-readiness.md`, `docs/implementation-log.md`.
+Current state: `HANDOVER.md`; where to continue: `NEXT-CLAUDE-SESSION.md`; history: `docs/implementation-log.md`.
 
 ## Non-negotiable invariants
 - **Paper only.** No live execution adapter, flag or env var may be added without a new ADR superseding ADR-010,

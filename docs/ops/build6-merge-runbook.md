@@ -1,5 +1,8 @@
 # Merge runbook — PRs #4, #5, #7, #8, #9 and #11
 
+> **Replaced on 31 December 2026** by [approvals and release sequence](../handover/release-approvals.md) and [reconciliation](../handover/github-reconciliation.md): new commits, and hosted
+> CI runs again because the repository is public. Kept as the record of 30 December.
+
 **Checked against GitHub on 22 Dec 2026. Nothing has been merged and no base has been changed.** Only the owner merges
 (rule P7 in [branch-protection.md](branch-protection.md)).
 

@@ -1,5 +1,7 @@
 # Next build — reports and portfolio completion (specification)
 
+> **31 December 2026:** the present branch is `integration/portfolio-2026-12-31`; status: [outstanding work](handover/outstanding-work.md).
+
 **22 Dec 2026. Specification; steps 1–7 are implemented on the local branch `feat/portfolio-breakdown`. Not released: status in section 9.** Baseline: PR #11 head `4d73491`. Backlog items: SYN-32, SYN-33,
 SYN-53, SYN-54, SYN-57. Working name: Build 7, unrelated to the "Build 7" label inside draft PR #10.
 

@@ -1,5 +1,8 @@
 # Release readiness
 
+> **Replaced on 31 December 2026** by [approvals and release sequence](../handover/release-approvals.md) and [reconciliation](../handover/github-reconciliation.md): new commits, and hosted
+> CI runs again because the repository is public. Kept as the record of 30 December.
+
 **30 December 2026. Not released, and nothing here approves a release.** Everything below was done locally: nothing was pushed, merged or deployed, and no setting was changed. Hosted CI has
 never run on these commits. All data and outcomes are synthetic; no result says anything about forecasting performance.
 

@@ -1,0 +1,71 @@
+# Releases and approvals
+
+**31 December 2026. Nothing is released. Nothing here is an approval.**
+
+## 1. Gates
+
+| | Gate | State | Who |
+| --- | --- | --- | --- |
+| A1 | Archives stored outside the working container, checksums compared | **not done** | owner |
+| A2 | Hosted CI can run | **done** on 31 December: the repository is public, runs are free | — |
+| A3 | Vercel does not build pushes | **not done.** The setting was never saved. Vercel → project `synodos` → Settings → Build and Deployment → Ignored Build Step → "Don't build anything" → Save, reload, check. Proof: the next push shows `CANCELED` | owner |
+| A4 | Push of the corrected PR #11 | **not approved** | owner |
+| A5 | Change of PR #11's base to `main` | **not approved** | owner |
+| A6 | Each merge, after a green hosted run on exactly that commit | **not approved** | owner |
+| A7 | `main` protected: [rules](../ops/github-main-ruleset.json), after the first green run | **not set** | owner |
+| A8 | Review of the corrections, above all the rule for outages (`f729663`), the kill switch (`335afcf`) and settlement (`1fb8cc3`) | **not done** | owner |
+| A9 | Deployment, database, worker, secrets | nothing exists; **not approved** | owner |
+| A10 | Real data source | blocked by rights and law | owner |
+| A11 | Live trading | **not authorized.** Needs a new ADR in place of ADR-010 | owner |
+
+Until A3 is done, every push to a branch starts a Vercel build that fails, and a push to `main` starts a production build. Nothing becomes public only
+because the build fails.
+
+## 2. The repository is public since 31 December
+
+- History, pull requests and CI logs were searched: no secret found. Method, limits and **things you may want to remove**: [security register](security-register.md).
+- Everybody can read the code, the documents, old CI logs and the e-mail address in the commits. A repository made private again does not take back copies.
+- There is **no licence file**: others may read the code but have no permission to use it. That is a decision for the owner.
+- Free for public repositories and still off: secret scanning, push protection, Dependabot alerts. Recommended: Settings → Advanced Security.
+- Check: Settings → Actions → "Require approval for all external contributors". The CI has read access only and uses no secrets.
+- To be private again, billing must work first, or CI stops.
+
+## 3. Release sequence
+
+Each step waits for the one before. Pushes are ordinary, never forced. Merges are merge commits, never squash.
+
+| | Action | Must be true afterwards |
+| --- | --- | --- |
+| 1 | Base of PR #11 → `main` | no other change |
+| 2 | `git push origin fix/settlement-and-test-safety:feat/build6-close-paper-loop` (13 commits) | head of PR #11 is `54caecea56d37ed709dd78c6ab94f3a7425ecbc4` |
+| 3 | Hosted CI on that commit | three jobs `success`, each with steps; browser job 0 failed, **0 flaky** |
+| 4 | Owner merges PR #11 | `git rev-parse origin/main^{tree}` = `a78c29cec43ea0940019b6318dd1e5a7d813b166`; CI on `main` green |
+| 5 | `git push origin integration/portfolio-2026-12-31:feat/portfolio-breakdown`, pull request to `main` | head `b5be01fef47f97422ae8ac1a44ba0b964c93e118`; CI green |
+| 6 | Owner merges | tree `adb2974d24ee2d93b97f75b4c2742e4fa44c1e7b` |
+| 7 | `git push origin fix/pr10-migrations:feat/crypto-fundamental-event-foundation`; base of PR #10 → `main`; merge `main` into it; solve the two known conflicts as [build-candidate.sh](../../scripts/release/build-candidate.sh) does | tree `70a7511aca80a6bb85f58170003de97d240afdcd`: the tested candidate |
+| 8 | CI, draft off, owner merges | tree unchanged; CI on `main` green |
+| 9 | Push the handover branch, pull request, merge | documents on `main` |
+
+If a tree differs, stop and find out why: other files than the tested ones would be released.
+
+```bash
+gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=<full commit>" --jq '.workflow_runs[]|[.id,.run_attempt,.status,.conclusion]|@tsv'
+gh api repos/Flux-web3/Synodos/actions/runs/<run>/jobs --jq '.jobs[]|[.name,.conclusion,(.steps|length)]|@tsv'
+```
+
+A safer variant of step 2: push the branch under its own name first (`git push origin fix/settlement-and-test-safety`). GitHub then holds the work and CI runs,
+and PR #11 stays as it is.
+
+Before step 4, decide P2 of the [security register](security-register.md): the documents about your other project would come onto `main`. A new commit that
+removes them changes the trees above.
+
+## 4. Decisions that are in force
+
+- Paper only; synthetic results are always named as such.
+- `paper:exec` = 8; `paper:settlement` = 2 only with a separate worker (ADR-005).
+- Portfolio: strategies by id with versions below; category at entry; corrected realized net P&L; one missing price makes the unrealized total unavailable.
+- Unknown signal types are rejected. The other side's book is stored if available and never blocks.
+- Order books are shared by all users. A thin bid gives a partial exit, no bid none.
+- Loss limit 0.10 per contract at the stop; stops and targets as in the code.
+- Kill switch: blocks every new entry, closes all signal positions, leaves manual ones open and says so.
+- Six-layer review and one merge as the way to review PR #11. That is not an approval to merge.

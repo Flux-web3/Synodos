@@ -1,5 +1,8 @@
 # Build 6 — release handover (PR #11)
 
+> **Replaced on 31 December 2026** by [approvals and release sequence](../handover/release-approvals.md) and [reconciliation](../handover/github-reconciliation.md): new commits, and hosted
+> CI runs again because the repository is public. Kept as the record of 30 December.
+
 **22 Dec 2026.** Frozen head: `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef`.
 
 | Question | Answer |

@@ -2,6 +2,8 @@
 
 Prediction-market research, intelligence and **paper** trading platform.
 
+> **Current state (31 December 2026): [HANDOVER.md](HANDOVER.md).** The notes below are older; where they differ, the handover is right.
+
 > **Default-branch baseline: Sprint 0 foundation, paper trading only.** The default branch has no real-money execution path, live-trading switch or approved venue integration. Its market data comes from a deterministic mock adapter describing **fictional** markets. The later Signal-to-Paper, multi-market and Build 4 changes remain in open, unmerged PRs below; they are not part of `main`. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md) and [docs/implementation-log.md](docs/implementation-log.md) for implementation and evidence boundaries.
 
 > **Historical delivery snapshot (24 November 2026):** The default branch contained the Sprint 0 foundation. Signal-to-Paper implementation was on open, unmerged PR #5, stacked on open PR #4. The earlier implementation-code checkpoint `d888846` passed hosted CI run [45395168486](https://github.com/Flux-web3/Synodos/actions/runs/45395168486); that was not the current PR #5 head/CI evidence. These changes were not in `main` and nothing was deployed. The PR implementation used synthetic data and paper execution only; models were experimental and uncalibrated. No commercial data rights or regulatory clearance had been obtained.

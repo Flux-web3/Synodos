@@ -1,5 +1,8 @@
 # Hosted release gates
 
+> **Replaced on 31 December 2026** by [approvals and release sequence](../handover/release-approvals.md) and [reconciliation](../handover/github-reconciliation.md): new commits, and hosted
+> CI runs again because the repository is public. Kept as the record of 30 December.
+
 **30 December 2026.** What has to be true before hosted CI, a merge and a deployment. Accounts were only read; **no setting, secret, service or database was changed or opened.**
 Background: [hosting configuration](hosting-configuration.md), [operations runbook](staging-operations-runbook.md), [variables](staging-environment-matrix.md).
 
