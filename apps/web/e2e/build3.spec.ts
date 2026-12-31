@@ -124,8 +124,15 @@ test.describe('discovery', () => {
     await expect(page.getByText('You are not watching anything yet.')).toBeVisible();
     await catalogUntilLoaded(page, '/discover', 'MCK');
     const item = page.getByTestId('proposition-prop-mck-lt-1300-2027-03-31');
+    // A change that was not saved is said, and the button keeps showing what is stored.
+    await page.route('**/api/watchlist/**', (route) => route.abort());
+    await item.getByRole('button', { name: '☆ Watch' }).click();
+    await expect(item.getByRole('alert')).toContainText('The watchlist was not changed');
+    await expect(item.getByRole('button', { name: '☆ Watch' })).toBeEnabled();
+    await page.unroute('**/api/watchlist/**');
     await item.getByRole('button', { name: '☆ Watch' }).click();
     await expect(item.getByRole('button', { name: '★ Watching' })).toBeVisible();
+    await expect(item.getByRole('alert')).toHaveCount(0);
     await page.goto('/watchlist');
     const w = page.getByTestId('proposition-prop-mck-lt-1300-2027-03-31');
     await expect(w).toContainText('RELATED');

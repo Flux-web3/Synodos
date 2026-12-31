@@ -101,8 +101,10 @@ export function WatchToggle({
 }) {
   const [on, setOn] = useState(watched);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   async function toggle() {
     setBusy(true);
+    setError(null);
     try {
       await api(`/watchlist/${encodeURIComponent(propositionId)}`, {
         method: 'PUT',
@@ -110,21 +112,30 @@ export function WatchToggle({
       });
       setOn(!on);
       onChange?.(!on);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Please try again.');
     } finally {
       setBusy(false);
     }
   }
   return (
-    <button
-      type="button"
-      className={`btn ${on ? 'btn-secondary' : ''}`}
-      onClick={toggle}
-      disabled={busy}
-      aria-pressed={on}
-      data-testid={`watch-${propositionId}`}
-    >
-      {on ? '★ Watching' : '☆ Watch'}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`btn ${on ? 'btn-secondary' : ''}`}
+        onClick={toggle}
+        disabled={busy}
+        aria-pressed={on}
+        data-testid={`watch-${propositionId}`}
+      >
+        {on ? '★ Watching' : '☆ Watch'}
+      </button>
+      {error && (
+        <span role="alert" className="small">
+          The watchlist was not changed: {error}
+        </span>
+      )}
+    </>
   );
 }
 

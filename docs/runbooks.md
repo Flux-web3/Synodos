@@ -163,7 +163,8 @@ Resolution of manual-review orders is an engineering task with owner sign-off. N
 - **Pipeline:** runs in the API process (startup + `INTEL_PIPELINE_INTERVAL_MS`, default 60 s). On
   serverless it runs throttled on requests, with `GET|POST /internal/pipeline` (CRON_SECRET bearer)
   for idle periods.
-- **State:** `GET /intel/status` shows job counts.
+- **State:** `admin:jobs status` or `/internal/ops/status` show job counts (§9b); `GET /intel/status` shows users
+  only whether the kill switch is engaged.
   - Failed jobs retry with backoff.
   - A job is dead-lettered after 5 attempts, or after a crashed final attempt (`LEASE_EXPIRED`).
 - **Kill switch:** `pnpm --filter @synodos/api admin:kill-switch on|off "<reason>"` (after build).
