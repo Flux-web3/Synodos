@@ -76,9 +76,12 @@ Restore, without network, into an empty directory:
 sha256sum -c synodos-owner-handover-2026-12-31.sha256
 tar xzf synodos-owner-handover-2026-12-31.tar.gz && cd synodos-owner-handover
 sha256sum -c --quiet SHA256SUMS
-git bundle verify synodos-all-branches.bundle
-git clone synodos-all-branches.bundle ../synodos && cd ../synodos && git fsck --full
+git clone synodos-all-branches.bundle ../synodos       # the warning about HEAD is normal
+git -C ../synodos bundle verify "$PWD/synodos-all-branches.bundle"
+cd ../synodos && git fsck --full && git checkout handover/2026-12-31
 git rev-parse origin/candidate/2026-12-31e^{tree}      # 70a7511aca80a6bb85f58170003de97d240afdcd
 ```
+
+The archive has no npm packages: `pnpm install` needs the network. `evidence/restore.sh` is the complete rehearsal.
 
 **An archive in the working container is not a backup.** It counts as stored only when a checksum computed at the other place agrees.
