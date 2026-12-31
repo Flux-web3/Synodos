@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build 6 mutation campaign (closed paper loop). LOCAL ONLY.
 
-  python3 scripts/mutation/build6.py [--checkout <dir> ...] [--only A1,S7] [--out docs/perf/...json]
+  MUTATION_ADMIN_URL=postgres://owner:pw@host:port/postgres python3 scripts/mutation/build6.py [--checkout <dir> ...] [--only A1,S7] [--out docs/perf/...json]
 
 Each --checkout is a separate, installed and built working copy (default: this one); mutants are spread over
 them and run in parallel, each checkout on its own *_test databases. Rules:
@@ -15,6 +15,7 @@ them and run in parallel, each checkout on its own *_test databases. Rules:
     SHA-256 is verified after every mutant.
 """
 import argparse, concurrent.futures as cf, hashlib, json, os, queue, re, shutil, subprocess, sys, tempfile, time
+from urllib.parse import urlsplit
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 DOM, API = 'packages/domain', 'apps/api'
@@ -122,10 +123,17 @@ sha = lambda b: hashlib.sha256(b).hexdigest()
 read = lambda p: open(p, 'rb').read()
 
 
+def owner_url(database):
+    """MUTATION_ADMIN_URL with another database. No default: the campaign drops databases on that server."""
+    url = os.environ.get('MUTATION_ADMIN_URL') or sys.exit('MUTATION_ADMIN_URL is not set: owner URL of a disposable PostgreSQL server')
+    return urlsplit(url)._replace(path=f'/{database}')
+
+
 def suite(co, shard, pkg, files):
     env = dict(os.environ)
-    for var, user in (('TEST_DATABASE_URL', 'synodos_app:synodos_app_local'), ('TEST_ADMIN_DATABASE_URL', 'synodos:synodos_local_dev')):
-        env[var] = f'postgres://{user}@localhost:5432/synodos_mut{shard}_test'
+    owner = owner_url(f'synodos_mut{shard}_test')
+    env['TEST_ADMIN_DATABASE_URL'] = owner.geturl()
+    env['TEST_DATABASE_URL'] = owner._replace(netloc='synodos_app:synodos_app_local@' + owner.netloc.rpartition('@')[2]).geturl()
     with tempfile.NamedTemporaryFile(suffix='.json') as f:
         r = subprocess.run(['npx', 'vitest', 'run', *files, '--reporter=json', f'--outputFile={f.name}'],
                            cwd=os.path.join(co, pkg), env=env, capture_output=True, text=True)
@@ -188,9 +196,8 @@ def main():
                 backups[i, rel] = os.path.join(tmp, f'{i}-{rel.replace("/", "_")}')
                 shutil.copyfile(os.path.join(co, rel), backups[i, rel])
         for i in range(len(cos)):  # one at a time: the first run creates cluster-wide roles
-            for user in ('synodos',):
-                subprocess.run(['psql', '-qX', f'postgres://{user}:synodos_local_dev@localhost:5432/postgres',
-                                '-c', f'CREATE DATABASE synodos_mut{i}_test'], capture_output=True)
+            subprocess.run(['psql', '-qX', owner_url('postgres').geturl(), '-c', f'CREATE DATABASE synodos_mut{i}_test'],
+                           capture_output=True)
         def green(i):
             for pkg in {DOM if m[1].startswith(DOM) else API for m in todo}:
                 r = suite(cos[i], i, pkg, [])

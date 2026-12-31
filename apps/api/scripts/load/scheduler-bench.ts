@@ -28,6 +28,7 @@ import {
   type JobHandlers,
 } from '../../src/intel/jobs';
 import { ensureAppRole } from '../ensure-app-role';
+import { explicitDatabase } from '../../../../scripts/db/explicit-database.mjs';
 
 const arg = (n: string, d: string) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -37,12 +38,8 @@ const SIZES = arg('sizes', '50,500,2500,5000,10000').split(',').map(Number);
 const HISTORY = arg('history', '0,50000').split(',').map(Number);
 const VARIANT = arg('variant', 'baseline');
 const OUT = arg('out', `../../docs/perf/results/scheduler-${VARIANT}.json`);
-const ADMIN =
-  process.env.LOAD_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_sched_load_test';
-const RUNTIME =
-  process.env.LOAD_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_sched_load_test';
+const ADMIN = explicitDatabase('LOAD_ADMIN_DATABASE_URL', '_test');
+const RUNTIME = explicitDatabase('LOAD_DATABASE_URL', '_test');
 const NOW = new Date('2026-12-03T09:00:30.000Z');
 const QUEUES = 64;
 

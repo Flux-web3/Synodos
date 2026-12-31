@@ -5,14 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { E2E_CRON_SECRET, E2E_STAGING_ACCESS_SECRET as SECRET } from '../playwright.config';
+import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 // Runs against the staging-mode web tier (APP_ENV=staging on the web only; see playwright.config.ts).
 const GATED = 'http://localhost:3101';
 const OPEN = 'http://localhost:3100';
 const COOKIE = '__Host-synodos_staging_access';
-const ADMIN_DB =
-  process.env.E2E_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e';
+const ADMIN_DB = explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e');
 
 test.use({ baseURL: GATED });
 

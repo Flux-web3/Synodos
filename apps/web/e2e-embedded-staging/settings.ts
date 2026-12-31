@@ -1,6 +1,7 @@
 // Shared settings for the embedded-staging E2E fixture (stack.mjs, via Node type stripping) and its spec. TEST-ONLY values:
 // every "secret" here is a fixed, published test literal used nowhere else.
 import { fileURLToPath } from 'node:url';
+import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 const webDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -10,12 +11,8 @@ export const TLS_DIR = process.env.E2E_TLS_DIR ?? `${webDir}.e2e-embedded-stagin
 export const LOG_DIR = `${webDir}.e2e-embedded-staging/logs`;
 
 export const CONFIG = {
-  runtimeDbUrl:
-    process.env.E2E_DATABASE_URL ??
-    'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e',
-  adminDbUrl:
-    process.env.E2E_ADMIN_DATABASE_URL ??
-    'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e',
+  runtimeDbUrl: explicitDatabase('E2E_DATABASE_URL', '_e2e'),
+  adminDbUrl: explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e'),
   stagingAccessSecret: 'e2e-embedded-staging-key-'.repeat(2),
   proxySecret: 'e2e-embedded-proxy-secret-'.repeat(2),
   cronSecret: 'e2e-embedded-cron-secret-'.repeat(2),

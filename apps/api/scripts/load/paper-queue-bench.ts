@@ -25,12 +25,13 @@ import { createIntelUniverse } from '../../src/intel/universe';
 import { appendResolutionEvent } from '../../src/loop/resolution';
 import { syncReferenceData } from '../../src/trading/referenceData';
 import { ensureAppRole } from '../ensure-app-role';
+import { explicitDatabase } from '../../../../scripts/db/explicit-database.mjs';
 
 const at = process.argv.indexOf('--users');
 const QUICK = process.argv.includes('--quick');
 const USERS = at >= 0 ? Number(process.argv[at + 1]) : QUICK ? 30 : 300;
-const ADMIN = 'postgres://synodos:synodos_local_dev@localhost:5432/synodos_queue_load_test';
-const RUNTIME = 'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_queue_load_test';
+const ADMIN = explicitDatabase('LOAD_ADMIN_DATABASE_URL', '_test');
+const RUNTIME = explicitDatabase('LOAD_DATABASE_URL', '_test');
 const EXEC_MARKET = 'mock-arvenia-election-2027'; // never resolved here
 // Other fictional markets with a tradable book; only their settlement is measured.
 const SETTLE_MARKETS = createIntelUniverse('medium')

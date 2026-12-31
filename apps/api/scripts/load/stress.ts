@@ -26,6 +26,7 @@ import { enqueueJob, schedulePipeline } from '../../src/intel/jobs';
 import { createIntelUniverse } from '../../src/intel/universe';
 import { syncReferenceData } from '../../src/trading/referenceData';
 import { ensureAppRole } from '../ensure-app-role';
+import { explicitDatabase } from '../../../../scripts/db/explicit-database.mjs';
 
 const arg = (n: string, d: string) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -41,12 +42,8 @@ const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 214748364
 const QUEUE_LIMIT = 4; // '*' limit: 3 workers × 4 slots = 12 > 4 per queue, so fairness binds
 const READ_CONCURRENCY = 16;
 const USERS = 20;
-const ADMIN_URL =
-  process.env.LOAD_ADMIN_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_load_test';
-const RUNTIME_URL =
-  process.env.LOAD_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_load_test';
+const ADMIN_URL = explicitDatabase('LOAD_ADMIN_URL', '_test');
+const RUNTIME_URL = explicitDatabase('LOAD_DATABASE_URL', '_test');
 for (const u of [ADMIN_URL, RUNTIME_URL])
   if (!new URL(u).pathname.endsWith('_load_test'))
     throw new Error('load DB must end in _load_test');

@@ -1,6 +1,7 @@
 // E2E fixtures that need the test database directly (owner connection, disposable *_e2e database only).
 import { createRequire } from 'node:module';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { explicitDatabase } from '../../../scripts/db/explicit-database.mjs';
 
 const require = createRequire(new URL('../../api/package.json', import.meta.url));
 // pg is an API dependency; the web package does not need it at runtime (minimal local typing).
@@ -9,9 +10,7 @@ interface PgPool {
 }
 const pg = require('pg') as { Pool: new (o: { connectionString: string; max: number }) => PgPool };
 
-const ADMIN_URL =
-  process.env.E2E_ADMIN_DATABASE_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_e2e';
+const ADMIN_URL = explicitDatabase('E2E_ADMIN_DATABASE_URL', '_e2e');
 if (!/_e2e$/.test(new URL(ADMIN_URL).pathname)) throw new Error('refusing a non-E2E database');
 
 let pool: PgPool | null = null;
@@ -143,9 +142,7 @@ export async function supersededMeanwhile(alertId: string): Promise<boolean> {
 // ---- Build 6: run the real operator CLI and the real worker (one-shot) against the E2E database ------
 import { execFileSync } from 'node:child_process';
 
-const RUNTIME_URL =
-  process.env.E2E_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_e2e';
+const RUNTIME_URL = explicitDatabase('E2E_DATABASE_URL', '_e2e');
 const API_DIR = new URL('../../api/', import.meta.url).pathname;
 const apiEnv = () => ({
   ...process.env,

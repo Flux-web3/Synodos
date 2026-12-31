@@ -30,6 +30,7 @@ import { PaperTradingService } from '../../src/trading/paperService';
 import { syncReferenceData } from '../../src/trading/referenceData';
 import { TradeReportRepository } from '../../src/trading/repository';
 import { ensureAppRole } from '../ensure-app-role';
+import { explicitDatabase } from '../../../../scripts/db/explicit-database.mjs';
 
 const PROFILES = {
   small: { propositions: 50, reads: 100 },
@@ -51,12 +52,8 @@ const arg = (name: string) => {
 const profile = (arg('profile') ?? 'small') as Profile;
 if (!(profile in PROFILES)) throw new Error(`unknown profile ${profile}`);
 const variants = (arg('variants') ?? 'baseline,optimized').split(',') as Variant[];
-const ADMIN_URL =
-  process.env.LOAD_ADMIN_URL ??
-  'postgres://synodos:synodos_local_dev@localhost:5432/synodos_load_test';
-const RUNTIME_URL =
-  process.env.LOAD_DATABASE_URL ??
-  'postgres://synodos_app:synodos_app_local@localhost:5432/synodos_load_test';
+const ADMIN_URL = explicitDatabase('LOAD_ADMIN_URL', '_test');
+const RUNTIME_URL = explicitDatabase('LOAD_DATABASE_URL', '_test');
 const PIPELINE_ONLY = process.argv.includes('--pipeline-only');
 const DROP_INDEX = arg('drop-index');
 for (const u of [ADMIN_URL, RUNTIME_URL])
