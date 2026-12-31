@@ -1343,7 +1343,13 @@ describe('C3. guards that no other test exercised', () => {
         dataClass,
         getResolution: async (marketId: string) => {
           asked.push(marketId);
-          return { status: 'OPEN', resolvedOutcomeId: null, resolutionSource: 'x', rulesHash: 'x' };
+          return {
+            marketId,
+            status: 'OPEN',
+            resolvedOutcomeId: null,
+            resolutionSource: 'x',
+            rulesHash: 'x',
+          };
         },
       }) as unknown as MarketDataProvider;
     const later = new Date('2099-01-01T00:00:00Z'); // every market is closed by then

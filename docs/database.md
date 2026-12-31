@@ -110,7 +110,8 @@ integration/E2E tests run as `synodos_app`. Create the role once with `scripts/d
   (opt-in, default off), `alerts`.
 - **Operations:**
   - `jobs` is the PostgreSQL outbox (claims via `FOR UPDATE SKIP LOCKED`);
-  - `system_controls` holds `KILL_SWITCH`, seeded false; a missing row reads as engaged.
+  - `system_controls` holds `KILL_SWITCH`, seeded false; a missing row reads as engaged. Its
+    history, affected positions and outcomes are `audit_events` rows (runbooks §9a).
 - **Grants:** `apply_app_grants()` (0012 body) adds append-only and column-level update lists;
   `scripts/db/verify-lockdown.sql` R5 allowlist updated.
 

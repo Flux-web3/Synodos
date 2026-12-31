@@ -89,6 +89,7 @@ export const REASON_TEXT: Record<string, string> = {
   PRE_RESOLUTION_BUFFER: 'The planned hold runs too close to market close.',
   POSITION_SUFFICIENT: 'Exit size exceeds the open position.',
   EVALUATION: 'The trade could not be evaluated.',
+  KILL_SWITCH_ENGAGED: 'The operator kill switch is engaged: no new paper entries are accepted.',
   CAPITAL_AVAILABLE_AFTER_RESERVATIONS: 'Other pending orders have reserved your available cash.',
   MARKET_EXPOSURE_AFTER_RESERVATIONS:
     'Other pending orders have reserved your exposure budget for this market.',

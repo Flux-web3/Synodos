@@ -949,3 +949,22 @@ simulator version in the fills. Kept: [performance notes](perf/README.md).
 None is skipped. The browser tests of the merged code also ran with the API inside the web server (78, and 1 that does not apply there) and in the
 staging configuration (9). `fix/pr10-migrations` still has older browser tests that depend on the time of day:
 [review](ops/pr10-migration-review.md) section 7. **Hosted CI has not run** (GitHub billing), so none of this is a CI result.
+
+## Kill switch correction (30 Dec 2026)
+
+**Defect found in review:** the switch refused only signal entries, not manual ones. It closed a signal position only if
+its signal was still live and so became CANCELLED; the position of a signal that had already expired stayed open.
+
+**Changed:**
+- Every paper entry checks the switch inside the authorization transaction, and again inside the fill transaction, under a
+  lock that an activation takes exclusively (`apps/api/src/intel/controls.ts`).
+- The exit monitor closes every signal position open at an activation, also after a release.
+- Reason, time, affected positions and outcomes are recorded as audit events ([runbooks.md](runbooks.md) §9a).
+- Manual positions stay open, by decision. No migration.
+
+**Not solved by this:** a position cannot close without a bid. Detecting a real source's outage, stops and exits during one,
+and a listing that changes back to an earlier version remain open release risks.
+
+**Verification:** `apps/api/test/unit/kill-switch.unit.test.ts` and the domain tests ran and passed. The PostgreSQL tests,
+`apps/api/test/kill-switch.test.ts`, were written but **have not been run**: no database server was allowed at the time. The
+locking, rollback and concurrency guarantees are therefore not yet demonstrated.

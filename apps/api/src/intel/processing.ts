@@ -9,7 +9,6 @@ import {
   evaluateProposition,
   expireSignals,
   generateSignals,
-  killSwitchEngaged,
   loadActivePropositions,
   loadProposition,
 } from './engine';
@@ -26,6 +25,7 @@ import { resolveFromSyntheticProvider } from '../loop/resolution';
 import type { KeyedLimiter } from './limit';
 import { scoreSignals } from './scoring';
 import { settlePropositions } from './settlement';
+import { killSwitchEngaged } from './controls';
 import { monitorPaperExits } from './signalPaper';
 import type { IntelUniverse } from './universe';
 
@@ -110,7 +110,23 @@ export function processingHandlers(d: ProcessingDeps): JobHandlers {
     SETTLE_MARKET: settleMarketHandler(d.db),
     /** Ask the SYNTHETIC adapter for resolutions of closed synthetic markets that matter (SYN-32). */
     RESOLVE_MARKETS: async (_job, ctx) => {
-      await resolveFromSyntheticProvider(d.db, d.provider, d.providerTimeoutMs, ctx.now());
+      const r = await resolveFromSyntheticProvider(
+        d.db,
+        d.provider,
+        d.providerTimeoutMs,
+        ctx.now(),
+      );
+      if (r.unanswered)
+        d.log.warn(
+          {
+            resolver: {
+              checked: r.checked,
+              unanswered: r.unanswered.length,
+              sample: r.unanswered.slice(0, 5),
+            },
+          },
+          'markets without a usable resolution answer (isolated, asked again later)',
+        );
     },
     /** One catalogue page per job; continuation is a new job (each page independently retryable). */
     SYNC_CATALOG: async (job, ctx) => {

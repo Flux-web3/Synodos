@@ -262,7 +262,10 @@ async function settleOne(
       WHERE report_id = $1`,
     [reportId, assertAccountingScale(realized)],
   );
-  await tx.query(`UPDATE trade_reports SET status = 'SETTLED' WHERE id = $1`, [reportId]);
+  // The same now() as the position above: report, API and CSV name one closing time. A correction keeps it.
+  await tx.query(`UPDATE trade_reports SET status = 'SETTLED', closed_at = now() WHERE id = $1`, [
+    reportId,
+  ]);
   await appendReportEvent(
     tx,
     reportId,

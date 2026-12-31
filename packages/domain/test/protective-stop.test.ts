@@ -32,6 +32,7 @@ const monitor = (stop: string, target: string, bestBid: string | null, minutes =
   decidePaperExit({
     strategy: 'PRICE_SCALP',
     signalState: 'ENTRY_TRIGGERED',
+    killSwitch: false,
     plan: { exit: { targetPrice: target }, stop: { price: stop }, maxHoldSeconds: 1800 },
     entryPrice: null,
     bestBid,

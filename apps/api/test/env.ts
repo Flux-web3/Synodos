@@ -29,6 +29,8 @@ export const ISOLATED_DATABASES = [
   'buyers',
   'sellers',
   'integrity',
+  'killswitch',
+  'killraces',
 ] as const;
 export function isolatedUrl(url: string, name: (typeof ISOLATED_DATABASES)[number]): string {
   const u = new URL(url);

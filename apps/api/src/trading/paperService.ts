@@ -40,6 +40,7 @@ import { audit } from '../audit';
 import type { Db, Queryable, Tx } from '../db/pool';
 import { withTransaction } from '../db/pool';
 import { AppError } from '../errors';
+import { assertEntriesAllowed, entryOrderStopped, lockKillSwitch } from '../intel/controls';
 import {
   evaluateEntry,
   evaluateOnBook,
@@ -174,11 +175,14 @@ function monitoredStop(signal: SignalSnapshotRef): MonitoredStop {
     : { price, minTicksBelowBid: VALUE_STOP.minTicksBelowBid, lossDistance: VALUE_STOP.distance };
 }
 
+/** Why an authorized order was expired without being executed. */
 const EXPIRY_NOTE = {
   EXECUTION_DEADLINE_PASSED:
     'The order was not executed within its execution deadline (stale decision-time book); reservation released.',
   MARKET_RESOLVED:
     'The market has a resolution event; the order was not executed and its reservation was released.',
+  KILL_SWITCH_ENGAGED:
+    'The operator kill switch was activated before this entry was filled; the order was not executed and its reservation was released.',
   NO_BIDS_ALLOCATED:
     'The exit was authorized by an earlier version, without a share of the bids of its own; it was not executed.',
   NO_ASKS_ALLOCATED:
@@ -386,6 +390,8 @@ export class PaperTradingService {
     signal: SignalSnapshotRef | undefined,
     authorize: ((tx: Tx) => Promise<void>) | undefined,
   ): Promise<Authorized | TradeResult> {
+    // Clear early answer for every caller; the check inside Transaction A below is authoritative.
+    await assertEntriesAllowed(this.d.db);
     await this.refuseSecondPosition(this.d.db, userId, signal);
     // A referenced forecast must be the caller's, for this market/outcome, unexpired, and carry the same
     // probability as the request (re-checked under lock inside Transaction A).
@@ -493,6 +499,10 @@ export class PaperTradingService {
         // Taken BEFORE any trading row lock: see the lock order on lockMarketResolution.
         await lockMarketResolution(tx, e.ctx.market.marketId, 'shared');
         await assertMarketUnresolved(tx, e.ctx.market.marketId);
+        // Every entry, manual or signal, is authorized here: an activation either committed first (refused
+        // now) or waits until this entry is committed (and stops it before its fill).
+        await lockKillSwitch(tx, 'shared');
+        await assertEntriesAllowed(tx);
         // Risk reservation: serialise entries per portfolio and re-check cash/exposure net of open reservations.
         // NO KEY: an exit or a rejection of the same user holds the market row while it refers to the
         // portfolio. A plain FOR UPDATE would make it wait here, and this entry for the market: a deadlock.
@@ -816,6 +826,7 @@ export class PaperTradingService {
   /**
    * EXECUTE_PAPER_ORDER. At-least-once delivery, exactly-once effects:
    *  - an order that is no longer AUTHORIZED was already executed or resolved: acknowledge, do nothing;
+   *  - an entry stopped by the kill switch: EXPIRE, checked again inside the fill transaction;
    *  - past the execution deadline, or once the market has a resolution event: EXPIRE (never fill a
    *    stale decision-time book). The resolution is checked again inside the fill transaction, under the
    *    shared resolution lock, so no fill can commit after a resolution event;
@@ -859,10 +870,14 @@ export class PaperTradingService {
 
     const expired = now.getTime() >= new Date(p.authorizedAt).getTime() + p.deadlineMs;
     const resolved = await effectiveResolution(this.d.db, p.marketId);
-    if (expired || resolved) {
-      return this.inTx(ctx, (tx) =>
-        this.expireOrder(tx, a, expired ? 'EXECUTION_DEADLINE_PASSED' : 'MARKET_RESOLVED', actor),
-      );
+    const stopped = p.purpose === 'ENTRY' && (await entryOrderStopped(this.d.db, p.orderId));
+    if (expired || resolved || stopped) {
+      const reason = expired
+        ? 'EXECUTION_DEADLINE_PASSED'
+        : resolved
+          ? 'MARKET_RESOLVED'
+          : 'KILL_SWITCH_ENGAGED';
+      return this.inTx(ctx, (tx) => this.expireOrder(tx, a, reason, actor));
     }
 
     const { rows: snap } = await this.d.db.query<{ book: unknown }>(
@@ -920,6 +935,12 @@ export class PaperTradingService {
         await lockMarketResolution(tx, a.marketId, 'shared');
         if (await effectiveResolution(tx, a.marketId))
           return this.expireOrder(tx, a, 'MARKET_RESOLVED', actor);
+        // The same for the kill switch, for entries only: exits must still be able to fill.
+        if (a.purpose === 'ENTRY') {
+          await lockKillSwitch(tx, 'shared');
+          if (await entryOrderStopped(tx, a.orderId))
+            return this.expireOrder(tx, a, 'KILL_SWITCH_ENGAGED', actor);
+        }
         await this.recordExecution(tx, a, sim, actor);
       });
       this.collectors.get(p.orderId)?.('DONE');

@@ -1,4 +1,4 @@
-// Operator kill switch for the signal pipeline and signal paper entries.
+// Operator kill switch: stops new signals and every new paper entry, and closes open signal positions.
 //
 //   DATABASE_URL=<runtime url> ... pnpm --filter @synodos/api admin:kill-switch on "reason"
 //   DATABASE_URL=<runtime url> ... pnpm --filter @synodos/api admin:kill-switch off "reason"
@@ -28,6 +28,11 @@ try {
   const r = await setKillSwitch(db, mode === 'on', reason);
   process.stdout.write(
     `kill switch ${mode === 'on' ? 'ENGAGED' : 'RELEASED'}${r.changed ? '' : ' (unchanged)'}\n` +
+      (mode === 'on'
+        ? `signal positions being closed by the exit monitor: ${r.affectedReportIds.length}\n` +
+          r.affectedReportIds.map((id) => `  report ${id}\n`).join('')
+        : '') +
+      `open manual positions (not closed by the switch): ${r.manualPositionsLeftOpen}\n` +
       `audit correlation id: ${r.correlationId} (record it with your name in the operations log)\n`,
   );
 } catch (err) {

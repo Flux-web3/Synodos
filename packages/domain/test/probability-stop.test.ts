@@ -30,6 +30,7 @@ const monitor = (stop: string, bestBid: string | null) =>
   decidePaperExit({
     strategy: 'PROBABILITY_VALUE',
     signalState: 'ENTRY_TRIGGERED',
+    killSwitch: false,
     plan: { exit: { targetPrice: '1' }, stop: { price: stop }, maxHoldSeconds: 86_400 },
     entryPrice: null,
     bestBid,

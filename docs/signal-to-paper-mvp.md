@@ -361,7 +361,7 @@ rights at all. A policy that expired or was restricted after generation therefor
    key replays the original result, also when both requests arrive at once. A refused request made no order, so repeating
    it is a new attempt ([ADR-007](adr/007-paper-fill-model.md)).
 5. The exit monitor (`MONITOR_PAPER_EXITS`, every minute) applies `decidePaperExit`:
-   - RISK_CONTROL (cancelled / kill switch) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
+   - RISK_CONTROL (kill switch, whatever the signal's state; or signal cancelled) > THESIS_INVALIDATION > STOP_LOSS > target (EDGE_CONVERGENCE
      or TAKE_PROFIT) > TIME_EXIT > SIGNAL_REVERSAL (scalp).
    - It exits at the current bid, IOC, with deterministic idempotency keys.
    - Positions are taken by opening time. Exits on one order book, automatic and manual, share its bids: each bid is sold
