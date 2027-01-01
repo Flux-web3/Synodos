@@ -95,6 +95,20 @@ owner's approval. That the PgBouncer correction works on a GitHub runner is not 
 
 ## 7. Archives
 
-- All 17 earlier archives still have the checksum recorded for them (`prior-archives.sha256`).
+- All 17 earlier archives still have the checksum recorded for them ([archives.sha256](archives.sha256)).
 - The archive of this handover is restored without network by its own `VERIFY.sh`. The record lies beside it: `synodos-owner-handover-2027-01-01.restore.txt`.
-- **A copy outside the container is not confirmed.** See the [transfer checklist](transfer-checklist.md).
+- **They are not preserved outside the container.** See the [transfer checklist](transfer-checklist.md).
+
+## 8. Rehearsal: continuing from a clone alone
+
+1 January 2027. A local repository got exactly the 13 branches that GitHub has today, and then **one** push: `handover/2027-01-01`. A fresh clone of it was used, with nothing else.
+
+| Check | Result |
+| --- | --- |
+| The commands of [NEXT-CLAUDE-SESSION](../../NEXT-CLAUDE-SESSION.md) section 1 that make the branch names, word for word | PASS, code 0 |
+| Both merge orders built from the clone, then the redesign | PASS: trees `8cfe588…` and `7a6036f…`, both times |
+| On `5626623…` in the clone: install, build, types, lint, format | PASS, code 0 each |
+| Unit and script tests there | PASS, 370 and 28 |
+| Links between the handover documents | PASS, none broken |
+
+Not shown: the same with the real GitHub (needs the push), and by another account. API and browser tests were not repeated there: same commit as section 1.

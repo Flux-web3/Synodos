@@ -31,7 +31,7 @@ The "On GitHub" column is the state before step 0. After it, all code above is o
 | `synodos-test-history.tar.gz` | 31,354,954 | `1f7bb57877246e3ef10d7f951cea84eb7df24ddc7cb05ec14f842b0e7e955124` | 35 other exported test databases |
 | `synodos-owner-handover-2027-01-01.tar.gz` | 38,923,083 | `037f8136110d9c5f48b992a7aead05b128885954104b039605bca198cca400c1` | all branches with the 22 replaced candidates, raw logs, patches; documents before the policy of 1 January |
 | `synodos-owner-handover-2026-12-31.tar.gz` | 32,308,884 | `c5968541c8d496ab9509ca7cb1fcf9a2c32561326f80b09c094c96ff0c6f53a8` | the state before the redesign |
-| 14 older archives | — | `prior-archives.sha256` in the handover archive | history of the evidence |
+| older archives | — | [archives.sha256](archives.sha256) | history of the evidence |
 
 **Location today: only the temporary working container.** Copies were sent in a chat; nobody confirmed them, so they do not count. Checksums were calculated again
 on 1 January and are equal.
