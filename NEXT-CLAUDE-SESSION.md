@@ -12,7 +12,7 @@ gh api "repos/Flux-web3/Synodos/actions/runs?per_page=5" --jq '.workflow_runs[]|
 ```
 
 - `origin/feat/build6-close-paper-loop` is `4d734915…`: PR #11 was not pushed yet. It is `54caecea…`: step 2 of the [sequence](docs/handover/release-approvals.md) is done.
-- You read this in a clone: then step 0 is done, and every branch of section 4 is in your history, even where GitHub has no branch of that name. Make the names:
+- Step 0 is done (1 January 2027): every branch of section 4 is in your history, even where GitHub has no branch of that name. Make the names:
 
 ```bash
 git merge-base --is-ancestor 5626623243bff5253fccd3f6c8cbb321cb2bbb3c origin/handover/2027-01-01 && echo complete
@@ -55,7 +55,7 @@ production. [Inventory](docs/handover/worker-inventory.md).
 
 ## 6. Approvals still needed
 
-Each push; the private place for the archives; change of PR #11's base; every merge; Vercel settings; `main` protection; deployment; new migrations; real sources.
+Each push except `handover/2027-01-01`, which is done; the private place for the archives ([assessment](docs/handover/archive-assessment.md)); change of PR #11's base; every merge; Vercel settings; `main` protection; deployment; new migrations; real sources.
 [Register](docs/handover/release-approvals.md). Approval in an earlier session is not approval now, unless the owner says so.
 
 ## 7. The next task

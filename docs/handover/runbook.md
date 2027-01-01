@@ -61,8 +61,14 @@ pg_lsclusters                                                                   
 
 - To compare the files, take the checksum of every file except `global/1260` (passwords) and compare with `evidence/original-cluster/` in the archive.
 - The cold copy `synodos-evidence-databases-cold.tar` holds the files of all 44. `sh check-databases.sh` in it unpacks them, checks every file and reads every
-  table **without a server**. It is a copy for evidence: it does not start as a PostgreSQL server, because users and passwords were left out. That a
-  running server can be made from it was **not** shown.
+  table **without a server**. It does not start as it is, because users and passwords were left out.
+- **To get a running server from it** (shown on 1 January, 12 seconds), as an ordinary user, into a directory that does not exist yet:
+
+```bash
+scripts/release/restore-evidence-databases.sh synodos-evidence-databases-cold.tar /some/new/directory
+```
+
+  It checks every file, makes a new cluster with the roles but without passwords, and compares all tables and row counts. Never point anything at the original cluster.
 - The other 35 test databases of the cluster are in the earlier archive `synodos-test-history.tar.gz` as exports.
 
 ## 4. Archives

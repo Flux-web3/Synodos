@@ -1,13 +1,13 @@
 # Releases and approvals
 
-**1 January 2027. Nothing is released. Nothing here is an approval.**
+**1 January 2027. Nothing is released. Only A0 was approved; nothing else here is an approval.**
 
 ## 1. Gates
 
 | | Gate | State | Who |
 | --- | --- | --- | --- |
-| A0 | **Push of `handover/2027-01-01` under its own name** (step 0). It changes no existing branch or pull request and starts no CI | **not approved** | owner |
-| A1 | A private, lasting place for the archives, checksums compared there ([proposal](transfer-checklist.md)) | **not approved** | owner |
+| A0 | **Push of `handover/2027-01-01` under its own name** (step 0). It changes no existing branch or pull request and starts no CI | **approved and done** on 1 January 2027, `24348b0`. Vercel tried one build, which failed | — |
+| A1 | A private, lasting place for the archives, checksums compared there ([assessment](archive-assessment.md)) | **not approved**; assessment done | owner |
 | A2 | Hosted CI can run | **done** on 31 December: the repository is public, runs are free | — |
 | A3 | Vercel does not build pushes | **not done.** The setting was never saved. Vercel → project `synodos` → Settings → Build and Deployment → Ignored Build Step → "Don't build anything" → Save, reload, check. Proof: the next push shows `CANCELED` | owner |
 | A4 | Push of the corrected PR #11 | **not approved** | owner |
@@ -37,7 +37,7 @@ Each step waits for the one before. Pushes are ordinary, never forced. Merges ar
 
 | | Action | Must be true afterwards |
 | --- | --- | --- |
-| 0 | `git push origin handover/2027-01-01` | `git ls-remote` shows the local commit; no other branch changed. All current work is then on GitHub |
+| 0 | `git push origin handover/2027-01-01` — **done** | `git ls-remote` shows the local commit; no other branch changed: **true** |
 | 1 | Base of PR #11 → `main` | no other change |
 | 2 | `git push origin fix/settlement-and-test-safety:feat/build6-close-paper-loop` (13 commits) | head of PR #11 is `54caecea56d37ed709dd78c6ab94f3a7425ecbc4` |
 | 3 | Hosted CI on that commit | three jobs `success`, each with steps; browser job 0 failed, **0 flaky** |

@@ -48,7 +48,7 @@ The date changed, so the API and database tests ran again on each branch that is
 
 All other gates of PR #11 and the portfolio: 31 December, on the same commits. The candidate differs from the one of 31 December (`b328fe4`, all gates passed) in one test file only.
 
-**NOT RUN:** hosted CI on any of these commits (**BLOCKED**: not pushed); load tests; migrations with old data; browser tests on PR #10 alone and on the rebuilt candidate alone;
+**NOT RUN:** hosted CI on any of these commits (**BLOCKED**: no pull request has them; a push without one starts no CI); load tests; migrations with old data; browser tests on PR #10 alone and on the rebuilt candidate alone;
 Safari, Firefox, screen readers; any real provider.
 
 ## 3. Failures of this day and what was done
@@ -86,12 +86,13 @@ Checked again after all tests of 1 January, without starting the cluster:
 | Checksums of 53,394 files, against 31 December | PASS: identical |
 | Size, owner, rights and times of all files, against 31 December | PASS: identical |
 
-Limits as before: the password file `global/1260` was not read, and it was not shown that a PostgreSQL server can run from the cold copy.
+The same check once more after the archive assessment of 1 January: identical. Limit: the password file `global/1260` was not read. That a PostgreSQL server
+can run from the cold copy was shown later that day: [assessment](archive-assessment.md) section 4.
 
 ## 6. Hosted CI
 
-Unchanged since 31 December: last run 51174045903, third attempt, **FAIL** on the old commit `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef`. On all commits above **BLOCKED**: a push needs the
-owner's approval. That the PgBouncer correction works on a GitHub runner is not proven. The gate stays open.
+Unchanged since 31 December: last run 51174045903, third attempt, **FAIL** on the old commit `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef`. On all commits above **BLOCKED**: the push to
+PR #11's branch needs the owner's approval. The push of `handover/2027-01-01` started no run, as expected. That the PgBouncer correction works on a GitHub runner is not proven. The gate stays open.
 
 ## 7. Archives
 
@@ -111,4 +112,5 @@ owner's approval. That the PgBouncer correction works on a GitHub runner is not 
 | Unit and script tests there | PASS, 370 and 28 |
 | Links between the handover documents | PASS, none broken |
 
-Not shown: the same with the real GitHub (needs the push), and by another account. API and browser tests were not repeated there: same commit as section 1.
+**With the real GitHub, after the push of 1 January 2027: PASS.** A new clone has commit `24348b0`, is complete (`git fsck`), the commands work, and both merge orders give the same two trees.
+Not shown: the same by another account. API and browser tests were not repeated there: same commit as section 1.

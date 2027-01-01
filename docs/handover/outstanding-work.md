@@ -3,7 +3,7 @@
 **1 January 2027.** Product scope: Notion, *SYNODOS | Product & Engineering Workspace*. The backlog has 89 tasks (SYN-1 to SYN-89): **none is Done**; 14 are in
 Review, 18 In Progress, 7 Blocked, 50 in the Backlog. Statuses were read, not changed; only the owner marks a task Done.
 
-## 1. Fixed in this handover (local commits, not on GitHub)
+## 1. Fixed in this handover (on GitHub in `handover/2027-01-01`, not merged)
 
 | Defect | Commit |
 | --- | --- |
@@ -53,7 +53,7 @@ Live trading (SYN-41 to 43, 47, 73, 75, 77) is out of scope until ADR-010 is rep
 
 ## 4. Next tasks, in order
 
-1. **Owner:** approve the push of `handover/2027-01-01` and the private place for the archives ([approvals](release-approvals.md) A0, A1); then A3 to A5.
+1. **Owner:** decide the private place for the archives ([assessment](archive-assessment.md), A1); then A3 to A5.
 2. Push the corrected PR #11, get a green hosted CI, let the owner merge it.
 3. The same for the portfolio branch, then PR #10.
 4. The redesign as the last merge: `integration/redesign-2027-01-01` fits on the new `main` without a conflict ([sequence](release-approvals.md) steps 9 and 10).

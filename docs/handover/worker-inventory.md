@@ -48,7 +48,7 @@ Manual scoring of user forecasts needs no worker: `GET /analytics/forecasts` cal
 | --- | --- | --- | --- | --- |
 | **CI**, `.github/workflows/ci.yml` | three test jobs | pull request, push to `main`, manual | active. Last: run 51174045903, third attempt, 31 Dec 17:05 UTC, on PR #11 `4d734915…`: **the first real run since billing blocked it**; it failed while installing PgBouncer ([verification](verification.md)) | approve the push that contains the correction |
 | **Staging health (daily, free)**, `staging-health.yml` | checks a staging address | daily 06:17 UTC, manual | active, **37 runs, none did anything**: skipped until the variable `STAGING_BASE_URL` exists. Last: 31 Dec 14:33 UTC | set the variable when staging exists |
-| **Vercel Git integration** | builds every pushed branch | push | active; 10 deployments, **all failed**, the last on 29 Dec. "Don't build anything" was never saved | gate 2 in [approvals](release-approvals.md) |
+| **Vercel Git integration** | builds every pushed branch | push | active; 11 deployments, **all failed**, the last one started by the push of 1 January 2027: a preview, not production; `STATIC_BUILD_NO_OUT_DIR` after a successful build, because the project's root directory is not `apps/web`. Every further push adds one. "Don't build anything" was never saved | gate 2 in [approvals](release-approvals.md) |
 | **CodeRabbit** | review comments on pull requests | pull request | external app; its settings are not visible here | none |
 | **Database triggers** | 51 on PR #11's migrations: append-only tables, allowed state changes, paper only | every write | part of the migrations; no hosted database | none |
 

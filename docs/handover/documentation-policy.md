@@ -13,7 +13,7 @@ chat, or a temporary container.
 | Workers, cron, automation | [worker inventory](worker-inventory.md) | 21.3 |
 | Branches, commits, pull requests | [reconciliation](github-reconciliation.md) | 21.4 |
 | Test results | [verification](verification.md) | 21.5 |
-| Security, data, archives | [security register](security-register.md), [runbook](runbook.md) | 21.6 |
+| Security, data, archives | [security register](security-register.md), [runbook](runbook.md), [archive assessment](archive-assessment.md) | 21.6 |
 | Decisions, approvals, open work | [approvals](release-approvals.md), [outstanding work](outstanding-work.md) | 21.7 |
 | Next session | [NEXT-CLAUDE-SESSION](../../NEXT-CLAUDE-SESSION.md) | 21.8 |
 

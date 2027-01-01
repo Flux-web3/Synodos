@@ -5,10 +5,10 @@ synthetic. **No real order can be placed**, nothing is deployed, and nothing sho
 
 **In one minute**
 
-- The product works and is tested, on local branches, now with the new design. **If `origin/handover/2027-01-01` does not exist, the newest work is not on GitHub yet:** its push needs the owner's approval.
+- The product works and is tested locally, now with the new design. **All current work is on GitHub since 1 January 2027, in `handover/2027-01-01`.** Nothing of it is merged.
 - **The transfer is not complete.** What is missing: [transfer checklist](docs/handover/transfer-checklist.md).
 - `main` holds only the foundation of November. Everything since is in open pull requests.
-- Hosted CI runs again since the repository became public. The first run stopped at a step whose correction is in the unpushed commits.
+- Hosted CI runs again since the repository became public. The first run stopped at a step whose correction is not yet on PR #11's branch. A push without a pull request starts no CI.
 - Continue with [NEXT-CLAUDE-SESSION.md](NEXT-CLAUDE-SESSION.md).
 
 | Subject | Document |
@@ -61,7 +61,7 @@ the database accepts only `mode = 'PAPER'`. Decisions: [docs/adr](docs/adr/READM
 - **Migrations** (`apps/api/migrations`, never edit one that was applied): 0001–0016 PR #11; 0017–0026 and 0029 PR #10; 0027, 0028, 0030, 0031 portfolio.
   The candidate has 31 without gaps.
 - **44 recovered databases** in the original PostgreSQL cluster of the working container (`/var/lib/postgresql/16/main`). It is switched off and must stay so.
-  Its files are unchanged ([verification](docs/handover/verification.md)). A cold copy is the archive `synodos-evidence-databases-cold.tar`. **The container is temporary: the archive must
+  Its files are unchanged ([verification](docs/handover/verification.md)). A cold copy is the archive `synodos-evidence-databases-cold.tar`; a server was started from it on 1 January ([runbook](docs/handover/runbook.md) section 3). **The container is temporary: the archive must
   be stored elsewhere.** Do not delete, reset or start them, whatever their names are.
 - **Lost for good:** 134 test databases were deleted by mistake on 23 December. Five of them held evidence: 579 fills and 429 reports, all synthetic
   ([details](docs/ops/release-candidate.md)).
@@ -71,7 +71,7 @@ the database accepts only `mode = 'PAPER'`. Decisions: [docs/adr](docs/adr/READM
 | Service | Use | State |
 | --- | --- | --- |
 | GitHub `Flux-web3/Synodos` | code, CI | active, public since 31 December |
-| Vercel project `synodos` | planned hosting | 10 deployments, all failed; no environment variables; Hobby plan does not allow commercial use |
+| Vercel project `synodos` | planned hosting | every deployment failed (11 after the push of 1 January); no environment variables; Hobby plan does not allow commercial use |
 | Supabase, Neon | planned database | **no SYNODOS project** |
 | Notion | product source, backlog | active |
 | Market data, e-mail, AI | — | none connected |
@@ -108,7 +108,7 @@ hosted CI has not run on the present commits. Full list: [outstanding work](docs
 
 ## 8. Where to continue from, and the archives
 
-**GitHub and Notion are enough to continue** once `handover/2027-01-01` is on GitHub: that one branch contains every current branch of the work
+**GitHub and Notion are enough to continue the work:** the branch `handover/2027-01-01` contains every current branch of the work
 ([reconciliation](docs/handover/github-reconciliation.md) section 2). In Notion: *SYNODOS | Product & Engineering Workspace*, page
 *21 — Handover, Release Status & Continuity*.
 

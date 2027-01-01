@@ -13,7 +13,7 @@ The repository is public since 31 December. Checked on that day, on a new copy o
 | Logs of all 113 CI runs | downloaded and searched; 73 are empty or expired | no secret; test addresses only |
 | Descriptions and comments of all 13 pull requests | searched | no secret; **identifiers of the hosting account** (P1) |
 | Published artifacts, releases, issues, deployments | counted | none |
-| Unpushed local commits | gitleaks | no secret |
+| The 107 commits of `handover/2027-01-01`, before their push on 1 January | gitleaks with and without merges; second search of all 664 new file versions; authors, messages and added lines | no secret, no private data that was not public before |
 
 Database passwords in the repository (`synodos_local_dev`, `synodos_app_local`, `synodos_ci_only`, `emu_superuser_local`) are for throwaway local servers.
 **Never use them for a hosted database.** `sk_live_should_never_appear` is an invented value of a test. Not visible to us: the names of Actions secrets, the wiki, caches of search engines.
