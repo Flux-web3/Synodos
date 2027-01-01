@@ -100,8 +100,10 @@ test('a rejected candidate opens from the decision log with its checks and input
   await noSidewaysScroll(page);
 
   await page.goto('/decisions/00000000-0000-4000-8000-000000000000');
-  await expect(page.getByRole('heading', { level: 1, name: 'Risk decision' })).toBeVisible();
-  await expect(page.getByRole('alert').first()).toContainText('Decision not found');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Risk decision not found' }),
+  ).toBeVisible();
+  await expect(page.getByRole('alert').first()).toContainText('not available to you');
 });
 
 test('a refused trade links straight to its decision', async ({ page }) => {
@@ -135,7 +137,7 @@ test('the timeline leads to each part of the report, its decision and back', asy
     await expect(page).toHaveURL(new RegExp(`#${id}$`));
     await expect(page.locator(`#${id}`)).toBeInViewport();
   }
-  await expect(page.locator('#evidence')).toContainText('CONTRADICTS');
+  await expect(page.locator('#evidence')).toContainText('Contradicts');
   for (const [name, prefix] of [
     ['Order', 'order'],
     ['Fill', 'fill'],
@@ -208,3 +210,53 @@ test('withheld inputs are named as withheld, never shown as zero', async ({ page
   await expect(page.getByText('Net EV')).toHaveCount(0);
   await expect(page.getByText('Rejected; no order was created.')).toBeVisible();
 });
+
+for (const [width, theme] of [
+  [390, 'dark'],
+  [320, 'light'],
+  [1280, 'dark'],
+] as const)
+  test(`records at ${width}px, ${theme}: axe passes and every column can be read without scrolling`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await register(page);
+    const traded = await enter(page, '100');
+    expect(traded.status, JSON.stringify(traded.body)).toBe(201);
+    const refused = await enter(page, '50000');
+    expect(refused.status).toBe(422);
+    await page.setViewportSize({ width, height: 900 });
+    await context.addCookies([
+      { name: 'synodos_theme', value: theme, url: new URL(page.url()).origin },
+    ]);
+    for (const [path, records] of [
+      ['/portfolio', 'Profit and loss by venue (table)'],
+      ['/trades', 'Trade reports (table)'],
+      ['/trades?tab=decisions', 'Decision log (table)'],
+      [`/reports/${traded.body.reportId}`, 'Report timeline (table)'],
+      [`/decisions/${refused.body.error.details.decisionId}`, 'Risk checks (table)'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const wrap = page.getByRole('region', { name: records });
+      await expect(
+        page.getByRole('navigation', { name: 'Main' }).locator('[aria-current]').first(),
+      ).toBeVisible();
+      await expect(wrap.getByRole('cell').first(), path).toBeVisible();
+      if (width <= 390) {
+        const r = await page.locator('.records').evaluateAll((all) =>
+          all.map((el) => ({
+            overflow: el.scrollWidth - el.clientWidth,
+            unlabelled: [...el.querySelectorAll('td')].filter(
+              (c) => !c.dataset.label && !c.hasAttribute('colspan'),
+            ).length,
+          })),
+        );
+        expect(r.length, path).toBeGreaterThan(0);
+        expect(r, path).toEqual(r.map(() => ({ overflow: 0, unlabelled: 0 })));
+      }
+      await axe(page);
+      await noSidewaysScroll(page);
+    }
+  });

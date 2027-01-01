@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { EmptyState, ErrorNotice, Kpi, Loading, TableScroll } from '@/components/ui';
 import { api } from '@/lib/api';
-import { dateTime, fmt } from '@/lib/format';
+import { dateTime, fmt, pct } from '@/lib/format';
+import { count, label } from '@/lib/labels';
 import type { ForecastAnalytics, ScoreSummary } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -14,16 +15,25 @@ import { useApi } from '@/lib/useApi';
  */
 const SOURCES = ['', 'PROBABILITY_WORKSPACE', 'PAPER_ENTRY', 'SIGNAL_ENTRY'] as const;
 const HORIZONS = ['', '<1d', '1-7d', '7-30d', '>30d'] as const;
-const label = (v: string) => (v ? v.replaceAll('_', ' ').toLowerCase() : 'all');
+const HORIZON_TEXT: Record<string, string> = {
+  '<1d': 'Under 1 day',
+  '1-7d': '1 to 7 days',
+  '7-30d': '7 to 30 days',
+  '>30d': 'Over 30 days',
+};
+/** Segment names as the API groups them, in words. */
+const segmentText = (s: string) =>
+  HORIZON_TEXT[s] ?? (s.startsWith('user-estimate@') ? 'Your estimate' : label(s));
 
 /** Reliability diagram: one series (observed frequency vs mean forecast) + the perfect-calibration line. */
 function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 320;
-  const H = 320;
-  const P = 40; // plot inset for axes
+  const H = 290;
+  const TOP = 12;
+  const P = 48; // plot inset for axes
   const x = (v: number) => P + v * (W - 2 * P);
-  const y = (v: number) => H - P - v * (H - 2 * P);
+  const y = (v: number) => H - P - v * (H - P - TOP);
   // Display geometry only (SVG coordinates); every value shown as text is the API's decimal string.
   const points = buckets
     .map((b, i) => ({ b, i }))
@@ -37,7 +47,7 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const active = points.find((p) => p.i === hover) ?? null;
   return (
-    <figure className="reliability" style={{ margin: 0, position: 'relative', maxWidth: W }}>
+    <figure className="chart reliability">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
@@ -53,12 +63,12 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
         </desc>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={x(0)} x2={x(1)} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />
-            <text x={x(0) - 6} y={y(t) + 4} fontSize={10} textAnchor="end" fill="var(--muted)">
-              {t}
+            <line x1={x(0)} x2={x(1)} y1={y(t)} y2={y(t)} className="chart-grid" />
+            <text x={x(0) - 6} y={y(t) + 4} textAnchor="end">
+              {t * 100}%
             </text>
-            <text x={x(t)} y={y(0) + 14} fontSize={10} textAnchor="middle" fill="var(--muted)">
-              {t}
+            <text x={x(t)} y={y(0) + 18} textAnchor="middle">
+              {t * 100}%
             </text>
           </g>
         ))}
@@ -67,44 +77,31 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
           y1={y(0)}
           x2={x(1)}
           y2={y(1)}
-          stroke="var(--muted)"
-          strokeWidth={1}
+          className="chart-cross"
           strokeDasharray="4 4"
         />
-        <text x={x(0.98)} y={y(0.98) + 14} fontSize={10} textAnchor="end" fill="var(--muted)">
-          perfect calibration
-        </text>
-        <text x={(x(0) + x(1)) / 2} y={H - 6} fontSize={11} textAnchor="middle" fill="var(--muted)">
-          Mean forecast
+        <text x={(x(0) + x(1)) / 2} y={H - 6} textAnchor="middle">
+          Average forecast
         </text>
         <text
-          x={12}
+          x={10}
           y={(y(0) + y(1)) / 2}
-          fontSize={11}
+
           textAnchor="middle"
-          fill="var(--muted)"
-          transform={`rotate(-90 12 ${(y(0) + y(1)) / 2})`}
+
+          transform={`rotate(-90 10 ${(y(0) + y(1)) / 2})`}
         >
-          Observed frequency
+          How often it happened
         </text>
         {points.length > 1 && (
           <polyline
             points={points.map((p) => `${p.cx},${p.cy}`).join(' ')}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth={2}
+            className="chart-line"
           />
         )}
         {points.map((p) => (
           <g key={p.i}>
-            <circle
-              cx={p.cx}
-              cy={p.cy}
-              r={5}
-              fill="var(--accent)"
-              stroke="var(--surface)"
-              strokeWidth={2}
-            />
+            <circle cx={p.cx} cy={p.cy} r={5} className="chart-dot" />
             {/* Larger transparent hit target than the visible mark. */}
             <circle
               cx={p.cx}
@@ -112,7 +109,7 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
               r={12}
               fill="transparent"
               tabIndex={0}
-              aria-label={`Bucket ${p.b.lowerBound} to ${p.b.upperBound}: mean forecast ${p.b.meanForecast}, observed ${p.b.observedFrequency}, ${p.b.count} forecasts`}
+              aria-label={`${pct(p.b.lowerBound, 0)} to ${pct(p.b.upperBound, 0)}: average forecast ${pct(p.b.meanForecast)}, happened ${pct(p.b.observedFrequency)}, ${count(p.b.count, 'forecast')}`}
               onMouseEnter={() => setHover(p.i)}
               onMouseLeave={() => setHover(null)}
               onFocus={() => setHover(p.i)}
@@ -121,25 +118,11 @@ function ReliabilityChart({ buckets }: { buckets: ScoreSummary['reliability'] })
           </g>
         ))}
       </svg>
-      {active && (
-        <div
-          role="status"
-          className="card small"
-          style={{
-            position: 'absolute',
-            left: `${(active.cx / W) * 100}%`,
-            top: `${(active.cy / H) * 100}%`,
-            transform: 'translate(8px, -110%)',
-            padding: '6px 8px',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {active.b.lowerBound}–{active.b.upperBound}: forecast {active.b.meanForecast} · observed{' '}
-          {active.b.observedFrequency} · n={active.b.count}
-          {active.b.smallSample ? ' (small sample)' : ''}
-        </div>
-      )}
+      <figcaption className="small chart-readout" role="status">
+        {active
+          ? `Average forecast ${pct(active.b.meanForecast)}, happened ${pct(active.b.observedFrequency)}, ${count(active.b.count, 'forecast')}${active.b.smallSample ? ', small sample' : ''}`
+          : 'Dashed line: perfect calibration. Point at or focus a mark for its values.'}
+      </figcaption>
     </figure>
   );
 }
@@ -153,20 +136,20 @@ function SegmentTable({
 }) {
   return (
     <section className="card">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {rows.length === 0 ? (
         <EmptyState>No scored forecasts in this view.</EmptyState>
       ) : (
-        <TableScroll label={title}>
+        <TableScroll label={title} records>
           <table>
             <thead>
               <tr>
-                <th scope="col">Segment</th>
+                <th scope="col">Group</th>
                 <th scope="col" className="num">
                   Scored
                 </th>
                 <th scope="col" className="num">
-                  VOID
+                  Void
                 </th>
                 <th scope="col" className="num">
                   Brier
@@ -175,22 +158,22 @@ function SegmentTable({
                   Log loss
                 </th>
                 <th scope="col" className="num">
-                  Skill vs base rate
+                  Skill
                 </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.segment}>
-                  <td>
-                    {r.segment}
-                    {r.smallSample && <span className="badge badge-warn"> small sample</span>}
+                  <td className="cell-key">
+                    {segmentText(r.segment)}{' '}
+                    {r.smallSample && <span className="badge badge-warn">small sample</span>}
                   </td>
                   <td className="num">{r.scored}</td>
                   <td className="num">{r.excludedVoid}</td>
-                  <td className="num">{r.brier ?? '—'}</td>
-                  <td className="num">{r.logLoss ?? '—'}</td>
-                  <td className="num">{r.brierSkillScore ?? '—'}</td>
+                  <td className="num">{fmt(r.brier, 4)}</td>
+                  <td className="num">{fmt(r.logLoss, 4)}</td>
+                  <td className="num">{fmt(r.brierSkillScore, 4)}</td>
                 </tr>
               ))}
             </tbody>
@@ -208,7 +191,7 @@ export default function ForecastAnalyticsPage() {
   if (source) qs.set('source', source);
   if (horizon) qs.set('horizon', horizon);
   const path = `/analytics/forecasts?${qs.toString()}`;
-  const { data, error, loading } = useApi<ForecastAnalytics>(path);
+  const { data, error, loading, reload } = useApi<ForecastAnalytics>(path);
   const [more, setMore] = useState<{ items: ForecastAnalytics['items']; cursor: string | null }>({
     items: [],
     cursor: null,
@@ -234,18 +217,17 @@ export default function ForecastAnalyticsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Forecast analytics</h1>
+          <h1>Your forecasts</h1>
           <p className="muted">
-            How well calibrated your recorded forecasts are, scored deterministically (Brier score,
-            log loss and skill against the base rate) once their market resolves.
+            How well your recorded probabilities match what happened, scored once a market resolves.
           </p>
         </div>
       </div>
-      <div className="notice notice-warn" role="note" data-testid="simulated-outcomes">
+      <p className="strip" role="note" data-testid="simulated-outcomes">
         <strong>SIMULATED OUTCOMES.</strong> Every outcome here comes from a SYNTHETIC fixture
         resolution, not a real-world result. These scores say nothing about real forecasting skill
         and are not evidence of profitability.
-      </div>
+      </p>
 
       <div className="row" role="group" aria-label="Filters">
         <div className="field">
@@ -253,17 +235,17 @@ export default function ForecastAnalyticsPage() {
           <select id="f-source" value={source} onChange={(e) => setSource(e.target.value)}>
             {SOURCES.map((s) => (
               <option key={s} value={s}>
-                {label(s)}
+                {s ? label(s) : 'All'}
               </option>
             ))}
           </select>
         </div>
         <div className="field">
-          <label htmlFor="f-horizon">Horizon at capture</label>
+          <label htmlFor="f-horizon">Time to resolution when recorded</label>
           <select id="f-horizon" value={horizon} onChange={(e) => setHorizon(e.target.value)}>
             {HORIZONS.map((h) => (
               <option key={h} value={h}>
-                {h || 'all'}
+                {h ? HORIZON_TEXT[h] : 'All'}
               </option>
             ))}
           </select>
@@ -271,10 +253,10 @@ export default function ForecastAnalyticsPage() {
       </div>
 
       {loading && !data && <Loading />}
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onRetry={reload} />
       {data && (
         <>
-          <div className="grid grid-4" data-testid="analytics-kpis">
+          <div className="figures" data-testid="analytics-kpis">
             <Kpi
               label="Scored forecasts"
               value={String(data.counts.scored)}
@@ -282,16 +264,20 @@ export default function ForecastAnalyticsPage() {
             />
             <Kpi
               label="Brier score (lower is better)"
-              value={data.summary.brier ?? '—'}
-              hint="0 is perfect; always 0.5 scores 0.25"
+              value={fmt(data.summary.brier, 4)}
+              hint="0 is perfect. Always saying 50% scores 0.25"
             />
-            <Kpi label="Log loss (lower is better)" value={data.summary.logLoss ?? '—'} />
+            <Kpi
+              label="Log loss (lower is better)"
+              value={fmt(data.summary.logLoss, 4)}
+              hint="Punishes confident mistakes hardest"
+            />
             <Kpi
               label="Skill vs base rate"
-              value={data.summary.brierSkillScore ?? '—'}
+              value={fmt(data.summary.brierSkillScore, 4)}
               hint={
                 data.summary.baseRate
-                  ? `base rate ${fmt(data.summary.baseRate, 4)}; above 0 beats it`
+                  ? `Base rate ${pct(data.summary.baseRate)}. Above 0 beats it`
                   : undefined
               }
             />
@@ -303,7 +289,7 @@ export default function ForecastAnalyticsPage() {
               <ul>
                 {data.warnings.map((w) => (
                   <li key={w.code}>
-                    <strong>{w.code.replaceAll('_', ' ').toLowerCase()}:</strong> {w.message}
+                    <strong>{label(w.code)}:</strong> {w.message}
                   </li>
                 ))}
               </ul>
@@ -337,48 +323,50 @@ export default function ForecastAnalyticsPage() {
                   <dl className="kv">
                     <dt>Scored with a market price</dt>
                     <dd>{data.baseline.marketImplied.scored}</dd>
-                    <dt>Your Brier</dt>
-                    <dd>{data.baseline.marketImplied.yourBrier ?? '—'}</dd>
-                    <dt>Market Brier</dt>
-                    <dd>{data.baseline.marketImplied.marketBrier ?? '—'}</dd>
+                    <dt>Your Brier score</dt>
+                    <dd>{fmt(data.baseline.marketImplied.yourBrier, 4)}</dd>
+                    <dt>Market midpoint’s Brier score</dt>
+                    <dd>{fmt(data.baseline.marketImplied.marketBrier, 4)}</dd>
                     <dt>Skill vs market</dt>
-                    <dd>{data.baseline.marketImplied.skillVsMarket ?? '—'}</dd>
+                    <dd>{fmt(data.baseline.marketImplied.skillVsMarket, 4)}</dd>
                   </dl>
                 </section>
               </div>
 
               <section className="card">
-                <h3>Reliability table</h3>
-                <TableScroll label="Reliability buckets">
+                <h2>Reliability, as a table</h2>
+                <TableScroll label="Reliability by forecast range" records>
                   <table data-testid="reliability-table">
                     <thead>
                       <tr>
-                        <th scope="col">Bucket</th>
+                        <th scope="col">Forecast range</th>
                         <th scope="col" className="num">
                           Forecasts
                         </th>
                         <th scope="col" className="num">
-                          Mean forecast
+                          Average forecast
                         </th>
                         <th scope="col" className="num">
-                          Observed frequency
+                          Happened
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.summary.reliability.map((b) => (
-                        <tr key={b.lowerBound}>
-                          <td>
-                            {b.lowerBound}–{b.upperBound}
-                            {b.count > 0 && b.smallSample && (
-                              <span className="badge badge-warn"> small sample</span>
-                            )}
-                          </td>
-                          <td className="num">{b.count}</td>
-                          <td className="num">{b.meanForecast ?? '—'}</td>
-                          <td className="num">{b.observedFrequency ?? '—'}</td>
-                        </tr>
-                      ))}
+                      {data.summary.reliability
+                        .filter((b) => b.count > 0)
+                        .map((b) => (
+                          <tr key={b.lowerBound}>
+                            <td className="cell-key">
+                              {pct(b.lowerBound, 0)}–{pct(b.upperBound, 0)}{' '}
+                              {b.smallSample && (
+                                <span className="badge badge-warn">small sample</span>
+                              )}
+                            </td>
+                            <td className="num">{b.count}</td>
+                            <td className="num">{pct(b.meanForecast)}</td>
+                            <td className="num">{pct(b.observedFrequency)}</td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 </TableScroll>
@@ -387,13 +375,13 @@ export default function ForecastAnalyticsPage() {
               <div className="grid grid-2">
                 <SegmentTable title="By model version" rows={data.segments.modelVersion} />
                 <SegmentTable title="By category" rows={data.segments.category} />
-                <SegmentTable title="By horizon at capture" rows={data.segments.horizon} />
+                <SegmentTable title="By time to resolution" rows={data.segments.horizon} />
                 <SegmentTable title="By source" rows={data.segments.source} />
               </div>
 
               <section className="card">
-                <h2>Your forecasts</h2>
-                <TableScroll label="Forecasts">
+                <h2>All recorded forecasts</h2>
+                <TableScroll label="Forecasts" records>
                   <table data-testid="forecast-items">
                     <thead>
                       <tr>
@@ -414,15 +402,19 @@ export default function ForecastAnalyticsPage() {
                       {[...data.items, ...more.items].map((i) => (
                         <tr key={i.id}>
                           <td>{dateTime(i.createdAt)}</td>
-                          <td className="small mono">{i.marketId}</td>
-                          <td>{i.outcomeId}</td>
-                          <td className="num">{i.probabilityYes}</td>
+                          <td className="cell-key">
+                            <Link href={`/markets/${encodeURIComponent(i.marketId)}`}>
+                              {i.marketId}
+                            </Link>
+                          </td>
+                          <td>{i.outcomeId.toUpperCase()}</td>
+                          <td className="num">{pct(i.probabilityYes)}</td>
                           <td>
                             {label(i.source)}
                             {i.traded ? ' · traded' : ''}
                           </td>
-                          <td>{i.resolution}</td>
-                          <td className="num">{i.brier ?? '—'}</td>
+                          <td>{label(i.resolution)}</td>
+                          <td className="num">{fmt(i.brier, 4)}</td>
                         </tr>
                       ))}
                     </tbody>

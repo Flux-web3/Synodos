@@ -46,6 +46,9 @@ Code:
 ## Accounts and devices
 - Sign-in and sign-out clear all Cache Storage. The worker then restores only its static set, so the
   offline page keeps working.
+- **One exception to "nothing on the device":** an analysis the user chooses to save on `/analyse` is kept in
+  `localStorage` (`synodos.analyses.<userId>`), never in Cache Storage and never sent to the server. Sign-out, or
+  another account signing in, deletes it.
 - No private data is ever cached in the first place. E2E journeys 11, 14 and 15 assert this, and
   mutation W1 proves the check would fail if `/api` were cached.
 

@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { Filters, FilterSelect } from '@/components/Filters';
 import { EmptyState } from '@/components/ui';
 import { PagedList, useDebounced } from '@/components/Paging';
 import { ExperimentalNotice, Tag, WatchToggle } from '@/components/Signals';
@@ -12,13 +14,19 @@ import {
   HORIZONS,
   PROPOSITION_STATUSES,
   qs,
+  timeLeft,
   VENUE_LABEL,
   type CatalogItem,
 } from '@/lib/intel';
+import { label, count } from '@/lib/labels';
 import { usePaged } from '@/lib/usePaged';
 
-export default function DiscoverPage() {
-  const [search, setSearch] = useState('');
+const same = (xs: string[]): [string, string][] => xs.map((x) => [x, label(x)]);
+
+function Discover() {
+  const asked = useSearchParams().get('q') ?? '';
+  const [search, setSearch] = useState(asked);
+  useEffect(() => setSearch(asked), [asked]); // a header search while already on this page
   const [category, setCategory] = useState('');
   const [status, setStatus] = useState('ACTIVE');
   const [venue, setVenue] = useState('');
@@ -37,75 +45,79 @@ export default function DiscoverPage() {
     limit: '20',
   })}`;
   const list = usePaged<CatalogItem>(path, (p) => p.propositionId);
-  const select = (
-    label: string,
-    value: string,
-    set: (v: string) => void,
-    options: string[],
-    any = 'Any',
-    render: (o: string) => string = (o) => o,
-  ) => (
-    <label className="small">
-      {label}{' '}
-      <select value={value} onChange={(e) => set(e.target.value)} aria-label={label}>
-        {any && <option value="">{any}</option>}
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {render(o)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Discover</h1>
           <p className="muted">
-            Every canonical proposition in the synthetic research universe, with each venue listing
-            matched against its terms. Only EXACT or reviewed EQUIVALENT listings can ever be
-            actionable.
+            Events in the research catalogue, soonest first. Each venue listing is checked against
+            the event’s exact terms.
           </p>
         </div>
       </div>
       <ExperimentalNotice />
-      <form className="filters card" role="search" onSubmit={(e) => e.preventDefault()}>
-        <label className="grow">
-          <span className="small">Search</span>
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Asset, event, category…"
-            maxLength={120}
-            data-testid="discover-search"
-          />
-        </label>
-        {select('Category', category, setCategory, CATEGORIES)}
-        {select('Status', status, setStatus, PROPOSITION_STATUSES, '', (o) =>
-          o === 'ALL' ? 'All' : o.toLowerCase(),
-        )}
-        {select('Venue', venue, setVenue, ['mock', 'mock_alt'], 'Any', (o) => VENUE_LABEL[o] ?? o)}
-        {select('Match grade', grade, setGrade, GRADES)}
-        {select('Horizon', horizon, setHorizon, HORIZONS)}
-        <label className="row small">
+      <Filters
+        search={search}
+        onSearch={setSearch}
+        placeholder="Asset, event, category…"
+        testId="discover-search"
+        active={
+          [category, venue, grade, horizon, liveOnly, status !== 'ACTIVE'].filter(Boolean).length
+        }
+      >
+        <FilterSelect
+          label="Category"
+          value={category}
+          onChange={setCategory}
+          options={same(CATEGORIES)}
+        />
+        <FilterSelect
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          any={null}
+          options={PROPOSITION_STATUSES.map((o) => [o, o === 'ALL' ? 'All' : label(o)])}
+        />
+        <FilterSelect
+          label="Venue"
+          value={venue}
+          onChange={setVenue}
+          options={Object.entries(VENUE_LABEL)}
+        />
+        <FilterSelect
+          label="Match grade"
+          value={grade}
+          onChange={setGrade}
+          options={same(GRADES)}
+        />
+        <FilterSelect
+          label="Horizon"
+          value={horizon}
+          onChange={setHorizon}
+          options={same(HORIZONS)}
+        />
+        <label className="row">
           <input
             type="checkbox"
             checked={liveOnly}
             onChange={(e) => setLiveOnly(e.target.checked)}
           />
-          With live signals
+          With current signals
         </label>
-      </form>
+      </Filters>
       <PagedList
         list={list}
-        what="propositions"
+        what="events"
         rows={6}
-        empty={<EmptyState>No propositions match these filters.</EmptyState>}
+        empty={
+          <EmptyState>
+            No events match. Clear a filter, or <Link href="/analyse">analyse your own event</Link>.
+          </EmptyState>
+        }
       >
         {(items) => (
-          <ul className="catalog" aria-label="Propositions">
+          <ul className="catalog" aria-label="Events">
             {items.map((p) => (
               <li
                 key={p.propositionId}
@@ -127,7 +139,7 @@ export default function DiscoverPage() {
                   </div>
                   <WatchToggle propositionId={p.propositionId} watched={p.watched} />
                 </div>
-                <div className="row wrap small">
+                <div className="row small">
                   <Tag value={p.status} />
                   {p.resolution && (
                     <Tag value={`RESOLVED_${p.resolution}`} label={`Resolved ${p.resolution}`} />
@@ -135,7 +147,9 @@ export default function DiscoverPage() {
                   {p.entryTriggered > 0 && (
                     <Tag value="ENTRY_TRIGGERED" label={`${p.entryTriggered} entry triggered`} />
                   )}
-                  <span className="muted">{p.liveSignals} live signal(s)</span>
+                  <span className="muted">
+                    {timeLeft(p.observeAt)}, {count(p.liveSignals, 'current signal')}
+                  </span>
                   {p.listings.map((l) => (
                     <span key={l.listingId} className="listing-chip">
                       {VENUE_LABEL[l.venueId] ?? l.venueId}:{' '}
@@ -149,5 +163,13 @@ export default function DiscoverPage() {
         )}
       </PagedList>
     </>
+  );
+}
+
+export default function DiscoverPage() {
+  return (
+    <Suspense>
+      <Discover />
+    </Suspense>
   );
 }

@@ -73,7 +73,7 @@ const axe = async (page: Page) => {
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' '))}`)).toEqual([]);
 };
 const kpi = (page: Page, label: string) =>
-  page.locator('.card', { has: page.locator('.kpi-label', { hasText: label }) });
+  page.locator('.figures > div', { has: page.locator('.kpi-label', { hasText: label }) });
 
 /**
  * Some pages ask the same question twice. The assertions can be satisfied while a handler of page.route() still
@@ -125,10 +125,11 @@ test('the pages around a trade fit the narrowest phone without scrolling sideway
   await register(page);
   await buy(page);
   await page.goto('/dashboard');
-  // The market id among the risk decisions is one long word.
-  await expect(page.getByText(/mock-arvenia-election-2027/)).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Risk decisions' }).getByRole('link', { name: /^entry, / }),
+  ).toBeVisible();
   const report = (await page
-    .getByRole('region', { name: 'Recent trade reports' })
+    .getByRole('region', { name: 'Recent paper trades' })
     .getByRole('link', { name: /Arvenia/ })
     .getAttribute('href'))!;
   for (const url of ['/dashboard', '/portfolio', '/reports', '/trades?tab=decisions', report]) {

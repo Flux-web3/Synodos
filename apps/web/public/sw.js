@@ -8,7 +8,7 @@
  * Navigations go to the network; only when the network fails is the static offline page shown.
  * Nothing is ever queued for later: there is no background sync and no replay of requests.
  */
-const VERSION = 'synodos-static-v1';
+const VERSION = 'synodos-static-v2';
 const PRECACHE = [
   '/offline.html',
   '/offline.css',
@@ -40,7 +40,7 @@ async function offlineResponse() {
   return new Response(
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
       '<title>Offline · SYNODOS</title><main data-testid="offline-page"><h1>You are offline</h1>' +
-      '<p>SYNODOS needs a connection. Nothing from your account is stored on this device, and no ' +
+      '<p>SYNODOS needs a connection. Signals, alerts and positions are not stored on this device, and no ' +
       'paper action was saved, queued or will be sent later.</p></main>',
     {
       status: 503,

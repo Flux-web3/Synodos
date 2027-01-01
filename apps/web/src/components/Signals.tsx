@@ -1,9 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api } from '@/lib/api';
-import { fmt, pct } from '@/lib/format';
+import { fmt, pct, points } from '@/lib/format';
 import {
   reasonText,
   STRATEGY_LABEL,
@@ -13,6 +13,8 @@ import {
   type Publication,
   type SignalListItem,
 } from '@/lib/intel';
+import { count } from '@/lib/labels';
+import { difference, estimateFor, ProbabilityScale, referenceAsk } from './Probability';
 import { TableScroll } from './ui';
 
 const STATE_TONE: Record<string, string> = {
@@ -58,7 +60,13 @@ export function ReasonList({ codes, max }: { codes: string[]; max?: number }) {
     <ul className="reasons">
       {shown.map((c) => (
         <li key={c}>
-          {reasonText(c)} <span className="mono small muted">({c})</span>
+          {/\s/.test(c) ? (
+            c // already a sentence, not a code
+          ) : (
+            <>
+              {reasonText(c)} <span className="mono small muted">({c})</span>
+            </>
+          )}
         </li>
       ))}
       {max && codes.length > max && <li className="muted">+{codes.length - max} more</li>}
@@ -68,11 +76,10 @@ export function ReasonList({ codes, max }: { codes: string[]; max?: number }) {
 
 export function ExperimentalNotice() {
   return (
-    <div className="notice notice-warn" role="note">
-      <strong>Experimental, synthetic, paper only.</strong> Signals are generated from SYNTHETIC
-      data by experimental models that have not been calibrated against real outcomes. They are not
-      advice, and nothing here places a live order.
-    </div>
+    <p className="strip" role="note">
+      <strong>Experimental, synthetic, paper only.</strong> Models are uncalibrated and run on
+      SYNTHETIC data. Not advice, and nothing here places a real order.
+    </p>
   );
 }
 
@@ -119,10 +126,10 @@ export function WatchToggle({
     }
   }
   return (
-    <>
+    <span className="watch">
       <button
         type="button"
-        className={`btn ${on ? 'btn-secondary' : ''}`}
+        className="btn btn-secondary"
         onClick={toggle}
         disabled={busy}
         aria-pressed={on}
@@ -131,11 +138,11 @@ export function WatchToggle({
         {on ? '★ Watching' : '☆ Watch'}
       </button>
       {error && (
-        <span role="alert" className="small">
+        <span className="small neg" role="alert">
           The watchlist was not changed: {error}
         </span>
       )}
-    </>
+    </span>
   );
 }
 
@@ -151,45 +158,73 @@ export function VenueActions({
 }) {
   if (!actions.length) return <p className="muted small">No venue listing could be evaluated.</p>;
   return (
-    <TableScroll label={label}>
+    <TableScroll label={label} records>
       <table className="venue-table">
         <thead>
           <tr>
             <th scope="col">Venue</th>
             <th scope="col">Match</th>
             <th scope="col">Status</th>
-            <th scope="col">Best ask</th>
-            <th scope="col">Max entry</th>
-            {!compact && <th scope="col">Target</th>}
-            {!compact && <th scope="col">Stop</th>}
-            {!compact && <th scope="col">Fees / unit</th>}
-            {!compact && <th scope="col">Edge / unit (cons.)</th>}
+            <th scope="col" className="num">
+              Best ask
+            </th>
+            <th scope="col" className="num">
+              Max entry
+            </th>
+            {!compact && (
+              <th scope="col" className="num">
+                Target
+              </th>
+            )}
+            {!compact && (
+              <th scope="col" className="num">
+                Stop
+              </th>
+            )}
+            {!compact && (
+              <th scope="col" className="num">
+                Fees / contract
+              </th>
+            )}
+            {!compact && (
+              <th scope="col" className="num">
+                Edge / contract (cautious)
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
           {actions.map((a) => (
-            <tr key={a.actionId} data-testid={`action-${a.venueId}`}>
-              <td>{VENUE_LABEL[a.venueId] ?? a.venueId}</td>
-              <td>
-                <Tag value={a.grade} />
-              </td>
-              <td>
-                <Tag value={a.status} />
-                {a.status !== 'ACTIONABLE' && !compact && (
-                  <ReasonList codes={a.plan.reasonCodes} max={3} />
+            <Fragment key={a.actionId}>
+              <tr data-testid={`action-${a.venueId}`}>
+                <td className="cell-key">{VENUE_LABEL[a.venueId] ?? a.venueId}</td>
+                <td>
+                  <Tag value={a.grade} />
+                </td>
+                <td>
+                  <Tag value={a.status} />
+                </td>
+                <td className="num">{fmt(a.plan.entry?.bestAskAtGeneration ?? null)}</td>
+                <td className="num">{fmt(a.plan.entry?.maxPrice ?? null)}</td>
+                {!compact && <td className="num">{fmt(a.plan.exit?.targetPrice ?? null)}</td>}
+                {!compact && <td className="num">{fmt(a.plan.stop?.price ?? null)}</td>}
+                {!compact && (
+                  <td className="num">{fmt(a.plan.costs?.expectedFeesPerUnit ?? null, 4)}</td>
                 )}
-              </td>
-              <td className="num">{fmt(a.plan.entry?.bestAskAtGeneration ?? null)}</td>
-              <td className="num">{fmt(a.plan.entry?.maxPrice ?? null)}</td>
-              {!compact && <td className="num">{fmt(a.plan.exit?.targetPrice ?? null)}</td>}
-              {!compact && <td className="num">{fmt(a.plan.stop?.price ?? null)}</td>}
-              {!compact && (
-                <td className="num">{fmt(a.plan.costs?.expectedFeesPerUnit ?? null, 4)}</td>
+                {!compact && (
+                  <td className="num">
+                    {fmt(a.plan.economics?.conservativeEdgePerUnit ?? null, 4)}
+                  </td>
+                )}
+              </tr>
+              {!compact && a.status !== 'ACTIONABLE' && a.plan.reasonCodes.length > 0 && (
+                <tr className="row-note" data-testid={`why-${a.venueId}`}>
+                  <td colSpan={9}>
+                    <ReasonList codes={a.plan.reasonCodes} max={3} />
+                  </td>
+                </tr>
               )}
-              {!compact && (
-                <td className="num">{fmt(a.plan.economics?.conservativeEdgePerUnit ?? null, 4)}</td>
-              )}
-            </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -212,47 +247,94 @@ export function Gates({ publication }: { publication: Publication }) {
           <tr>
             <th scope="col">Gate</th>
             <th scope="col">Result</th>
-            <th scope="col">Why</th>
           </tr>
         </thead>
         <tbody>
           {rows.map(([name, state, codes]) => (
             <tr key={name}>
-              <td>{name}</td>
               <td>
-                <Tag value={state} />
+                {name}
+                {codes.length > 0 && <ReasonList codes={codes} />}
               </td>
               <td>
-                {codes.length ? <ReasonList codes={codes} /> : <span className="muted">—</span>}
+                <Tag value={state} />
               </td>
             </tr>
           ))}
           <tr>
-            <td>Your venue eligibility</td>
+            <td>
+              Your venue eligibility
+              <div className="small muted">Never inferred from a public listing.</div>
+            </td>
             <td>
               <Tag value="UNKNOWN" />
             </td>
-            <td className="muted">Never inferred from a public listing.</td>
           </tr>
           <tr>
-            <td>Order routing</td>
+            <td>
+              Order routing
+              <div className="small muted">
+                No venue order routing exists in this release; entries are paper only.
+              </div>
+            </td>
             <td>
               <Tag value="FAIL" label="Not permitted" />
             </td>
-            <td className="muted">
-              No venue order routing exists in this release; entries are paper only.
-            </td>
           </tr>
           <tr>
-            <td>Regulatory review</td>
+            <td>
+              Regulatory review
+              <div className="small muted">Signal distribution has not had counsel review.</div>
+            </td>
             <td>
               <Tag value="NOT_ASSESSED" label="Not assessed" />
             </td>
-            <td className="muted">Signal distribution has not had counsel review.</td>
           </tr>
         </tbody>
       </table>
     </TableScroll>
+  );
+}
+
+/** Estimate against price in one glance; scalp signals carry no probability and say so. */
+export function SignalEstimate({
+  s,
+}: {
+  s: Pick<SignalListItem, 'content' | 'withheld' | 'actions' | 'outcomeId'>;
+}) {
+  const mp = s.content.modelProbability;
+  if (s.withheld || !mp)
+    return (
+      <p className="small">
+        <ProbabilityBand item={s} />
+      </p>
+    );
+  const estimate = estimateFor(mp, s.outcomeId);
+  const ask = referenceAsk(s.actions);
+  const gap = difference(estimate.value, ask?.price ?? null);
+  return (
+    <div>
+      <ProbabilityScale estimate={estimate} market={ask?.price ?? null} axis={false} />
+      <dl className="kv kv-end small">
+        <dt>
+          <i className="key key-est" /> Estimate, {s.outcomeId.toUpperCase()}
+        </dt>
+        <dd>
+          <strong>{pct(estimate.value)}</strong>{' '}
+          <span className="muted">
+            ({pct(estimate.low)}–{pct(estimate.high)})
+          </span>
+        </dd>
+        <dt>
+          <i className="key key-mkt" /> Market ask, {s.outcomeId.toUpperCase()}
+        </dt>
+        <dd>{ask ? <strong>{pct(ask.price)}</strong> : 'none'}</dd>
+        <dt>Difference before fees</dt>
+        <dd>
+          <strong>{gap ? points(gap) : '—'}</strong>
+        </dd>
+      </dl>
+    </div>
   );
 }
 
@@ -267,8 +349,9 @@ export function SignalCard({ s }: { s: SignalListItem }) {
           </Link>
           <div className="row small">
             <Tag value={s.state} />
-            <span className="badge badge-neutral">{STRATEGY_LABEL[s.strategy] ?? s.strategy}</span>
-            <span className="badge badge-neutral">BUY {s.outcomeId.toUpperCase()}</span>
+            <span>
+              {STRATEGY_LABEL[s.strategy] ?? s.strategy}, {s.outcomeId.toUpperCase()} side
+            </span>
             <span className="muted">
               v{s.version} · {timeLeft(s.content.expiresAt)}
             </span>
@@ -276,25 +359,27 @@ export function SignalCard({ s }: { s: SignalListItem }) {
         </div>
         <WatchToggle propositionId={s.propositionId} watched={s.watched} />
       </div>
-      <p className="small">
-        <ProbabilityBand item={s} />
-      </p>
-      {s.state === 'NO_TRADE' || s.withheld ? (
-        <ReasonList codes={s.content.reasonCodes} max={3} />
-      ) : (
-        <>
-          <p className="small muted">
-            {actionable} of {s.actions.length} venue listing(s) actionable
-          </p>
-          <VenueActions
-            actions={s.actions}
-            compact
-            label={`Venues for ${s.title}, ${STRATEGY_LABEL[s.strategy] ?? s.strategy}, buy ${s.outcomeId}, v${s.version}`}
-          />
-        </>
-      )}
+      <div className="signal-body" data-single={!s.withheld && !s.content.modelProbability}>
+        {(s.withheld || s.content.modelProbability) && <SignalEstimate s={s} />}
+        {s.state === 'NO_TRADE' || s.withheld ? (
+          <ReasonList codes={s.content.reasonCodes} max={3} />
+        ) : (
+          <div>
+            <VenueActions
+              actions={s.actions}
+              compact
+              label={`Venues for ${s.title}, ${STRATEGY_LABEL[s.strategy] ?? s.strategy}, buy ${s.outcomeId}, v${s.version}`}
+            />
+            <p className="small muted">
+              Can be entered on {actionable} of {count(s.actions.length, 'venue listing')}
+            </p>
+          </div>
+        )}
+      </div>
       {s.myReportIds.length > 0 && (
-        <p className="small">You have {s.myReportIds.length} paper position(s) on this signal.</p>
+        <p className="small">
+          You have {count(s.myReportIds.length, 'paper position')} on this signal.
+        </p>
       )}
     </article>
   );

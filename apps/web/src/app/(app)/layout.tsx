@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     .map((c) => `${c.name}=${encodeURIComponent(c.value)}`)
     .join('; ');
   if (!cookieHeader) redirect('/login');
-  let user: { email: string; displayName: string | null } | null = null;
+  let user: { id: string; email: string; displayName: string | null } | null = null;
   try {
     const res = await apiFetch('/auth/session', {
       headers: { cookie: cookieHeader, ...serverApiHeaders() },

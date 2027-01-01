@@ -1,15 +1,16 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { RouteTitle } from '@/components/RouteTitle';
 import { PwaRegister } from '@/components/Pwa';
+import { parseTheme, THEME_COOKIE } from '@/lib/theme';
 import { pwaEnabled } from '@/lib/pwaFlag';
 import './globals.css';
 
 const BASE_METADATA: Metadata = {
   // No metadata title: <RouteTitle /> renders one descriptive <title> per route (WCAG 2.4.2).
   description:
-    'Prediction-market research and paper trading. Paper mode only — no real-money execution.',
+    'Independent prediction-market intelligence and research. Paper mode only — no real-money execution.',
   robots: { index: false, follow: false },
   icons: {
     icon: [{ url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
@@ -29,7 +30,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  themeColor: '#0f172a',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#161a20' },
+  ],
   width: 'device-width',
   initialScale: 1,
 };
@@ -39,8 +43,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // to apply the per-request CSP nonce generated in proxy.ts.
   await headers();
   const pwa = pwaEnabled();
+  const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="en" data-pwa={pwa ? 'on' : 'off'}>
+    <html
+      lang="en"
+      data-pwa={pwa ? 'on' : 'off'}
+      data-theme={theme === 'system' ? undefined : theme}
+    >
       <body>
         <PwaRegister enabled={pwa} />
         <RouteTitle />

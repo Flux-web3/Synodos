@@ -121,11 +121,11 @@ test('upgrade: a new worker version takes over and deletes the old cache; still 
   const { c, page } = await fresh(browser);
   await register(page);
   await swControlled(page);
-  expect(await cacheNames(page)).toContain('synodos-static-v1');
+  expect(await cacheNames(page)).toContain('synodos-static-v2');
   const original = await (await page.request.get('/sw.js')).text();
   const v2 = original.replace(
-    "const VERSION = 'synodos-static-v1';",
     "const VERSION = 'synodos-static-v2';",
+    "const VERSION = 'synodos-static-v3';",
   );
   expect(v2).not.toBe(original);
   await c.route('**/sw.js?v=2', (r) =>
@@ -152,8 +152,8 @@ test('upgrade: a new worker version takes over and deletes the old cache; still 
   expect(installed).toMatch(/activated:.*sw\.js\?v=2$|sw\.js\?v=2$/);
   await expect(async () => {
     const names = await cacheNames(page);
-    expect(names).toContain('synodos-static-v2');
-    expect(names).not.toContain('synodos-static-v1');
+    expect(names).toContain('synodos-static-v3');
+    expect(names).not.toContain('synodos-static-v2');
   }).toPass({ timeout: 20_000 });
   await page.goto('/signals');
   await page.waitForLoadState('networkidle');
@@ -199,7 +199,7 @@ test('interrupted update (server error, then a dropped connection) keeps the wor
     };
   });
   expect(after).toEqual({ active: before, waiting: false, installing: false });
-  expect(await cacheNames(page)).toContain('synodos-static-v1');
+  expect(await cacheNames(page)).toContain('synodos-static-v2');
   // The surviving worker still serves its fallback when a navigation fails. (Once the context routes
   // service-worker traffic, Playwright does not apply setOffline to the worker's own fetches, so the
   // failure is injected by routing instead; build3 journey 13 covers true offline without routing.)

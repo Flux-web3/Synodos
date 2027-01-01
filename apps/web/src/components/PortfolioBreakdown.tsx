@@ -68,7 +68,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
       {rows.length === 0 ? (
         <EmptyState>No trades yet.</EmptyState>
       ) : (
-        <TableScroll label={`Profit and loss by ${label.toLowerCase()}`}>
+        <TableScroll label={`Profit and loss by ${label.toLowerCase()}`} records>
           <table>
             <thead>
               <tr>
@@ -106,7 +106,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                 const expanded = versions !== null && open === id;
                 return [
                   <tr key={`g:${id}`}>
-                    <td>
+                    <td className="cell-title">
                       {g.label}
                       {view === 'executionModel' && g.key === p.executionModels.current && (
                         <div className="small muted">Used for new trades</div>
@@ -130,7 +130,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
                   </tr>,
                   ...(expanded ? versions : []).map((v) => (
                     <tr key={`v:${id}:${v.key ?? ''}`}>
-                      <td className="muted">
+                      <td className="cell-title muted">
                         {v.key === null ? 'Unknown version' : `Version ${v.label}`}
                         {mixed(v)}
                       </td>
@@ -142,7 +142,7 @@ export function PortfolioBreakdown({ p }: { p: Portfolio }) {
             </tbody>
             <tfoot>
               <tr>
-                <td>
+                <td className="cell-title">
                   <strong>Portfolio</strong>
                 </td>
                 <Cells

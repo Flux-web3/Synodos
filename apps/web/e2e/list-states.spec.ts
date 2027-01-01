@@ -14,7 +14,7 @@ const at = '2026-12-20T10:00:00.000Z';
 interface Kind {
   path: string;
   menu: string;
-  /** Is this request the list of the page? (The app asks for unread alerts on every page by itself.) */
+  /** Is this request the list of the page? (Home and the frame of every page ask for shorter ones by themselves.) */
   list: (url: URL) => boolean;
   what: string;
   region: string;
@@ -27,10 +27,10 @@ const KINDS: Kind[] = [
   {
     path: '/signals',
     menu: 'Signals',
-    list: (url) => url.pathname === '/api/signals',
+    list: (url) => url.pathname === '/api/signals' && url.searchParams.get('limit') === '20',
     what: 'signals',
     region: 'Results',
-    empty: 'No signals match this filter right now.',
+    empty: 'No signals match right now.',
     item: '[data-testid="signal-card"]',
     entry: (i, name) => ({
       signalId: `sig-e2e-${name.replace(/\W/g, '-')}-${i}`,
@@ -60,8 +60,8 @@ const KINDS: Kind[] = [
   {
     path: '/watchlist',
     menu: 'Watchlist',
-    list: (url) => url.pathname === '/api/propositions',
-    what: 'watched propositions',
+    list: (url) => url.pathname === '/api/propositions' && url.searchParams.get('limit') === '20',
+    what: 'watched events',
     region: 'Results',
     empty: 'You are not watching anything yet.',
     item: 'article[data-testid^="proposition-"]',
@@ -227,10 +227,10 @@ for (const k of KINDS)
     }) => {
       const ways: [(r: Route) => unknown, RegExp][] = [
         [(r) => fail(r), /The service is busy/],
-        [(r) => r.abort('connectionrefused'), /Request failed/],
+        [(r) => r.abort('connectionrefused'), /could not be reached/],
         [(r) => r.fulfill({ status: 502, body: '<html>Bad gateway' }), /502/],
-        [(r) => r.fulfill({ body: '<html>Login' }), /Request failed \(0\)/],
-        [(r) => r.fulfill({ json: { ok: true } }), /Request failed \(0\)/],
+        [(r) => r.fulfill({ body: '<html>Login' }), /answer could not be read/],
+        [(r) => r.fulfill({ json: { ok: true } }), /answer could not be read/],
       ];
       let way = 0;
       const u = await open(page, k, (route) => ways[way]![0](route));

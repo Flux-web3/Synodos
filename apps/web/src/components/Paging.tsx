@@ -63,7 +63,7 @@ export function LoadMore({
 }
 
 /** A list that could not be loaded, at all or further: what is missing, why, and a way to ask again. */
-export function LoadFailure({
+export function ListFailure({
   children,
   error,
   loading,
@@ -129,13 +129,13 @@ export function PagedList<T>({
   return (
     <section ref={region} tabIndex={-1} aria-label={label} aria-busy={loading}>
       {refreshError !== null && (
-        <LoadFailure error={refreshError} loading={loading} onRetry={retry(list.reload)}>
+        <ListFailure error={refreshError} loading={loading} onRetry={retry(list.reload)}>
           {!current
             ? `The ${what} could not be loaded. This does not mean that there are none.`
             : `The ${what} could not be refreshed. ${
                 items.length > 0 ? 'Those shown were loaded' : 'There were none'
               } at ${dateTime(new Date(list.loadedAt!).toISOString())}; this may have changed.`}
-        </LoadFailure>
+        </ListFailure>
       )}
       {!current
         ? refreshError === null && <SkeletonList rows={rows} label={`Loading ${what}`} />
@@ -145,9 +145,9 @@ export function PagedList<T>({
       {current &&
         items.length > 0 &&
         (moreError ? (
-          <LoadFailure error={moreError} loading={loading} onRetry={retry(list.loadMore)}>
+          <ListFailure error={moreError} loading={loading} onRetry={retry(list.loadMore)}>
             Only the first {items.length} {what} are shown. The next ones could not be loaded.
-          </LoadFailure>
+          </ListFailure>
         ) : (
           <LoadMore
             hasMore={list.hasMore}

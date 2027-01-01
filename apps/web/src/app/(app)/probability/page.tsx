@@ -199,18 +199,17 @@ function ProbabilityWorkspace() {
         <div>
           <h1>Probability workspace</h1>
           <p className="muted">
-            Compare your probability estimate with executable prices. Net EV is computed
-            deterministically after fees.
+            Test your own estimate against executable prices, after fees, then record it or open a
+            paper trade.
           </p>
         </div>
       </div>
       <SyntheticDataNotice />
-      <div className="notice notice-info">
-        No probability model is integrated yet. The probability you enter is recorded as{' '}
-        <strong>your forecast (user estimate)</strong>, never as a SYNODOS model forecast. Recorded
-        forecasts are immutable and are scored against SIMULATED outcomes in{' '}
-        <Link href="/analytics">Forecast analytics</Link>.
-      </div>
+      <p className="small">
+        What you enter here is <strong>your forecast (user estimate)</strong>, never a SYNODOS model
+        forecast. A recorded forecast cannot be changed and is scored against SIMULATED outcomes in{' '}
+        <Link href="/analytics">Your forecasts</Link>.
+      </p>
       <section className="card">
         <h2>Trade parameters</h2>
         <MarketOutcomeSelect

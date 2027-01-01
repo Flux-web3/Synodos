@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ErrorNotice } from '@/components/ui';
+import { clearOtherAnalyses } from '@/lib/analyses';
 import { api } from '@/lib/api';
 import { clearClientCaches } from '@/lib/pwa';
 
@@ -23,7 +24,7 @@ export default function RegisterPage() {
     setError(null);
     try {
       const displayName = String(form.get('displayName') ?? '').trim();
-      await api('/auth/register', {
+      const { user } = await api<{ user: { id: string } }>('/auth/register', {
         method: 'POST',
         body: {
           email: form.get('email'),
@@ -31,6 +32,7 @@ export default function RegisterPage() {
           displayName: displayName || null,
         },
       });
+      clearOtherAnalyses(user.id);
       await clearClientCaches(); // a new session never inherits another account's client state
       window.location.assign('/dashboard');
     } catch (err) {
@@ -40,7 +42,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <form className="card" onSubmit={onSubmit} noValidate>
+    <form onSubmit={onSubmit} noValidate>
       <h1>Create account</h1>
       <ErrorNotice error={error} />
       <div className="field">

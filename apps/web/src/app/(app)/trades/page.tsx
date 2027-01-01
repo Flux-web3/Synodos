@@ -8,11 +8,12 @@ import { TradeHistory } from '@/components/TradeHistory';
 import { EmptyState, ErrorNotice, Loading, StatusBadge, TableScroll } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime } from '@/lib/format';
+import { label } from '@/lib/labels';
 import type { DecisionItem } from '@/lib/types';
 import { usePaged } from '@/lib/usePaged';
 
 function DecisionLog() {
-  const { items, hasMore, loading, error, loadMore } = usePaged<DecisionItem>(
+  const { items, hasMore, loading, error, loadMore, reload } = usePaged<DecisionItem>(
     '/decisions?limit=50',
     useCallback((d: DecisionItem) => d.decisionId, []),
   );
@@ -21,12 +22,12 @@ function DecisionLog() {
       <p className="small muted">
         Rejected candidates are decisions, not trades: no order was created for them.
       </p>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onRetry={reload} />
       {loading && !items.length ? (
         <Loading />
       ) : items.length ? (
         <>
-          <TableScroll label="Decision log">
+          <TableScroll label="Decision log" records>
             <table aria-label="Decision log">
               <thead>
                 <tr>
@@ -48,15 +49,16 @@ function DecisionLog() {
                       <StatusBadge status={d.classification} />
                     </td>
                     <td>
-                      {d.purpose} · {d.engine}
+                      {label(d.purpose)}, {label(d.engine).toLowerCase()}
                     </td>
-                    <td className="small">
-                      {d.marketId} / {d.outcomeId}
+                    <td className="cell-key">
+                      <Link href={`/markets/${encodeURIComponent(d.marketId)}`}>{d.marketId}</Link>,{' '}
+                      {d.outcomeId.toUpperCase()}
                     </td>
-                    <td className="small">
+                    <td className="small cell-wide">
                       {d.reasonCodes.length
-                        ? d.reasonCodes.map((c) => <div key={c}>{REASON_TEXT[c] ?? c}</div>)
-                        : '—'}
+                        ? d.reasonCodes.map((c) => <div key={c}>{REASON_TEXT[c] ?? label(c)}</div>)
+                        : 'All checks passed'}
                       <div className="muted">Risk policy v{d.riskPolicyVersion}</div>
                     </td>
                     <td>{d.reportId ? <Link href={`/reports/${d.reportId}`}>Open</Link> : '—'}</td>
@@ -68,7 +70,9 @@ function DecisionLog() {
           <LoadMore hasMore={hasMore} loading={loading} onMore={loadMore} count={items.length} />
         </>
       ) : (
-        !error && <EmptyState>No decisions yet.</EmptyState>
+        <EmptyState unless={error}>
+          No decisions yet. Each paper entry or exit you submit is logged here.
+        </EmptyState>
       )}
     </section>
   );

@@ -12,17 +12,18 @@ const TITLES: [RegExp, string][] = [
   [/^\/forgot-password$/, 'Reset your password'],
   [/^\/reset-password$/, 'Choose a new password'],
   [/^\/staging-access$/, 'Staging access'],
-  [/^\/dashboard$/, 'Dashboard'],
+  [/^\/dashboard$/, 'Home'],
+  [/^\/analyse$/, 'Analyse an event'],
   [/^\/fundamentals$/, 'Fundamentals'],
   [/^\/discover$/, 'Discover'],
-  [/^\/discover\/[^/]+$/, 'Proposition'],
+  [/^\/discover\/[^/]+$/, 'Event'],
   [/^\/signals$/, 'Signals'],
   [/^\/signals\/[^/]+$/, 'Signal'],
   [/^\/watchlist$/, 'Watchlist'],
   [/^\/alerts$/, 'Alerts'],
-  [/^\/performance$/, 'Performance'],
-  [/^\/analytics$/, 'Forecast analytics'],
-  [/^\/markets$/, 'Market discovery'],
+  [/^\/performance$/, 'Model & signals'],
+  [/^\/analytics$/, 'Your forecasts'],
+  [/^\/markets$/, 'Markets'],
   [/^\/markets\/[^/]+$/, 'Market'],
   [/^\/probability$/, 'Probability workspace'],
   [/^\/scalp$/, 'Scalp workspace'],
@@ -36,7 +37,7 @@ const TITLES: [RegExp, string][] = [
 
 export function routeTitle(pathname: string): string {
   const hit = TITLES.find(([re]) => re.test(pathname));
-  return hit ? `${hit[1]} · SYNODOS` : 'SYNODOS';
+  return hit ? `${hit[1]} · SYNODOS` : 'Page not found · SYNODOS';
 }
 
 export function RouteTitle() {

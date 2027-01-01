@@ -168,6 +168,7 @@ export function timeLeft(iso: string, now = Date.now()): string {
   const ms = Date.parse(iso) - now;
   if (ms <= 0) return 'ended';
   const m = Math.floor(ms / 60_000);
+  if (m < 1) return 'under 1 min left';
   if (m < 60) return `${m} min left`;
   const h = Math.floor(m / 60);
   return h < 48 ? `${h} h ${m % 60} min left` : `${Math.floor(h / 24)} days left`;

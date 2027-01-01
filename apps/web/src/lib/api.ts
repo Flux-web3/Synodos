@@ -12,7 +12,12 @@ export class ApiError extends Error {
     readonly status: number,
     readonly body: ApiErrorBody | null,
   ) {
-    super(body?.error.message ?? `Request failed (${status})`);
+    super(
+      body?.error.message ??
+        (status === 0
+          ? 'SYNODOS could not be reached. Check your connection and try again.'
+          : `The request failed (${status}). Try again.`),
+    );
   }
   get code(): string {
     return this.body?.error.code ?? 'UNKNOWN';
@@ -21,6 +26,12 @@ export class ApiError extends Error {
     return this.body?.error.details;
   }
 }
+
+/** Something answered, but not with what was asked for: that is no connection problem, so it is not called one. */
+export const unreadable = () =>
+  new ApiError(0, {
+    error: { code: 'UNREADABLE_ANSWER', message: 'The answer could not be read. Try again.' },
+  });
 
 /** Same-origin API call through the Next.js proxy. Mutations carry the CSRF header. */
 export async function api<T>(
@@ -55,7 +66,11 @@ export async function api<T>(
     throw new ApiError(res.status, body);
   }
   if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw unreadable();
+  }
 }
 
 /** Messages for risk reason codes, so rejections are explained instead of shown as raw codes. */

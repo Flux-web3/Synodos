@@ -6,6 +6,7 @@ import { Tag } from '@/components/Signals';
 import { LoadMore, PagedList } from '@/components/Paging';
 import { dateTime } from '@/lib/format';
 import { qs } from '@/lib/intel';
+import { label } from '@/lib/labels';
 import { usePaged } from '@/lib/usePaged';
 import { api } from '@/lib/api';
 
@@ -184,10 +185,10 @@ export default function FundamentalsPage() {
           </p>
         </div>
       </div>
-      <div className="card stack filters">
-        <div className="row wrap">
-          <label className="small">
-            Search verified coins{' '}
+      <div className="card stack">
+        <div className="filters-more">
+          <label>
+            <span>Search verified coins</span>
             <input
               value={coinSearchInput}
               maxLength={100}
@@ -207,8 +208,8 @@ export default function FundamentalsPage() {
           >
             Search coins
           </button>
-          <label className="small">
-            Coin filter{' '}
+          <label>
+            <span>Coin filter</span>
             <select
               value={assetId}
               onChange={(e) => {
@@ -226,7 +227,7 @@ export default function FundamentalsPage() {
             </select>
           </label>
         </div>
-        {coins.error && <ErrorNotice error={coins.error} />}
+        <ErrorNotice error={coins.error} />
         {coins.hasMore && (
           <LoadMore
             hasMore={coins.hasMore}
@@ -235,9 +236,9 @@ export default function FundamentalsPage() {
             count={coins.items.length}
           />
         )}
-        <div className="row wrap">
-          <label className="small">
-            Category{' '}
+        <div className="filters-more">
+          <label>
+            <span>Category</span>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -246,13 +247,13 @@ export default function FundamentalsPage() {
               <option value="">All categories</option>
               {CATEGORIES.map((item) => (
                 <option key={item} value={item}>
-                  {item.replaceAll('_', ' ')}
+                  {label(item)}
                 </option>
               ))}
             </select>
           </label>
-          <label className="small">
-            Status{' '}
+          <label>
+            <span>Status</span>
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
@@ -270,7 +271,7 @@ export default function FundamentalsPage() {
                 'SUPERSEDED',
               ].map((item) => (
                 <option key={item} value={item}>
-                  {item.replaceAll('_', ' ')}
+                  {label(item)}
                 </option>
               ))}
             </select>
@@ -287,9 +288,9 @@ export default function FundamentalsPage() {
             not automatic surge detection.
           </p>
         </div>
-        <div className="row wrap">
-          <label className="small">
-            Move started at (your local time)
+        <div className="filters-more">
+          <label>
+            <span>Move started at (your local time)</span>
             <input
               type="datetime-local"
               value={moveStartedAt}
@@ -309,7 +310,7 @@ export default function FundamentalsPage() {
           </button>
         </div>
         {attributionError && (
-          <p role="alert" className="small">
+          <p role="alert" className="small neg">
             {attributionError}
           </p>
         )}
@@ -332,7 +333,7 @@ export default function FundamentalsPage() {
                       <div>
                         <strong>{item.title}</strong>
                         <p className="small muted">
-                          {item.category.replaceAll('_', ' ')} · {item.status.replaceAll('_', ' ')}
+                          {label(item.category)}, {label(item.status).toLowerCase()}
                         </p>
                       </div>
                       <Tag value={item.tier} />
@@ -341,7 +342,8 @@ export default function FundamentalsPage() {
                       <div key={item.eventId + '-' + index} className="stack small">
                         <p>{link.mechanism}</p>
                         <p className="muted">
-                          {link.relationship} · link {link.confidence} · timing {link.timing}
+                          {label(link.relationship)} link, {label(link.confidence).toLowerCase()}{' '}
+                          confidence, timing {label(link.timing).toLowerCase()}
                         </p>
                         {link.evidence.map((source, sourceIndex) => (
                           <p key={source.sourceName + '-' + sourceIndex} className="muted">
@@ -351,7 +353,7 @@ export default function FundamentalsPage() {
                             {dateTime(source.firstSeenAt)}
                             {' · ingested '}
                             {dateTime(source.ingestedAt)}
-                            {' · '} {source.timing}
+                            {' · '} {label(source.timing).toLowerCase()}
                           </p>
                         ))}
                       </div>
@@ -383,7 +385,7 @@ export default function FundamentalsPage() {
                   <div>
                     <h2>{event.title}</h2>
                     <p className="small muted">
-                      {event.category.replaceAll('_', ' ')} ·{' '}
+                      {label(event.category)} ·{' '}
                       {event.eventOccurredAt
                         ? dateTime(event.eventOccurredAt)
                         : 'Event time unknown'}
