@@ -17,6 +17,14 @@ Current state: `HANDOVER.md`; where to continue: `NEXT-CLAUDE-SESSION.md`; histo
 - Mock data is SYNTHETIC and fictional; never present it as real market data.
 - Never collect venue passwords, seed phrases or private keys; never expose secrets to the web app.
 
+## Documentation and handover (owner's rule, 1 January 2027)
+- Everything important is in **both** GitHub (technical record: `HANDOVER.md`, `NEXT-CLAUDE-SESSION.md`, `docs/handover/`) and Notion
+  (page *21 — Handover, Release Status & Continuity* of the workspace). Update both whenever code, workers, configuration, infrastructure or
+  release status changes, and read each Notion change back. Rules: `docs/handover/documentation-policy.md`.
+- Files sent in a chat and a temporary container are not preservation. Do not ask the owner to download files.
+- Verify the real state before writing that something is complete.
+- This is no approval to push, merge, deploy or change settings: `docs/handover/release-approvals.md`.
+
 ## Conventions
 - Migrations: add a new numbered file; never edit an applied one (checksum guard aborts).
 - Append-only tables: corrections are new rows/events.

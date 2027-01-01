@@ -6,7 +6,8 @@
 
 | | Gate | State | Who |
 | --- | --- | --- | --- |
-| A1 | Archives stored outside the working container, checksums compared | **not done** | owner |
+| A0 | **Push of `handover/2027-01-01` under its own name** (step 0). It changes no existing branch or pull request and starts no CI | **not approved** | owner |
+| A1 | A private, lasting place for the archives, checksums compared there ([proposal](transfer-checklist.md)) | **not approved** | owner |
 | A2 | Hosted CI can run | **done** on 31 December: the repository is public, runs are free | — |
 | A3 | Vercel does not build pushes | **not done.** The setting was never saved. Vercel → project `synodos` → Settings → Build and Deployment → Ignored Build Step → "Don't build anything" → Save, reload, check. Proof: the next push shows `CANCELED` | owner |
 | A4 | Push of the corrected PR #11 | **not approved** | owner |
@@ -36,6 +37,7 @@ Each step waits for the one before. Pushes are ordinary, never forced. Merges ar
 
 | | Action | Must be true afterwards |
 | --- | --- | --- |
+| 0 | `git push origin handover/2027-01-01` | `git ls-remote` shows the local commit; no other branch changed. All current work is then on GitHub |
 | 1 | Base of PR #11 → `main` | no other change |
 | 2 | `git push origin fix/settlement-and-test-safety:feat/build6-close-paper-loop` (13 commits) | head of PR #11 is `54caecea56d37ed709dd78c6ab94f3a7425ecbc4` |
 | 3 | Hosted CI on that commit | three jobs `success`, each with steps; browser job 0 failed, **0 flaky** |
@@ -46,7 +48,7 @@ Each step waits for the one before. Pushes are ordinary, never forced. Merges ar
 | 8 | CI, draft off, owner merges | tree unchanged; CI on `main` green |
 | 9 | `git push origin integration/redesign-2027-01-01`, pull request to `main` | head `5626623243bff5253fccd3f6c8cbb321cb2bbb3c`; CI green; no conflict |
 | 10 | Owner merges | tree `7a6036f017146e87f0081bf26d6a8fef4b0f1609`: the newest tested result |
-| 11 | Push `handover/2027-01-01`, pull request, merge | documents on `main` |
+| 11 | Pull request from `handover/2027-01-01`, merge | documents on `main` |
 
 Step 9 was tried locally on a `main` built as GitHub would build it, with other merge commits: no conflict, and exactly the tree of step 10. Do not merge
 `claude/keen-cerf-d2a1lv` itself: 21 files conflict.
@@ -58,8 +60,8 @@ gh api "repos/Flux-web3/Synodos/actions/runs?head_sha=<full commit>" --jq '.work
 gh api repos/Flux-web3/Synodos/actions/runs/<run>/jobs --jq '.jobs[]|[.name,.conclusion,(.steps|length)]|@tsv'
 ```
 
-A safer variant of step 2: push the branch under its own name first (`git push origin fix/settlement-and-test-safety`). GitHub then holds the work and CI runs,
-and PR #11 stays as it is.
+**What starts CI:** a pull request, a push to `main`, or a manual start. A push to a branch without a pull request starts none (`ci.yml`). Earlier versions of these documents said
+otherwise. So step 0 gives no CI result; step 2 does, because PR #11 exists. Vercel tries to build every pushed branch until A3 is done.
 
 Before step 4, decide P2 of the [security register](security-register.md): the documents about your other project would come onto `main`. A new commit that
 removes them changes the trees above.

@@ -5,7 +5,7 @@ synthetic. **No real order can be placed**, nothing is deployed, and nothing sho
 
 **In one minute**
 
-- The product works and is tested, on local branches, now with the new design. **The newest work is not on GitHub:** its push needs your approval.
+- The product works and is tested, on local branches, now with the new design. **If `origin/handover/2027-01-01` does not exist, the newest work is not on GitHub yet:** its push needs the owner's approval.
 - **The transfer is not complete.** What is missing: [transfer checklist](docs/handover/transfer-checklist.md).
 - `main` holds only the foundation of November. Everything since is in open pull requests.
 - Hosted CI runs again since the repository became public. The first run stopped at a step whose correction is in the unpushed commits.
@@ -23,6 +23,7 @@ synthetic. **No real order can be placed**, nothing is deployed, and nothing sho
 | How to test, run CI, protect databases, restore archives | [runbook.md](docs/handover/runbook.md) |
 | Security, public exposure, data rights | [security-register.md](docs/handover/security-register.md) |
 | Test results | [verification.md](docs/handover/verification.md) |
+| Rules for GitHub and Notion | [documentation-policy.md](docs/handover/documentation-policy.md) |
 
 ## 1. Scope
 
@@ -105,16 +106,15 @@ Results: [verification.md](docs/handover/verification.md). Local results are not
 No incident is open, since nothing runs. The most important debts: no host or alarm for the worker, the rule for outages is unproven with a real provider, and the
 hosted CI has not run on the present commits. Full list: [outstanding work](docs/handover/outstanding-work.md).
 
-## 8. Archive
+## 8. Where to continue from, and the archives
 
-The archive of this handover contains a git bundle of **all** branches, patches, logs and the task list of Notion. Restore without network:
+**GitHub and Notion are enough to continue** once `handover/2027-01-01` is on GitHub: that one branch contains every current branch of the work
+([reconciliation](docs/handover/github-reconciliation.md) section 2). In Notion: *SYNODOS | Product & Engineering Workspace*, page
+*21 — Handover, Release Status & Continuity*.
 
 ```bash
-sha256sum -c synodos-owner-handover-2027-01-01.sha256
-tar xzf synodos-owner-handover-2027-01-01.tar.gz
-git clone synodos-owner-handover-2027-01-01/synodos-all-branches.bundle synodos
-bash synodos-owner-handover-2027-01-01/VERIFY.sh                 # checks branches, commits, documents and both merge orders
-cd synodos && git checkout handover/2027-01-01
+git clone https://github.com/Flux-web3/Synodos.git && cd Synodos && git checkout handover/2027-01-01
 ```
 
-Full steps: [runbook](docs/handover/runbook.md) section 4. Earlier archives with their checksums are listed in the archive, in `prior-archives.sha256`.
+Archives are only for what does not belong in a public repository: databases, raw logs, replaced candidates. They need a private place that lasts; today they
+have none ([transfer checklist](docs/handover/transfer-checklist.md) section 2). Restoring them: [runbook](docs/handover/runbook.md) section 4.

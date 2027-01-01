@@ -53,7 +53,7 @@ Live trading (SYN-41 to 43, 47, 73, 75, 77) is out of scope until ADR-010 is rep
 
 ## 4. Next tasks, in order
 
-1. **Owner:** store the archives; approve the first push ([approvals](release-approvals.md) A1 to A4).
+1. **Owner:** approve the push of `handover/2027-01-01` and the private place for the archives ([approvals](release-approvals.md) A0, A1); then A3 to A5.
 2. Push the corrected PR #11, get a green hosted CI, let the owner merge it.
 3. The same for the portfolio branch, then PR #10.
 4. The redesign as the last merge: `integration/redesign-2027-01-01` fits on the new `main` without a conflict ([sequence](release-approvals.md) steps 9 and 10).

@@ -41,6 +41,9 @@ Both candidates have the same files: tree `8cfe588c4b3b636e886bafdd44b77e4270b0e
 and `chore/husky-staged-checks` (1). They are separate work, not a divergence; the bundle holds them too. The corrected branches contain their GitHub
 branches completely, so an ordinary push is enough.
 
+**One branch carries all current work.** Every branch of section 1 except `candidate/2027-01-01-pr10-first` (same files, other order), and every contained branch of this section, is an ancestor of
+`handover/2027-01-01`. Pushing that branch alone puts them on GitHub. Outside it stay 20 replaced candidates and the other order: 47 merge commits, no other commit. They are in the archive.
+
 The PgBouncer correction is in the candidate. **These documents are not**: they are on `handover/2027-01-01`.
 
 ## 3. Branches on GitHub

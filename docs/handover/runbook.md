@@ -30,7 +30,7 @@ servers do not survive a restart of the container, so check `show data_directory
 
 ## 2. Hosted CI
 
-`.github/workflows/ci.yml` runs on every push and pull request: the main job, the secret scan and the browser job. It has read access only, uses no secrets,
+`.github/workflows/ci.yml` runs for pull requests, for pushes to `main`, and by hand; **not** for a branch without a pull request: the main job, the secret scan and the browser job. It has read access only, uses no secrets,
 deploys nothing and starts no worker. `staging-health.yml` only reads a staging address, if one is configured.
 
 | Question | Answer |
@@ -85,5 +85,7 @@ git rev-parse origin/integration/redesign-2027-01-01^{tree}     # 7a6036f017146e
 
 The archive has no npm packages: `pnpm install` needs the network. `VERIFY.sh` in the archive does all of this by itself, and builds both merge
 orders again; it needs only `bash`, `git`, `tar`, `sha256sum`. Run it on the other computer: its last line must be `VERIFY: PASS`.
+
+**Continuing the work does not need an archive**, only a clone ([NEXT-CLAUDE-SESSION](../../NEXT-CLAUDE-SESSION.md)). Archives hold databases, raw logs and replaced candidates.
 
 **An archive in the working container is not a backup.** It counts as stored only when a checksum computed at the other place agrees.

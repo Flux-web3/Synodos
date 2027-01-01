@@ -36,7 +36,7 @@ These are seven separate facts. "Tested" means locally, on that commit ([verific
 | Portfolio breakdowns, shared order books | yes | yes | yes | **no** | no | no | no |
 | Background worker | yes | yes | yes | PR #11 | no | **no host definition** | no |
 | Redesign, **Analyse** page | yes | yes | yes | the original branch: yes; joined with the rest: **no** | no | no | no |
-| Hosted CI | yes | failed on 31 December | yes | correction: **no** | — | yes | on push only |
+| Hosted CI | yes | failed on 31 December | yes | correction: **no** | — | yes | on pull requests and pushes to `main` only |
 | Hosting (Vercel) | configuration only | no | yes | yes | **10 of 10 failed** | no variables | no |
 | Hosted database | migrations only | emulated | yes | in part | no | no project | no |
 | Real market data | interface only | no | — | — | no | no rights | no |

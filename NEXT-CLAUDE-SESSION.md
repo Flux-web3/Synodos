@@ -11,15 +11,19 @@ gh api "repos/Flux-web3/Synodos/pulls?state=open" --jq '.[]|[.number,.draft,.hea
 gh api "repos/Flux-web3/Synodos/actions/runs?per_page=5" --jq '.workflow_runs[]|[.id,.name,.head_branch,.conclusion]|@tsv'
 ```
 
-- `origin/feat/build6-close-paper-loop` is `4d734915…`: nothing was pushed yet. It is `54caecea…`: step 2 of the [sequence](docs/handover/release-approvals.md) is done.
-- **If the branches of section 4 are missing,** they are only in the owner's archive. Ask for `synodos-owner-handover-2027-01-01.tar.gz` and its checksum, then:
+- `origin/feat/build6-close-paper-loop` is `4d734915…`: PR #11 was not pushed yet. It is `54caecea…`: step 2 of the [sequence](docs/handover/release-approvals.md) is done.
+- You read this in a clone: then step 0 is done, and every branch of section 4 is in your history, even where GitHub has no branch of that name. Make the names:
 
 ```bash
-sha256sum -c synodos-owner-handover-2027-01-01.sha256 && tar xzf synodos-owner-handover-2027-01-01.tar.gz
-bash synodos-owner-handover-2027-01-01/VERIFY.sh          # must end with: VERIFY: PASS
-git fetch synodos-owner-handover-2027-01-01/synodos-all-branches.bundle 'refs/heads/*:refs/heads/restored/*'
-git rev-parse restored/integration/redesign-2027-01-01   # 5626623243bff5253fccd3f6c8cbb321cb2bbb3c
+git merge-base --is-ancestor 5626623243bff5253fccd3f6c8cbb321cb2bbb3c origin/handover/2027-01-01 && echo complete
+git branch fix/settlement-and-test-safety        54caecea56d37ed709dd78c6ab94f3a7425ecbc4
+git branch integration/portfolio-2026-12-31      b5be01fef47f97422ae8ac1a44ba0b964c93e118
+git branch fix/pr10-migrations                   6d5eb371e34333a30aed4ee4224d417e1f948c5e
+git branch candidate/2027-01-01                  a1add25eae40d33053efe94cf07660eac6c5439e
+git branch integration/redesign-2027-01-01       5626623243bff5253fccd3f6c8cbb321cb2bbb3c
 ```
+
+- Read the Notion page *21 — Handover, Release Status & Continuity* too. Keep both up to date ([policy](docs/handover/documentation-policy.md)).
 
 ## 2. Complete
 
@@ -28,7 +32,7 @@ local tests ([results](docs/handover/verification.md)).
 
 ## 3. Not complete
 
-A green hosted CI run, every merge, hosting, a worker host, real data, and the confirmation that the archives are stored outside
+A green hosted CI run, every merge, hosting, a worker host, real data, and a private lasting place for the archives
 ([transfer checklist](docs/handover/transfer-checklist.md): do its section 4 first). Defects: [outstanding work](docs/handover/outstanding-work.md); note D12, a browser test that hung once.
 
 ## 4. Authoritative branches
@@ -51,7 +55,7 @@ production. [Inventory](docs/handover/worker-inventory.md).
 
 ## 6. Approvals still needed
 
-Push; change of PR #11's base; every merge; Vercel settings; `main` protection; deployment; new migrations; real sources.
+Each push; the private place for the archives; change of PR #11's base; every merge; Vercel settings; `main` protection; deployment; new migrations; real sources.
 [Register](docs/handover/release-approvals.md). Approval in an earlier session is not approval now, unless the owner says so.
 
 ## 7. The next task

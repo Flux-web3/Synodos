@@ -1,6 +1,6 @@
 # Workers and automation
 
-**31 December 2026.** Code read at the candidate of that day; the redesign of 1 January changed no worker; GitHub, Vercel, Supabase and Neon queried live.
+**1 January 2027.** Code read at the candidate of 31 December; the redesign changed no worker. GitHub, Vercel, Supabase and Neon queried live again on 1 January: unchanged.
 
 **Nothing of SYNODOS runs anywhere.** There is no successful deployment, no hosted database and no worker host. The only
 thing that executes on a schedule is a GitHub workflow whose job is always skipped. "Last execution" of the job kinds is therefore only
@@ -46,7 +46,7 @@ Manual scoring of user forecasts needs no worker: `GET /analytics/forecasts` cal
 
 | Name | Purpose | Trigger | Status and last execution | Owner action |
 | --- | --- | --- | --- | --- |
-| **CI**, `.github/workflows/ci.yml` | three test jobs | push, pull request, manual | active. Last: run 51174045903, third attempt, 31 Dec 17:05 UTC, on PR #11 `4d734915…`: **the first real run since billing blocked it**; it failed while installing PgBouncer ([verification](verification.md)) | approve the push that contains the correction |
+| **CI**, `.github/workflows/ci.yml` | three test jobs | pull request, push to `main`, manual | active. Last: run 51174045903, third attempt, 31 Dec 17:05 UTC, on PR #11 `4d734915…`: **the first real run since billing blocked it**; it failed while installing PgBouncer ([verification](verification.md)) | approve the push that contains the correction |
 | **Staging health (daily, free)**, `staging-health.yml` | checks a staging address | daily 06:17 UTC, manual | active, **37 runs, none did anything**: skipped until the variable `STAGING_BASE_URL` exists. Last: 31 Dec 14:33 UTC | set the variable when staging exists |
 | **Vercel Git integration** | builds every pushed branch | push | active; 10 deployments, **all failed**, the last on 29 Dec. "Don't build anything" was never saved | gate 2 in [approvals](release-approvals.md) |
 | **CodeRabbit** | review comments on pull requests | pull request | external app; its settings are not visible here | none |
@@ -76,7 +76,7 @@ No scheduled task of the Claude account concerns SYNODOS.
 | Market source other than synthetic | none exists | impossible | A10 and new code |
 | Vercel cron | `apps/web/vercel.json`, `CRON_SECRET` | inactive | approve a deployment (A9) |
 | Staging health | variable `STAGING_BASE_URL` | starts daily, does nothing | set the variable after a deployment |
-| CI | `.github/workflows/ci.yml` | active on push and pull request | approve a push (A4) |
+| CI | `.github/workflows/ci.yml` | active on pull requests and pushes to `main` | approve a push (A4) |
 
 A numbers: [approvals](release-approvals.md).
 
