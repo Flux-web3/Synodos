@@ -1,6 +1,6 @@
 # Security and data-rights register
 
-**31 December 2026.** Controls in the code: [security.md](../security.md).
+**31 December 2026; local commits searched again on 1 January 2027.** Controls in the code: [security.md](../security.md).
 
 ## 1. What the public can see
 

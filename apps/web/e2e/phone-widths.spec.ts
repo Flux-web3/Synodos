@@ -104,7 +104,7 @@ test('no page scrolls sideways or cuts a name in two at 390 and 320 px', async (
   await page.goto('/settings');
   await page.locator('#se').check();
   await page.getByRole('button', { name: 'Save new policy version' }).click();
-  await expect(page.getByText('Saved')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
 
   // One trade by hand, one refusal, and one trade of each signal strategy that can be entered now.
   const manual = await post(page, '/api/paper/entries', entry('100'));

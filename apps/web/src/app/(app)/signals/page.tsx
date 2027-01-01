@@ -1,21 +1,33 @@
 'use client';
 
 import { useState } from 'react';
+import { Filters, FilterSelect } from '@/components/Filters';
 import { EmptyState } from '@/components/ui';
 import { PagedList, useDebounced } from '@/components/Paging';
 import { ExperimentalNotice, SignalCard } from '@/components/Signals';
 import { dateTime } from '@/lib/format';
-import { CATEGORIES, GRADES, HORIZONS, qs, VENUE_LABEL, type SignalListItem } from '@/lib/intel';
+import {
+  CATEGORIES,
+  GRADES,
+  HORIZONS,
+  qs,
+  STRATEGY_LABEL,
+  VENUE_LABEL,
+  type SignalListItem,
+} from '@/lib/intel';
 import { useOnline } from '@/lib/online';
+import { label } from '@/lib/labels';
 import { usePaged } from '@/lib/usePaged';
 
 const FILTERS = [
   { key: 'actionable', label: 'Entry triggered', state: 'ENTRY_TRIGGERED', live: 'true' },
   { key: 'watch', label: 'Watching', state: 'WATCH', live: 'true' },
-  { key: 'all', label: 'All live', state: undefined, live: 'true' },
+  { key: 'all', label: 'All current', state: undefined, live: 'true' },
   { key: 'notrade', label: 'No trade', state: 'NO_TRADE', live: 'true' },
   { key: 'history', label: 'History', state: undefined, live: 'false' },
 ] as const;
+
+const same = (xs: string[]): [string, string][] => xs.map((x) => [x, label(x)]);
 
 export default function SignalsPage() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('actionable');
@@ -33,27 +45,14 @@ export default function SignalsPage() {
     (s) => s.signalId,
   );
   const online = useOnline();
-  const sel = (label: string, v: string, set: (x: string) => void, opts: [string, string][]) => (
-    <label className="small">
-      {label}{' '}
-      <select value={v} onChange={(e) => set(e.target.value)} aria-label={label}>
-        <option value="">All</option>
-        {opts.map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Signals</h1>
           <p className="muted">
-            Research signals with an explicit entry, exit, invalidation, maximum hold and expiry,
-            each evaluated separately on every matched venue.
+            Where the engine’s estimate or a price path meets explicit entry rules, checked venue by
+            venue. Each signal states its exit, invalidation and expiry.
           </p>
         </div>
       </div>
@@ -64,60 +63,73 @@ export default function SignalsPage() {
           operator releases it.
         </div>
       )}
-      <div className="row filter-row" role="tablist" aria-label="Signal filter">
+      <div className="tabs" role="tablist" aria-label="Signal filter">
         {FILTERS.map((x) => (
           <button
             key={x.key}
             type="button"
             role="tab"
             aria-selected={filter === x.key}
-            className={`btn ${filter === x.key ? '' : 'btn-secondary'}`}
+            className="tab"
             onClick={() => setFilter(x.key)}
           >
             {x.label}
           </button>
         ))}
       </div>
-      <form className="filters card" role="search" onSubmit={(e) => e.preventDefault()}>
-        <label className="grow">
-          <span className="small">Search</span>
-          <input
-            type="search"
-            value={search}
-            maxLength={120}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Asset, event…"
-          />
-        </label>
-        {sel('Strategy', strategy, setStrategy, [
-          ['PROBABILITY_VALUE', 'Probability / value'],
-          ['PRICE_SCALP', 'Price scalp'],
-        ])}
-        {sel(
-          'Category',
-          category,
-          setCategory,
-          CATEGORIES.map((c) => [c, c]),
-        )}
-        {sel('Venue', venue, setVenue, Object.entries(VENUE_LABEL))}
-        {sel(
-          'Match grade',
-          grade,
-          setGrade,
-          GRADES.map((g) => [g, g]),
-        )}
-        {sel(
-          'Horizon',
-          horizon,
-          setHorizon,
-          HORIZONS.map((h) => [h, h]),
-        )}
-        {sel('Data quality', quality, setQuality, [
-          ['OK', 'OK'],
-          ['DEGRADED', 'Degraded'],
-          ['UNUSABLE', 'Unusable'],
-        ])}
-      </form>
+      <Filters
+        search={search}
+        onSearch={setSearch}
+        placeholder="Asset, event…"
+        active={[strategy, category, venue, grade, horizon, quality].filter(Boolean).length}
+      >
+        <FilterSelect
+          label="Strategy"
+          value={strategy}
+          onChange={setStrategy}
+          any="All"
+          options={Object.entries(STRATEGY_LABEL)}
+        />
+        <FilterSelect
+          label="Category"
+          value={category}
+          onChange={setCategory}
+          any="All"
+          options={same(CATEGORIES)}
+        />
+        <FilterSelect
+          label="Venue"
+          value={venue}
+          onChange={setVenue}
+          any="All"
+          options={Object.entries(VENUE_LABEL)}
+        />
+        <FilterSelect
+          label="Match grade"
+          value={grade}
+          onChange={setGrade}
+          any="All"
+          options={same(GRADES)}
+        />
+        <FilterSelect
+          label="Horizon"
+          value={horizon}
+          onChange={setHorizon}
+          any="All"
+          options={same(HORIZONS)}
+        />
+        <FilterSelect
+          label="Data quality"
+          value={quality}
+          onChange={setQuality}
+          any="All"
+          options={[
+            ['OK', 'OK'],
+            ['DEGRADED', 'Degraded'],
+            ['UNUSABLE', 'Unusable'],
+          ]}
+        />
+      </Filters>
       {!online && list.current && list.loadedAt && (
         <p className="notice notice-error small" data-testid="signals-not-current">
           Offline: these signals were loaded at {dateTime(new Date(list.loadedAt).toISOString())}{' '}
@@ -130,8 +142,8 @@ export default function SignalsPage() {
         rows={5}
         empty={
           <EmptyState>
-            No signals match this filter right now. Signals are regenerated every minute from the
-            synthetic data feed.
+            No signals match right now. They are recalculated every minute from the synthetic feed;
+            “All current” shows everything the engine is tracking.
           </EmptyState>
         }
       >

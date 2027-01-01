@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { use, type ReactNode } from 'react';
 import { OrderBook } from '@/components/OrderBook';
 import { SharedOffers } from '@/components/SharedOffers';
-import { ErrorNotice, KV, Loading, PaperBadge, RiskChecks, StatusBadge } from '@/components/ui';
+import { KV, LoadFailure, Loading, PaperBadge, RiskChecks, StatusBadge } from '@/components/ui';
 import { REASON_TEXT } from '@/lib/api';
 import { dateTime, fmt, money, pct, signClass } from '@/lib/format';
+import { label, readable } from '@/lib/labels';
 import type { DecisionDetail } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -14,7 +15,7 @@ type Rows = [string, ReactNode][];
 const Bullets = ({ items }: { items: string[] }) => (
   <ul>
     {items.map((i) => (
-      <li key={i}>{i}</li>
+      <li key={i}>{readable(i)}</li>
     ))}
   </ul>
 );
@@ -26,7 +27,7 @@ function Inputs({ d }: { d: DecisionDetail }) {
     ['Limit price', fmt(i.limitPrice, 4)],
     ['Time in force', i.timeInForce ?? '—'],
   ];
-  if (i.reason) order.push(['Exit reason', i.reason.replaceAll('_', ' ').toLowerCase()]);
+  if (i.reason) order.push(['Exit reason', label(i.reason).toLowerCase()]);
   if (i.note) order.push(['Note', i.note]);
   if (i.probability)
     order.push([
@@ -35,7 +36,7 @@ function Inputs({ d }: { d: DecisionDetail }) {
         {pct(i.probability.value)}
         {i.probability.uncertaintyLow &&
           ` (${pct(i.probability.uncertaintyLow)} – ${pct(i.probability.uncertaintyHigh)})`}{' '}
-        <span className="badge badge-neutral">{i.probability.source}</span>
+        <span className="badge badge-neutral">{label(i.probability.source)}</span>
       </>,
     ]);
   if (i.scalp)
@@ -105,7 +106,7 @@ function Evaluation({ d }: { d: DecisionDetail }) {
   if (e.sizing)
     rows.push([
       'Most the limits allowed',
-      `${fmt(e.sizing.maxQuantityWithinLimits, 0)} (${e.sizing.bindingConstraint})`,
+      `${fmt(e.sizing.maxQuantityWithinLimits, 0)} (${label(e.sizing.bindingConstraint).toLowerCase()})`,
     ]);
   if (e.account)
     rows.push(
@@ -145,13 +146,22 @@ function Evaluation({ d }: { d: DecisionDetail }) {
 
 export default function DecisionPage({ params }: { params: Promise<{ decisionId: string }> }) {
   const { decisionId } = use(params);
-  const { data: d, error, loading } = useApi<DecisionDetail>(`/decisions/${decisionId}`);
-  if (!d)
+  const { data: d, error, loading, reload } = useApi<DecisionDetail>(`/decisions/${decisionId}`);
+  if (!d && loading)
     return (
       <>
         <h1>Risk decision</h1>
-        {loading ? <Loading /> : <ErrorNotice error={error} />}
+        <Loading />
       </>
+    );
+  if (!d)
+    return (
+      <LoadFailure
+        error={error}
+        what="Risk decision"
+        back={['/trades?tab=decisions', 'Decision log']}
+        onRetry={reload}
+      />
     );
   return (
     <>
@@ -163,7 +173,7 @@ export default function DecisionPage({ params }: { params: Promise<{ decisionId:
           </div>
           <h1>{d.question}</h1>
           <p className="muted">
-            {d.purpose === 'ENTRY' ? 'Entry' : 'Exit'} · {d.engine} · {d.tradeType} ·{' '}
+            {d.purpose === 'ENTRY' ? 'Entry' : 'Exit'} · {label(d.tradeType)} ·{' '}
             {d.evaluation.outcome?.label ?? d.outcomeId} · {d.venue} · {dateTime(d.createdAt)}
           </p>
         </div>
@@ -192,7 +202,7 @@ export default function DecisionPage({ params }: { params: Promise<{ decisionId:
             <ul>
               {d.reasonCodes.map((c) => (
                 <li key={c}>
-                  {REASON_TEXT[c] ?? c} <span className="mono">({c})</span>
+                  {REASON_TEXT[c] ?? label(c)} <span className="mono">({c})</span>
                 </li>
               ))}
             </ul>
@@ -200,7 +210,7 @@ export default function DecisionPage({ params }: { params: Promise<{ decisionId:
         ) : (
           <p>Every check passed.</p>
         )}
-        <RiskChecks checks={d.checks} />
+        <RiskChecks checks={d.checks} full />
         <p className="small muted">
           Risk policy v{d.riskPolicyVersion}
           {d.riskServiceVersion && ` · ${d.riskServiceVersion}`}

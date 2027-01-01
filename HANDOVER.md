@@ -1,17 +1,19 @@
 # SYNODOS — owner handover
 
-**31 December 2026.** SYNODOS is a research, intelligence and **paper trading** platform for prediction markets. All market data, results and trades are
+**1 January 2027.** SYNODOS is a research, intelligence and **paper trading** platform for prediction markets. All market data, results and trades are
 synthetic. **No real order can be placed**, nothing is deployed, and nothing shows real forecasting performance.
 
 **In one minute**
 
-- The product works and is tested, on local branches. **The newest work is not on GitHub:** its push needs your approval.
+- The product works and is tested, on local branches, now with the new design. **The newest work is not on GitHub:** its push needs your approval.
+- **The transfer is not complete.** What is missing: [transfer checklist](docs/handover/transfer-checklist.md).
 - `main` holds only the foundation of November. Everything since is in open pull requests.
 - Hosted CI runs again since the repository became public. The first run stopped at a step whose correction is in the unpushed commits.
 - Continue with [NEXT-CLAUDE-SESSION.md](NEXT-CLAUDE-SESSION.md).
 
 | Subject | Document |
 | --- | --- |
+| **What is done, stored, on GitHub, deployed, missing** | [transfer-checklist.md](docs/handover/transfer-checklist.md) |
 | Full project audit | [project-audit.md](docs/handover/project-audit.md) |
 | Workers and automation | [worker-inventory.md](docs/handover/worker-inventory.md) |
 | Branches, commits, pull requests | [github-reconciliation.md](docs/handover/github-reconciliation.md) |
@@ -33,7 +35,7 @@ pnpm monorepo, strict TypeScript, Node 22, PostgreSQL 16.
 
 | Part | Content |
 | --- | --- |
-| `apps/web` | Next.js pages; forwards `/api/*` to the API or runs it in the same process |
+| `apps/web` | Next.js pages, in the design of [docs/design/redesign](docs/design/redesign/04-implementation-handoff.md); forwards `/api/*` to the API or runs it in the same process |
 | `apps/api` | Fastify API, background worker, admin commands, migrations |
 | `packages/domain` | calculations without input or output: decimals, fees, simulation, risk, scoring |
 | `packages/venues` | market data interface, synthetic sources, rules of the venues |
@@ -101,17 +103,18 @@ Results: [verification.md](docs/handover/verification.md). Local results are not
 ## 7. Incidents and technical debt
 
 No incident is open, since nothing runs. The most important debts: no host or alarm for the worker, the rule for outages is unproven with a real provider, and the
-finished redesign is not merged. Full list: [outstanding work](docs/handover/outstanding-work.md).
+hosted CI has not run on the present commits. Full list: [outstanding work](docs/handover/outstanding-work.md).
 
 ## 8. Archive
 
 The archive of this handover contains a git bundle of **all** branches, patches, logs and the task list of Notion. Restore without network:
 
 ```bash
-sha256sum -c synodos-owner-handover-2026-12-31.sha256
-tar xzf synodos-owner-handover-2026-12-31.tar.gz
-git clone synodos-owner-handover/synodos-all-branches.bundle synodos
-cd synodos && git checkout handover/2026-12-31
+sha256sum -c synodos-owner-handover-2027-01-01.sha256
+tar xzf synodos-owner-handover-2027-01-01.tar.gz
+git clone synodos-owner-handover-2027-01-01/synodos-all-branches.bundle synodos
+bash synodos-owner-handover-2027-01-01/VERIFY.sh                 # checks branches, commits, documents and both merge orders
+cd synodos && git checkout handover/2027-01-01
 ```
 
 Full steps: [runbook](docs/handover/runbook.md) section 4. Earlier archives with their checksums are listed in the archive, in `prior-archives.sha256`.

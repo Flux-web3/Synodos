@@ -1,5 +1,8 @@
 # SYNODOS product design package (WP2)
 
+> **Superseded, Dec 2026.** The interface now follows [`redesign/`](redesign/), starting with
+> [`04-implementation-handoff.md`](redesign/04-implementation-handoff.md). Everything below is kept as history.
+
 **Status:** delivered for owner review on 22 Nov 2026. **Not approved.** No design-driven frontend
 implementation starts before approval (WP4).
 

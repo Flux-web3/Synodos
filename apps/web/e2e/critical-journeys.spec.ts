@@ -95,7 +95,8 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   const errors = watchConsole(page);
   await register(page);
 
-  await page.getByRole('link', { name: 'Market discovery' }).click();
+  await page.getByRole('link', { name: 'Discover', exact: true }).click();
+  await page.getByRole('link', { name: 'Markets', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Markets' })).toContainText('fictional');
   await page.getByRole('link', { name: /\(fictional\) Republic of Arvenia/ }).click();
   await expect(page.getByRole('heading', { name: /Republic of Arvenia/ })).toBeVisible();
@@ -144,10 +145,13 @@ test('probability trade: preview → frozen report → paper fill → exit → c
   await page.getByLabel('Minimum price').fill('0.01');
   await page.getByRole('button', { name: /Submit paper exit/ }).click();
   await expect(page.getByText('CLOSED', { exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'TradeReportClosed', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: /^Position closed TradeReportClosed$/ }),
+  ).toBeVisible();
   await expect(page.getByText('Snapshot integrity: VERIFIED')).toBeVisible();
 
   // History, decision log and portfolio reflect the lifecycle.
+  await page.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await page.getByRole('link', { name: 'Trade history' }).click();
   await expect(page.getByRole('table', { name: 'Trade reports' })).toContainText('CLOSED');
   await page.getByRole('tab', { name: 'Decision log' }).click();
@@ -198,7 +202,7 @@ test('settings: risk policy versioning and venue permissions', async ({ page }) 
   const venues = page.locator('#venues');
   await expect(venues).toContainText('Polymarket');
   await expect(venues).toContainText('Kalshi');
-  await expect(venues).toContainText('RESEARCH MONITORING ONLY');
+  await expect(venues).toContainText('Research monitoring only');
   await expect(venues).toContainText('REVIEW REQUIRED');
 });
 

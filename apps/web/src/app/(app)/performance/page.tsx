@@ -10,6 +10,7 @@ import {
 import type { ExecutionModels } from '@/lib/types';
 import { fmt, money, pct, signClass } from '@/lib/format';
 import { STRATEGY_LABEL } from '@/lib/intel';
+import { label } from '@/lib/labels';
 import { useState } from 'react';
 import { useApi } from '@/lib/useApi';
 
@@ -110,15 +111,17 @@ function CohortTable({
   return (
     <>
       <h3>{title}</h3>
-      <TableScroll label={title}>
+      <TableScroll label={title} records>
         <table data-testid={testId}>
           <thead>
             <tr>
-              <th scope="col">Segment</th>
-              <th scope="col">n</th>
-              {cols.map(([, label]) => (
-                <th key={label} scope="col">
-                  {label}
+              <th scope="col">Group</th>
+              <th scope="col" className="num">
+                Count
+              </th>
+              {cols.map(([, name]) => (
+                <th key={name} scope="col" className="num">
+                  {name}
                 </th>
               ))}
               <th scope="col">Sample</th>
@@ -127,7 +130,7 @@ function CohortTable({
           <tbody>
             {rows.map((r, i) => (
               <tr key={`${r.segment ?? i}`}>
-                <td>{String(r.segment ?? r.strategy ?? '—')}</td>
+                <td className="cell-key">{label(String(r.segment ?? r.strategy ?? ''))}</td>
                 <td className="num">{r.n}</td>
                 {cols.map(([k]) => (
                   <td key={k} className="num">
@@ -136,9 +139,9 @@ function CohortTable({
                 ))}
                 <td>
                   {r.suppressed ? (
-                    <span className="badge badge-bad">Too few (counts only)</span>
+                    <span className="badge badge-bad badge-long">Too few (counts only)</span>
                   ) : r.insufficientSample ? (
-                    <span className="badge badge-warn">Thin cohort</span>
+                    <span className="badge badge-warn">Small sample</span>
                   ) : (
                     ''
                   )}
@@ -155,7 +158,7 @@ function CohortTable({
 function ScoreRow({ name, s }: { name: string; s: Score }) {
   return (
     <tr>
-      <td>{name}</td>
+      <td className="cell-key">{name}</td>
       <td className="num">{s.scored}</td>
       <td className="num">{fmt(s.brier, 4)}</td>
       <td className="num">{fmt(s.climatologyBrier, 4)}</td>
@@ -174,13 +177,14 @@ export default function PerformancePage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Performance</h1>
+          <h1>Model &amp; signals</h1>
           <p className="muted">
-            Forecast scoring of the experimental model and your own paper results on signals.
+            How the experimental model scores, how its signals ended, and your paper results on
+            them.
           </p>
         </div>
       </div>
-      <ErrorNotice error={perf.error} />
+      <ErrorNotice error={perf.error} onRetry={perf.reload} />
       {perf.loading && !d ? (
         <Loading />
       ) : d ? (
@@ -189,7 +193,7 @@ export default function PerformancePage() {
             <strong>{d.label}.</strong>
             <ul>
               {d.warnings.map((w) => (
-                <li key={w}>{w}</li>
+                <li key={w}>{w.replace('LIVE_SYNTHETIC', 'forecasts made as data arrived')}</li>
               ))}
             </ul>
           </div>
@@ -197,25 +201,36 @@ export default function PerformancePage() {
             <section key={m.mode} className="card" data-testid={`perf-${m.mode}`}>
               <h2>
                 {m.mode === 'REPLAY'
-                  ? 'Replay (walk-forward, synthetic history)'
-                  : 'Live synthetic forecasts'}
+                  ? 'Replayed over synthetic history'
+                  : 'Forecasts made as data arrived (synthetic)'}
               </h2>
               {m.overall.scored === 0 ? (
                 <EmptyState>No resolved forecasts yet.</EmptyState>
               ) : (
                 <>
                   <TableScroll
-                    label={`Forecast scores — ${m.mode === 'REPLAY' ? 'replay' : 'live synthetic'}`}
+                    label={`Forecast scores — ${m.mode === 'REPLAY' ? 'replay' : 'as data arrived'}`}
+                    records
                   >
                     <table>
                       <thead>
                         <tr>
-                          <th scope="col">Segment</th>
-                          <th scope="col">Scored</th>
-                          <th scope="col">Brier</th>
-                          <th scope="col">Base-rate Brier</th>
-                          <th scope="col">Skill</th>
-                          <th scope="col">Log loss</th>
+                          <th scope="col">Group</th>
+                          <th scope="col" className="num">
+                            Scored
+                          </th>
+                          <th scope="col" className="num">
+                            Brier
+                          </th>
+                          <th scope="col" className="num">
+                            Base-rate Brier
+                          </th>
+                          <th scope="col" className="num">
+                            Skill
+                          </th>
+                          <th scope="col" className="num">
+                            Log loss
+                          </th>
                           <th scope="col">Sample</th>
                         </tr>
                       </thead>
@@ -232,15 +247,22 @@ export default function PerformancePage() {
                   </TableScroll>
                   <h3>Reliability (calibration diagnostic)</h3>
                   <TableScroll
-                    label={`Reliability — ${m.mode === 'REPLAY' ? 'replay' : 'live synthetic'}`}
+                    label={`Reliability — ${m.mode === 'REPLAY' ? 'replay' : 'as data arrived'}`}
+                    records
                   >
                     <table>
                       <thead>
                         <tr>
                           <th scope="col">Forecast bucket</th>
-                          <th scope="col">Count</th>
-                          <th scope="col">Mean forecast</th>
-                          <th scope="col">Observed YES</th>
+                          <th scope="col" className="num">
+                            Count
+                          </th>
+                          <th scope="col" className="num">
+                            Mean forecast
+                          </th>
+                          <th scope="col" className="num">
+                            Observed YES
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -248,10 +270,11 @@ export default function PerformancePage() {
                           .filter((b) => b.count > 0)
                           .map((b) => (
                             <tr key={b.lowerBound}>
-                              <td>
+                              <td className="cell-key">
                                 {pct(b.lowerBound, 0)}–{pct(b.upperBound, 0)}
                               </td>
-                              <td className="num">
+                              {/* Full width on phones, so forecast and result sit side by side. */}
+                              <td className="num cell-wide">
                                 {b.count}
                                 {b.smallSample ? ' (small)' : ''}
                               </td>
@@ -272,11 +295,11 @@ export default function PerformancePage() {
               Every published signal version is scored once its outcome is known — triggered or not,
               traded or not ({d.evaluation?.methodology ?? 'signal-eval-v1'}). Forecast quality,
               signal quality, scalp outcomes and your paper execution are reported separately, and
-              each dataset (data class × mode) is scored on its own: synthetic and replay results
-              are never combined. Cohorts under 10 show counts only; under 30 are flagged as thin.
+              each dataset is scored on its own: synthetic and replay results are never combined.
+              Groups under 10 show counts only; groups under 30 are flagged.
             </p>
-            <label className="small">
-              Segment by{' '}
+            <label className="field segment-by">
+              Group by
               <select
                 value={segment}
                 onChange={(e) => setSegment(e.target.value)}
@@ -290,7 +313,9 @@ export default function PerformancePage() {
               </select>
             </label>
             {!d.evaluation?.datasets.length ? (
-              <EmptyState>No signal has reached its evaluation point yet.</EmptyState>
+              <EmptyState>
+                No signal has been scored yet. Scores appear once a signal’s outcome is known.
+              </EmptyState>
             ) : (
               d.evaluation.datasets.map((ds) => (
                 <div
@@ -298,7 +323,8 @@ export default function PerformancePage() {
                   data-testid={`dataset-${ds.dataClass}-${ds.mode}`}
                 >
                   <h3>
-                    Dataset: {ds.dataClass} · {ds.mode}
+                    {label(ds.dataClass)} data,{' '}
+                    {ds.mode === 'REPLAY' ? 'replayed' : 'as it arrived'}
                   </h3>
                   <CohortTable
                     title="Signal quality"
@@ -383,15 +409,19 @@ export default function PerformancePage() {
             {d.paper.length === 0 ? (
               <EmptyState>No paper positions opened from signals yet.</EmptyState>
             ) : (
-              <TableScroll label="Your paper results on signals">
+              <TableScroll label="Your paper results on signals" records>
                 <table>
                   <thead>
                     <tr>
                       <th scope="col">Strategy</th>
                       <th scope="col">Simulator version</th>
                       <th scope="col">Report status</th>
-                      <th scope="col">Count</th>
-                      <th scope="col">Realized P&amp;L (simulated)</th>
+                      <th scope="col" className="num">
+                        Count
+                      </th>
+                      <th scope="col" className="num">
+                        Realized P&amp;L (simulated)
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -399,7 +429,7 @@ export default function PerformancePage() {
                       <tr key={`${r.strategy}-${r.executionModel}-${r.status}`}>
                         <td>{STRATEGY_LABEL[r.strategy] ?? r.strategy}</td>
                         <td>{r.executionModel ?? 'Not recorded'}</td>
-                        <td>{r.status}</td>
+                        <td>{label(r.status)}</td>
                         <td className="num">{r.count}</td>
                         <td className={`num ${signClass(r.realizedPnl)}`}>
                           {money(r.realizedPnl)}

@@ -73,15 +73,17 @@ documents, writes `SHA256SUMS` for every file, and packs with fixed order, owner
 Restore, without network, into an empty directory:
 
 ```bash
-sha256sum -c synodos-owner-handover-2026-12-31.sha256
-tar xzf synodos-owner-handover-2026-12-31.tar.gz && cd synodos-owner-handover
+sha256sum -c synodos-owner-handover-2027-01-01.sha256
+tar xzf synodos-owner-handover-2027-01-01.tar.gz && cd synodos-owner-handover-2027-01-01
 sha256sum -c --quiet SHA256SUMS
 git clone synodos-all-branches.bundle ../synodos       # the warning about HEAD is normal
 git -C ../synodos bundle verify "$PWD/synodos-all-branches.bundle"
-cd ../synodos && git fsck --full && git checkout handover/2026-12-31
-git rev-parse origin/candidate/2026-12-31e^{tree}      # 70a7511aca80a6bb85f58170003de97d240afdcd
+cd ../synodos && git fsck --full && git checkout handover/2027-01-01
+git rev-parse origin/candidate/2027-01-01^{tree}                 # 8cfe588c4b3b636e886bafdd44b77e4270b0e442
+git rev-parse origin/integration/redesign-2027-01-01^{tree}     # 7a6036f017146e87f0081bf26d6a8fef4b0f1609
 ```
 
-The archive has no npm packages: `pnpm install` needs the network. `evidence/restore.sh` is the complete rehearsal.
+The archive has no npm packages: `pnpm install` needs the network. `VERIFY.sh` in the archive does all of this by itself, and builds both merge
+orders again; it needs only `bash`, `git`, `tar`, `sha256sum`. Run it on the other computer: its last line must be `VERIFY: PASS`.
 
 **An archive in the working container is not a backup.** It counts as stored only when a checksum computed at the other place agrees.

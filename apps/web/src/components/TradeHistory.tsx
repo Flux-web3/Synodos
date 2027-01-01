@@ -1,17 +1,19 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useState, type FormEvent } from 'react';
 import { LoadMore } from '@/components/Paging';
 import { ReportTable } from '@/components/ReportTable';
 import { EmptyState, ErrorNotice, ExecutionModelsNotice, Loading } from '@/components/ui';
 import { money, signClass } from '@/lib/format';
+import { label } from '@/lib/labels';
 import { HISTORY_FILTERS, NO_FILTERS, RESULT_TEXT, historyQuery } from '@/lib/history';
 import type { ExecutionModels, HistoryFacets, HistoryTotals, ReportListItem } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 import { usePaged } from '@/lib/usePaged';
 
 const UNATTRIBUTED = '~unattributed';
-const label = (v: string) => (v === UNATTRIBUTED ? 'Unattributed' : v);
+const optionText = (v: string) => (v === UNATTRIBUTED ? 'Unattributed' : v);
 
 function Select({
   id,
@@ -31,13 +33,13 @@ function Select({
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="field">
+    <div className="field field-inline">
       <label htmlFor={id}>{text}</label>
       <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">All</option>
         {options.map((o) => (
           <option key={o} value={o}>
-            {names[o] ?? label(o)}
+            {names[o] ?? optionText(o)}
           </option>
         ))}
       </select>
@@ -64,14 +66,14 @@ function Totals({ t }: { t: HistoryTotals }) {
 
 /** Mounted once per set of filters, so rows and totals never belong to different filters. */
 function Results({ query }: { query: string }) {
-  const { items, meta, hasMore, loading, error, loadMore } = usePaged<ReportListItem>(
+  const { items, meta, hasMore, loading, error, loadMore, reload } = usePaged<ReportListItem>(
     `/reports?${query}`,
     useCallback((r: ReportListItem) => r.reportId, []),
   );
   const totals = meta.totals as HistoryTotals | undefined;
   return (
-    <section className="card" aria-label="Matching trades">
-      <ErrorNotice error={error} />
+    <section className="card stack" aria-label="Matching trades">
+      <ErrorNotice error={error} onRetry={reload} />
       <ExecutionModelsNotice m={meta.executionModels as ExecutionModels | undefined}>
         Filter by simulator version to see one at a time.
       </ExecutionModelsNotice>
@@ -84,7 +86,16 @@ function Results({ query }: { query: string }) {
           <LoadMore hasMore={hasMore} loading={loading} onMore={loadMore} count={items.length} />
         </>
       ) : (
-        <EmptyState>{query ? 'No trades match these filters.' : 'No paper trades yet.'}</EmptyState>
+        <EmptyState unless={error}>
+          {query ? (
+            'No trades match these filters.'
+          ) : (
+            <>
+              No paper trades yet. Start from a <Link href="/signals">signal</Link> or your own
+              estimate in the <Link href="/probability">probability workspace</Link>.
+            </>
+          )}
+        </EmptyState>
       )}
     </section>
   );
@@ -104,8 +115,8 @@ export function TradeHistory() {
 
   return (
     <>
-      <form className="card" onSubmit={apply} aria-label="Filter trades">
-        <div className="row">
+      <form className="card stack" onSubmit={apply} aria-label="Filter trades">
+        <div className="filters-more">
           <Select
             id="f-result"
             text="Result"
@@ -157,10 +168,11 @@ export function TradeHistory() {
               text={text}
               value={filters[k]}
               options={options}
+              names={Object.fromEntries(options.map((o) => [o, label(o)]))}
               onChange={set(k)}
             />
           ))}
-          <div className="field">
+          <div className="field field-inline">
             <label htmlFor="f-from">Opened from</label>
             <input
               id="f-from"
@@ -169,7 +181,7 @@ export function TradeHistory() {
               onChange={(e) => set('from')(e.target.value)}
             />
           </div>
-          <div className="field">
+          <div className="field field-inline">
             <label htmlFor="f-to">Opened up to</label>
             <input
               id="f-to"

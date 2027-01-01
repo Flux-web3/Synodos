@@ -175,7 +175,7 @@ test.describe('signals and alerts', () => {
     await register(page);
     await expect(async () => {
       await page.goto('/signals');
-      await page.getByRole('tab', { name: 'All live' }).click();
+      await page.getByRole('tab', { name: 'All current' }).click();
       await expect(page.getByTestId('signal-card').first()).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 45_000 });
     const href = (await page
@@ -218,7 +218,7 @@ test.describe('signals and alerts', () => {
     await expect(page.getByTestId('quiet-start')).toHaveValue('21:30');
     await expect(page.getByTestId('quiet-end')).toHaveValue('06:45');
     await expect(page.getByTestId('browser-permission')).toContainText(
-      /denied|default|not supported|granted/,
+      /blocked|not allowed yet|not supported|allowed/,
     );
     expect(await overflow(page)).toBeLessThanOrEqual(1);
     await c.close();

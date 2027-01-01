@@ -14,6 +14,7 @@ import {
 } from '@/components/ui';
 import { dateTime, fmt, money, signClass } from '@/lib/format';
 import { coverageText, totalText, unpricedText } from '@/lib/portfolio';
+import { label } from '@/lib/labels';
 import type { Portfolio } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
@@ -31,8 +32,11 @@ export default function PortfolioPage() {
             estimates.
           </p>
         </div>
+        <Link className="btn btn-secondary" href="/probability">
+          New paper trade
+        </Link>
       </div>
-      <ErrorNotice error={error} />
+      <ErrorNotice error={error} onRetry={reload} />
       {loading && !p ? (
         <Loading />
       ) : p ? (
@@ -40,7 +44,7 @@ export default function PortfolioPage() {
           <ExecutionModelsNotice m={p.executionModels}>
             “Simulator version” below shows each on its own.
           </ExecutionModelsNotice>
-          <div className="grid grid-4">
+          <div className="figures">
             <Kpi label="Paper cash" value={money(p.cash)} />
             <Kpi
               label="Net P&L (estimate)"
@@ -58,16 +62,22 @@ export default function PortfolioPage() {
               label="Unrealized P&L (estimate)"
               value={totalText(p.unrealizedPnl.value)}
               tone={signClass(p.unrealizedPnl.value)}
-              hint={coverageText(p.unrealizedPnl) ?? p.unrealizedPnl.method}
+              hint={coverageText(p.unrealizedPnl) ?? 'If sold into current bids, after exit fees'}
             />
           </div>
           <PortfolioBreakdown p={p} />
           <section className="card" aria-labelledby="positions-h">
             <h2 id="positions-h">Open positions</h2>
             {p.positions.length === 0 ? (
-              <EmptyState>No open positions.</EmptyState>
+              <>
+                <EmptyState>No open positions.</EmptyState>
+                <p>
+                  Open one from a <Link href="/signals">signal</Link>, or from your own estimate in
+                  the <Link href="/probability">probability workspace</Link>.
+                </p>
+              </>
             ) : (
-              <TableScroll label="Open positions">
+              <TableScroll label="Open positions" records>
                 <table>
                   <thead>
                     <tr>
@@ -80,7 +90,7 @@ export default function PortfolioPage() {
                         Cost basis
                       </th>
                       <th scope="col" className="num">
-                        Liquidation value*
+                        Value if sold now*
                       </th>
                       <th scope="col" className="num">
                         Unrealized*
@@ -92,10 +102,10 @@ export default function PortfolioPage() {
                     {p.positions.map((pos) => (
                       <Fragment key={pos.id}>
                         <tr>
-                          <td>
+                          <td className="cell-title">
                             <Link href={`/reports/${pos.report_id}`}>{pos.question}</Link>
                             <div className="small muted">
-                              {pos.engine} · {pos.trade_type} · opened {dateTime(pos.opened_at)}
+                              {label(pos.trade_type)} · opened {dateTime(pos.opened_at)}
                             </div>
                           </td>
                           <td>{pos.outcome_id.toUpperCase()}</td>
@@ -160,7 +170,7 @@ export default function PortfolioPage() {
           </section>
           <section className="card" aria-labelledby="ledger-h">
             <h2 id="ledger-h">Recent ledger entries</h2>
-            <TableScroll label="Recent ledger entries">
+            <TableScroll label="Recent ledger entries" records>
               <table>
                 <thead>
                   <tr>
@@ -179,15 +189,12 @@ export default function PortfolioPage() {
                   {p.recentLedger.map((l) => (
                     <tr key={l.id}>
                       <td>{dateTime(l.created_at)}</td>
-                      <td>
-                        {l.entry_type}
-                        {l.fee_type ? ` · ${l.fee_type}` : ''}
-                      </td>
+                      <td>{label(l.fee_type ?? l.entry_type)}</td>
                       <td className={`num ${signClass(l.amount)}`}>{money(l.amount)}</td>
                       <td className={`num ${signClass(l.realized_pnl)}`}>
                         {money(l.realized_pnl)}
                       </td>
-                      <td className="small">{l.memo}</td>
+                      <td className="small cell-wide">{l.memo}</td>
                     </tr>
                   ))}
                 </tbody>

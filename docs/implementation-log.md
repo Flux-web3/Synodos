@@ -1085,3 +1085,39 @@ Tests: `apps/api/test/settlement-path.test.ts`, `apps/api/test/rights-current.te
 - Rate-limit tests used random addresses and kept the counters of earlier tests. Once, an attempt was refused too early (4 of 5): two addresses shared a
   counter, as designed. The tests now start from empty counters. No assertion changed.
 - Documents: [HANDOVER.md](../HANDOVER.md), [NEXT-CLAUDE-SESSION.md](../NEXT-CLAUDE-SESSION.md), [docs/handover](handover/project-audit.md).
+
+## UI/UX redesign (23 Dec 2026)
+
+Every screen rebuilt on one token set with light and dark themes, a new information architecture and a new **Analyse**
+flow. No API, database or business-rule change. Research, decisions, status and QA evidence:
+[design/redesign/](design/redesign/). Built on the PR #11 branch, which is not merged. Not deployed.
+
+**Audit and refinement (24 Dec 2026).** All screens re-audited with a populated account. Eleven problems fixed, mainly
+failed lists that read as empty, phone tables that hid columns, dead-end "not found" pages and internal codes used as copy.
+Frontend, tests and docs only. Findings: [design/redesign/02](design/redesign/02-experience-architecture.md#second-audit-24-december-2026);
+results: [design/redesign/04](design/redesign/04-implementation-handoff.md#qa-evidence).
+
+**Final review and closeout (24 Dec 2026).** A review from a clean clone found two Model & signals tables that still hid
+columns on phones; both are fixed and tested. The strict current-page assertion is back, and the handoff now lists every
+changed test, all three browser modes and the failing Vercel previews. The redesign is closed and awaits owner review.
+
+## Redesign brought onto the release candidate (1 Jan 2027)
+
+The UI/UX redesign (`claude/keen-cerf-d2a1lv`, 8 commits, until now only on GitHub) is merged with the validated candidate
+(`candidate/2026-12-31e`, then `candidate/2027-01-01`) on the local branch `integration/redesign-2027-01-01`. Both histories are kept. Not pushed, not merged
+elsewhere, not deployed. 21 files conflicted.
+
+- **Rule used:** behaviour, data, calculations and safety from the candidate; look, navigation, wording and shared components
+  from the redesign. No API, domain calculation, migration or worker changed; the only code outside `apps/web` is the redesign's own
+  `packages/domain/src/analysis`.
+- **Where candidate pages went:** Fundamentals is a tab of Discover. Risk decisions open from the decision log and belong to
+  Portfolio in the menu. Portfolio breakdowns, trade filters and the decision page use the redesign's tables, which read as
+  labelled blocks on phones.
+- **Two components had one name.** The record page keeps `LoadFailure`; the paged list's is now `ListFailure`.
+- **One message added:** an answer that cannot be read says so. The redesign's text blamed the connection, which was wrong there.
+- **Browser tests** follow the new words and menu. What they require is unchanged; no test was removed or skipped. In the list
+  tests, the faked answer now applies only to the list itself, because the new Home asks the same addresses for its own summary.
+- **Added tests:** Fundamentals in all route scans; missing risk decision; portfolio, trades, decision log, report and decision at
+  390 px dark, 320 px light and 1280 px dark.
+- **Fixture dates:** three tests of PR #10 failed from 1 January 2027 on, because the rights of their test sources ended that day. The product refused them
+  correctly. Corrected on the branch of PR #10; the candidate was built again. With the clock moved forward, the unit and API tests were tried up to 11 April 2027.

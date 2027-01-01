@@ -4,7 +4,7 @@ import Decimal from 'decimal.js';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { EmptyState, ErrorNotice, KV, Loading, TableScroll } from '@/components/ui';
+import { EmptyState, ErrorNotice, KV, LoadFailure, Loading, TableScroll } from '@/components/ui';
 import {
   ExperimentalNotice,
   Gates,
@@ -14,6 +14,13 @@ import {
   VenueActions,
   WatchToggle,
 } from '@/components/Signals';
+import {
+  estimateFor,
+  ProbabilityScale,
+  Readout,
+  referenceAsk,
+  ScaleLegend,
+} from '@/components/Probability';
 import { api } from '@/lib/api';
 import { dateTime, fmt, isDecimalInput, money } from '@/lib/format';
 import {
@@ -25,6 +32,7 @@ import {
   type Publication,
   type SignalContent,
 } from '@/lib/intel';
+import { duration, label, readable } from '@/lib/labels';
 import { useOnline } from '@/lib/online';
 import { useApi } from '@/lib/useApi';
 import { useIdempotentBody } from '@/lib/useIdempotentBody';
@@ -215,10 +223,12 @@ export default function SignalDetailPage() {
     );
   if (d.error)
     return (
-      <>
-        <h1>Signal</h1>
-        <ErrorNotice error={d.error} />
-      </>
+      <LoadFailure
+        error={d.error}
+        what="Signal"
+        back={['/signals', 'All signals']}
+        onRetry={d.reload}
+      />
     );
   if (!d.data) return null;
   const { signal, versions, actions, events, myPaper } = d.data;
@@ -230,6 +240,11 @@ export default function SignalDetailPage() {
     signal.state === 'ENTRY_TRIGGERED' &&
     !d.data.killSwitchEngaged &&
     Date.parse(c.expiresAt) > Date.now();
+  const estimate =
+    !current.withheld && c.modelProbability
+      ? estimateFor(c.modelProbability, signal.outcome_id)
+      : null;
+  const ask = referenceAsk(currentActions);
   const chosen = actionable.find((a) => a.venueId === venue) ?? actionable[0];
   return (
     <>
@@ -241,16 +256,24 @@ export default function SignalDetailPage() {
           <h1>{signal.title}</h1>
           <div className="row small">
             <Tag value={signal.state} />
-            <span className="badge badge-neutral">
-              {STRATEGY_LABEL[signal.strategy] ?? signal.strategy}
+            <span>
+              {STRATEGY_LABEL[signal.strategy] ?? signal.strategy},{' '}
+              {signal.outcome_id.toUpperCase()} side
             </span>
-            <span className="badge badge-neutral">BUY {signal.outcome_id.toUpperCase()}</span>
             <span className="muted">
               Version {signal.current_version} · {timeLeft(c.expiresAt)}
             </span>
           </div>
         </div>
-        <WatchToggle propositionId={signal.proposition_id} watched={signal.watched} />
+        <div className="row">
+          <Link
+            className="btn btn-secondary"
+            href={`/discover/${encodeURIComponent(signal.proposition_id)}`}
+          >
+            Open event
+          </Link>
+          <WatchToggle propositionId={signal.proposition_id} watched={signal.watched} />
+        </div>
       </div>
       <ExperimentalNotice />
       {requested > 0 && requested < signal.current_version && (
@@ -266,155 +289,198 @@ export default function SignalDetailPage() {
         </p>
       )}
 
-      <section className="card">
-        <h2>Signal</h2>
-        <KV
-          items={[
-            [
-              'Model',
-              <ProbabilityBand key="p" item={{ content: c, withheld: current.withheld }} />,
-            ],
-            [
-              'Data quality',
-              <span key="q">
-                {c.dataQuality.state}
-                {c.dataQuality.issueCodes.length ? ` (${c.dataQuality.issueCodes.join(', ')})` : ''}
-              </span>,
-            ],
-            ['Data', `${c.provenance.dataClass} · ${c.provenance.sources.join(', ')}`],
-            ['Expires', dateTime(c.expiresAt)],
-            ['Max hold', c.maxHoldSeconds ? `${Math.round(c.maxHoldSeconds / 60)} min` : '—'],
-            [
-              'Content hash',
-              <span key="h" className="mono small">
-                {current.contentHash.slice(0, 16)}…
-              </span>,
-            ],
-          ]}
-        />
-        {current.withheld ? (
-          <div className="notice notice-warn">
-            Details are withheld because display rights for the data source are not granted.
-          </div>
-        ) : (
-          <div className="grid grid-3">
-            <Conditions title="Entry" items={c.entry} />
-            <Conditions title="Exit" items={c.exit} />
-            <Conditions title="Invalidation" items={c.invalidation} />
-          </div>
-        )}
-        {c.reasonCodes.length > 0 && (
-          <>
-            <h3>Why not actionable</h3>
-            <ReasonList codes={c.reasonCodes} />
-          </>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Venues</h2>
-        <p className="small muted">
-          Each venue is priced only from its own order book, fee schedule and order rules. Listing
-          found does not mean you are eligible on that venue, and no order can be routed to a venue
-          in this release.
-        </p>
-        <VenueActions actions={currentActions} />
-      </section>
-
-      <section className="card" aria-labelledby="paper-h">
-        <h2 id="paper-h">Paper entry</h2>
-        {myPaper.length > 0 && (
-          <ul>
-            {myPaper.map((p) => (
-              <li key={p.report_id}>
-                Your paper position (v{p.version}):{' '}
-                <Link href={`/reports/${p.report_id}`}>report</Link> · {p.status}
-              </li>
-            ))}
-          </ul>
-        )}
-        {!open ? (
-          <EmptyState>
-            {d.data.killSwitchEngaged
-              ? 'Paper entries are blocked: the kill switch is engaged.'
-              : signal.state === 'ENTRY_TRIGGERED'
-                ? 'The signal window has ended.'
-                : `Paper entry is only available while the signal is ENTRY TRIGGERED (now ${signal.state.replaceAll('_', ' ')}).`}
-          </EmptyState>
-        ) : !chosen ? (
-          <EmptyState>No venue action is actionable.</EmptyState>
-        ) : (
-          <>
-            {actionable.length > 1 && (
-              <label className="small">
-                Venue{' '}
-                <select value={chosen.venueId} onChange={(e) => setVenue(e.target.value)}>
-                  {actionable.map((a) => (
-                    <option key={a.actionId} value={a.venueId}>
-                      {VENUE_LABEL[a.venueId] ?? a.venueId} (max{' '}
-                      {fmt(a.plan.entry?.maxPrice ?? null)})
-                    </option>
-                  ))}
-                </select>
-              </label>
+      <div className="split">
+        <div className="stack">
+          <section className="card" aria-labelledby="est-h">
+            <h2 id="est-h">Estimate against the market</h2>
+            {estimate ? (
+              <>
+                <Readout
+                  estimate={estimate}
+                  market={ask?.price ?? null}
+                  outcome={`that ${signal.outcome_id.toUpperCase()} pays out`}
+                  side={signal.outcome_id.toUpperCase()}
+                  marketNote={ask?.venue ?? 'no ask available'}
+                />
+                <ProbabilityScale
+                  estimate={estimate}
+                  market={ask?.price ?? null}
+                  estimateName="SYNODOS estimate"
+                />
+                <ScaleLegend
+                  estimateName="SYNODOS estimate"
+                  marketName={`Market ask, ${signal.outcome_id.toUpperCase()}`}
+                />
+                <p className="small muted">
+                  Method: {c.modelProbability?.method}. Experimental and uncalibrated.
+                </p>
+              </>
+            ) : (
+              <>
+                <ProbabilityBand item={{ content: c, withheld: current.withheld }} />
+                {!current.withheld && signal.strategy === 'PRICE_SCALP' && (
+                  <p className="small muted">
+                    Price scalps follow a contract’s price path. They make no claim about how likely
+                    the event is.
+                  </p>
+                )}
+              </>
             )}
-            <PaperEntry
-              key={chosen.actionId}
-              signalId={signal.signal_id}
-              action={chosen}
-              plannedQuantity={chosen.plan.liquidity?.plannedQuantity ?? '10'}
-              onDone={d.reload}
+          </section>
+          <section className="card" aria-labelledby="rules-h">
+            <h2 id="rules-h">Entry, exit and what would invalidate it</h2>
+            {current.withheld ? (
+              <div className="notice notice-warn">
+                Details are withheld because display rights for the data source are not granted.
+              </div>
+            ) : (
+              <div className="grid grid-3">
+                <Conditions title="Entry" items={c.entry} />
+                <Conditions title="Exit" items={c.exit} />
+                <Conditions title="Invalidation" items={c.invalidation} />
+              </div>
+            )}
+            {c.reasonCodes.length > 0 && (
+              <>
+                <h3>Why not actionable</h3>
+                <ReasonList codes={c.reasonCodes} />
+              </>
+            )}
+          </section>
+
+          <section className="card">
+            <h2>Venues</h2>
+            <p className="small muted">
+              Each venue is priced only from its own order book, fee schedule and order rules.
+              Listing found does not mean you are eligible on that venue, and no order can be routed
+              to a venue in this release.
+            </p>
+            <VenueActions actions={currentActions} />
+          </section>
+
+          {!current.withheld && c.evidence && c.evidence.length > 0 && (
+            <section className="card">
+              <h2>Evidence</h2>
+              <ul>
+                {c.evidence.map((e) => (
+                  <li key={e.ref}>
+                    <strong>{label(e.stance)}:</strong> {readable(e.text)}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="card">
+            <h2>History</h2>
+            <TableScroll label="Signal history" records>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">When</th>
+                    <th scope="col">Version</th>
+                    <th scope="col">Change</th>
+                    <th scope="col">By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map((e, i) => (
+                    <tr key={i}>
+                      <td>{dateTime(e.occurred_at)}</td>
+                      <td>v{e.version}</td>
+                      <td>
+                        {e.from_state
+                          ? `${label(e.from_state)} → ${label(e.to_state)}`
+                          : `Created: ${label(e.to_state).toLowerCase()}`}
+                      </td>
+                      <td className="mono small mono-words">{e.actor}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </section>
+        </div>
+        <div className="stack">
+          <section className="card" aria-labelledby="paper-h">
+            <h2 id="paper-h">Paper entry</h2>
+            {myPaper.length > 0 && (
+              <ul>
+                {myPaper.map((p) => (
+                  <li key={p.report_id}>
+                    Your paper position (v{p.version}):{' '}
+                    <Link href={`/reports/${p.report_id}`}>report</Link> ·{' '}
+                    {label(p.status).toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!open ? (
+              <EmptyState>
+                {d.data.killSwitchEngaged
+                  ? 'Paper entries are blocked: the kill switch is engaged.'
+                  : signal.state === 'ENTRY_TRIGGERED'
+                    ? 'The signal window has ended.'
+                    : `Paper entry is only available while the signal is ENTRY TRIGGERED (now ${signal.state.replaceAll('_', ' ')}).`}
+              </EmptyState>
+            ) : !chosen ? (
+              <EmptyState>No venue listing can be entered right now.</EmptyState>
+            ) : (
+              <>
+                {actionable.length > 1 && (
+                  <label className="small">
+                    Venue{' '}
+                    <select value={chosen.venueId} onChange={(e) => setVenue(e.target.value)}>
+                      {actionable.map((a) => (
+                        <option key={a.actionId} value={a.venueId}>
+                          {VENUE_LABEL[a.venueId] ?? a.venueId} (max{' '}
+                          {fmt(a.plan.entry?.maxPrice ?? null)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <PaperEntry
+                  key={chosen.actionId}
+                  signalId={signal.signal_id}
+                  action={chosen}
+                  plannedQuantity={chosen.plan.liquidity?.plannedQuantity ?? '10'}
+                  onDone={d.reload}
+                />
+              </>
+            )}
+          </section>
+          <section className="card">
+            <h2>Signal details</h2>
+            <KV
+              items={[
+                [
+                  'Data quality',
+                  <span key="q">
+                    {c.dataQuality.state}
+                    {c.dataQuality.issueCodes.length
+                      ? ` (${c.dataQuality.issueCodes.join(', ')})`
+                      : ''}
+                  </span>,
+                ],
+                ['Data', `${c.provenance.dataClass} · ${c.provenance.sources.join(', ')}`],
+                ['Expires', dateTime(c.expiresAt)],
+                ['Max hold', duration(c.maxHoldSeconds)],
+                [
+                  'Content hash',
+                  <span key="h" className="mono small">
+                    {current.contentHash.slice(0, 16)}…
+                  </span>,
+                ],
+              ]}
             />
-          </>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Publication gates</h2>
-        <Gates publication={current.publication} />
-      </section>
-
-      {!current.withheld && c.evidence && c.evidence.length > 0 && (
-        <section className="card">
-          <h2>Evidence</h2>
-          <ul>
-            {c.evidence.map((e) => (
-              <li key={e.ref}>
-                <span className="badge badge-neutral">{e.stance}</span> {e.text}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="card">
-        <h2>History</h2>
-        <TableScroll label="Signal history">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">When</th>
-                <th scope="col">Version</th>
-                <th scope="col">Change</th>
-                <th scope="col">By</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e, i) => (
-                <tr key={i}>
-                  <td>{dateTime(e.occurred_at)}</td>
-                  <td>v{e.version}</td>
-                  <td>
-                    {e.from_state ? `${e.from_state.replaceAll('_', ' ')} → ` : 'Created as '}
-                    {e.to_state.replaceAll('_', ' ')}
-                  </td>
-                  <td className="mono small mono-words">{e.actor}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
-      </section>
+          </section>
+          <section className="card">
+            <h2>Publication gates</h2>
+            <Gates publication={current.publication} />
+          </section>
+        </div>
+      </div>
     </>
   );
 }

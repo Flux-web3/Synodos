@@ -54,6 +54,18 @@ export function duration(seconds: string): string {
   return `${s.div(size!).toDecimalPlaces(1).toFixed()} ${unit}`;
 }
 
+/** A difference between two probabilities, in signed percentage points. */
+export function points(value: string | null | undefined, dp = 1): string {
+  if (value === null || value === undefined || value === '') return '—';
+  try {
+    const s = new Decimal(value).times(100).toFixed(dp);
+    if (new Decimal(s).isZero()) return `${s.replace('-', '')} pts`;
+    return `${s.startsWith('-') ? `−${s.slice(1)}` : `+${s}`} pts`;
+  } catch {
+    return '—';
+  }
+}
+
 export function signClass(value: string | null | undefined): string {
   if (!value) return '';
   try {
@@ -85,6 +97,17 @@ export function dateTime(value: string | null | undefined): string {
     minute: '2-digit',
     timeZone: displayTimeZone,
     timeZoneName: 'short',
+  });
+}
+
+/** Date without a time, for values whose time of day is not known. */
+export function dateOnly(value: string | null | undefined): string {
+  if (!value) return '—';
+  return new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
   });
 }
 

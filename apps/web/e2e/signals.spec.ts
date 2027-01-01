@@ -73,8 +73,8 @@ test('signal → per-venue comparison → paper entry → Trade Decision Report 
   await expect(page.getByText('SIGNAL_MODEL_EXPERIMENTAL').first()).toBeVisible();
   // What came from the signal is not presented as the reader's own opinion.
   await expect(page.getByRole('heading', { name: 'Assumptions of the signal' })).toBeVisible();
-  await expect(page.getByText('(from the signal)')).toBeVisible();
-  await expect(page.getByText(/Your assumptions|user-stated/)).toHaveCount(0);
+  await expect(page.getByText('from the signal.')).toBeVisible();
+  await expect(page.getByText(/Your assumptions|user-stated|as you stated it/)).toHaveCount(0);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const over = await page.evaluate(() => ({

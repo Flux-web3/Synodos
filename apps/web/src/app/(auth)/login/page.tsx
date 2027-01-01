@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { ErrorNotice } from '@/components/ui';
+import { clearOtherAnalyses } from '@/lib/analyses';
 import { api } from '@/lib/api';
 import { safeNext } from '@/lib/safeNext';
 import { clearClientCaches } from '@/lib/pwa';
@@ -19,10 +20,11 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      await api('/auth/login', {
+      const { user } = await api<{ user: { id: string } }>('/auth/login', {
         method: 'POST',
         body: { email: form.get('email'), password: form.get('password') },
       });
+      clearOtherAnalyses(user.id);
       await clearClientCaches(); // a new session never inherits another account's client state
       window.location.assign(safeNext(params.get('next')));
     } catch (err) {
@@ -32,7 +34,7 @@ function LoginForm() {
   }
 
   return (
-    <form className="card" onSubmit={onSubmit} noValidate>
+    <form onSubmit={onSubmit} noValidate>
       <h1>Sign in to SYNODOS</h1>
       <p className="small muted">
         Your SYNODOS account only — this is not a login to any prediction-market venue. SYNODOS

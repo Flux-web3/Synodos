@@ -50,7 +50,9 @@ function transient(err: unknown): boolean {
  * attempt BEFORE calling the Notification API, so neither a retry nor a failed outcome report can ever lead
  * to a second call. Never prompts, never persists, never queues, and is not Web Push.
  */
-export function AlertNotifier() {
+export function AlertNotifier({ onUnread }: { onUnread?: (count: number) => void }) {
+  const report = useRef(onUnread);
+  report.current = onUnread;
   const known = useRef<Map<string, Local> | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -100,12 +102,16 @@ export function AlertNotifier() {
 
     async function check() {
       if (disposed) return;
-      let page: { items: InboxAlert[] };
+      let page: { items: InboxAlert[]; unreadCount?: number };
       try {
-        page = await api<{ items: InboxAlert[] }>('/alerts?limit=20&unread=true');
+        page = await api<{ items: InboxAlert[]; unreadCount?: number }>(
+          '/alerts?limit=20&unread=true',
+        );
       } catch {
         return; // offline or signed out: nothing is queued; the next check starts from the server state
       }
+      // The header badge reuses this poll, so it costs no extra request.
+      if (typeof page.unreadCount === 'number') report.current?.(page.unreadCount);
       if (known.current === null) {
         // Alerts that existed before this page opened are not re-notified.
         known.current = new Map(page.items.map((a) => [a.id, { k: 'baseline' } as Local]));

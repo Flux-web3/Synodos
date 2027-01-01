@@ -1,14 +1,14 @@
 # Project audit
 
-**31 December 2026.** Repository, GitHub, Vercel, Supabase, Neon, Notion and the working container were read again for this audit; earlier reports were not relied on.
+**31 December 2026, with the redesign brought up to date on 1 January 2027.** Repository, GitHub, Vercel, Supabase, Neon, Notion and the working container were read again for this audit; earlier reports were not relied on.
 
 ## 1. Result
 
 | Question | Answer |
 | --- | --- |
-| Does the product work? | Yes, locally, with synthetic data. All local tests pass on the candidate ([verification](verification.md)) |
+| Does the product work? | Yes, locally, with synthetic data. All local tests pass on the newest commit ([verification](verification.md)) |
 | Is it released? | No. `main` has the foundation of November; there is no successful deployment |
-| Is GitHub complete? | **No.** The corrected PR #11, the portfolio, the corrected PR #10 and these documents exist only locally and in the archive ([reconciliation](github-reconciliation.md)) |
+| Is GitHub complete? | **No.** The corrected PR #11, the portfolio, the corrected PR #10, the joined redesign and these documents exist only locally and in the archive ([reconciliation](github-reconciliation.md)) |
 | Does anything run? | No worker, no database, no website ([workers](worker-inventory.md)) |
 | What blocks the release? | Your approval of the push, a green hosted CI, the Vercel setting ([approvals](release-approvals.md)) |
 
@@ -33,7 +33,8 @@
 4. **Tests could empty a local database** that nobody had named. Fixed.
 5. **A hosted version without a separate worker would not settle or close anything** while nobody visits. Open.
 6. **The repository is public.** No secret was found, but documents about another project of the owner are visible ([register](security-register.md)).
-7. Finished work that is easy to overlook: the **redesign** on `claude/keen-cerf-d2a1lv`, without a pull request.
+7. The finished **redesign** was easy to overlook: only on `claude/keen-cerf-d2a1lv`, without a pull request. Since 1 January it is joined with the candidate
+   on `integration/redesign-2027-01-01`.
 
 ## 4. Local automation and files
 

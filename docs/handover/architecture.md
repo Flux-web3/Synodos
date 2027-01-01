@@ -1,6 +1,6 @@
 # Architecture and state of each part
 
-**31 December 2026**, read at the candidate `b328fe427f634c643a7e2672e2f51eac8b36a950`. Overview and data flow: [HANDOVER.md](../../HANDOVER.md) section 2.
+**1 January 2027**, read at `integration/redesign-2027-01-01`, `5626623243bff5253fccd3f6c8cbb321cb2bbb3c`. Overview and data flow: [HANDOVER.md](../../HANDOVER.md) section 2.
 Decisions: [docs/adr](../adr/README.md).
 
 ## 1. Components
@@ -22,20 +22,20 @@ Decisions: [docs/adr](../adr/README.md).
 
 ## 2. State
 
-These are seven separate facts. "Tested" means locally, on the candidate ([verification](verification.md)); no candidate commit was tested on GitHub.
+These are seven separate facts. "Tested" means locally, on that commit ([verification](verification.md)); no commit of it was tested on GitHub.
 "Pushed" is about the present version.
 
 | Part | Implemented | Tested | Committed | Pushed | Deployed | Configured | Running |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Accounts, sessions, access gate | yes | yes | yes | yes | no | no | no |
 | Catalogue, features, signals, alerts | yes, synthetic data | yes | yes | PR #11, without the last corrections | no | no | no |
-| Official event sources, event studies | yes | yes, with fixtures | yes | PR #10, without 21 corrections | no | sources **off** | no |
+| Official event sources, event studies | yes | yes, with fixtures | yes | PR #10, without 22 corrections | no | sources **off** | no |
 | Forecasts and scoring | yes | yes | yes | PR #11, without the last corrections | no | no | no |
 | Paper execution, exits, settlement | yes | yes | yes | PR #11, without the last corrections | no | no | no |
 | Kill switch | yes | yes | yes | **the full version: no** | no | no | no |
 | Portfolio breakdowns, shared order books | yes | yes | yes | **no** | no | no | no |
 | Background worker | yes | yes | yes | PR #11 | no | **no host definition** | no |
-| Redesign | yes, on its branch | **not on the candidate** | yes | yes, no pull request | no | no | no |
+| Redesign, **Analyse** page | yes | yes | yes | the original branch: yes; joined with the rest: **no** | no | no | no |
 | Hosted CI | yes | failed on 31 December | yes | correction: **no** | — | yes | on push only |
 | Hosting (Vercel) | configuration only | no | yes | yes | **10 of 10 failed** | no variables | no |
 | Hosted database | migrations only | emulated | yes | in part | no | no project | no |

@@ -110,6 +110,10 @@ async function open(page: Page) {
   await expect(page).toHaveURL(/\/dashboard$/);
   await page
     .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Discover', exact: true })
+    .click();
+  await page
+    .getByRole('navigation', { name: 'Discover' })
     .getByRole('link', { name: 'Fundamentals', exact: true })
     .click();
   await expect(page).toHaveURL(/\/fundamentals$/);
@@ -171,7 +175,7 @@ test('opens from the menu and shows each event with its source, its coins and no
   const first = items(u.events).first();
   await expect(first.getByRole('heading', { level: 2, name: LISTING })).toBeVisible();
   for (const text of [
-    'CEX LISTING',
+    'Centralized exchange listing',
     'Event time unknown',
     'CORROBORATED',
     'PRIMARY CONFIRMED',
@@ -299,7 +303,7 @@ test('checks a past move: what is missing, what the server refuses, and the resu
   await expect(page.getByText('causality not established · direction not inferred')).toBeVisible();
   const candidate = items(u.candidates).filter({ hasText: LISTING });
   await expect(candidate).toContainText('POTENTIAL CATALYST');
-  await expect(candidate).toContainText('SCANNER_KNOWN_BEFORE_MOVE');
+  await expect(candidate).toContainText('scanner known before move');
   await expect(candidate).toContainText(`Synthetic Foundation ${run} · published`);
   await healthy(page, 'result');
 
@@ -387,8 +391,8 @@ test('works with the keyboard alone, with visible focus, in the order of the pag
     expect(o.style, `focus ring of ${name}`).toBe('solid');
     expect(o.width, `focus ring of ${name}`).toBeGreaterThanOrEqual(2);
   };
-  // The control before the first one of the page is the sign-out button of the frame.
-  await page.getByRole('button', { name: 'Sign out' }).focus();
+  // The control before the first one of the page is the last tab of its section.
+  await page.getByRole('link', { name: 'Fundamentals', exact: true }).focus();
   await page.keyboard.press('Tab');
   await focus(u.search, 'search');
   await page.keyboard.type(COIN.name);

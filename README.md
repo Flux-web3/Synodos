@@ -2,7 +2,7 @@
 
 Prediction-market research, intelligence and **paper** trading platform.
 
-> **Current state (31 December 2026): [HANDOVER.md](HANDOVER.md).** The notes below are older; where they differ, the handover is right.
+> **Current state (1 January 2027): [HANDOVER.md](HANDOVER.md).** The notes below are older; where they differ, the handover is right.
 
 > **Default-branch baseline: Sprint 0 foundation, paper trading only.** The default branch has no real-money execution path, live-trading switch or approved venue integration. Its market data comes from a deterministic mock adapter describing **fictional** markets. The later Signal-to-Paper, multi-market and Build 4 changes remain in open, unmerged PRs below; they are not part of `main`. See [docs/sprint-0-readiness.md](docs/sprint-0-readiness.md) and [docs/implementation-log.md](docs/implementation-log.md) for implementation and evidence boundaries.
 

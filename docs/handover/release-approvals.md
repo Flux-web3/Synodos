@@ -1,6 +1,6 @@
 # Releases and approvals
 
-**31 December 2026. Nothing is released. Nothing here is an approval.**
+**1 January 2027. Nothing is released. Nothing here is an approval.**
 
 ## 1. Gates
 
@@ -42,9 +42,14 @@ Each step waits for the one before. Pushes are ordinary, never forced. Merges ar
 | 4 | Owner merges PR #11 | `git rev-parse origin/main^{tree}` = `a78c29cec43ea0940019b6318dd1e5a7d813b166`; CI on `main` green |
 | 5 | `git push origin integration/portfolio-2026-12-31:feat/portfolio-breakdown`, pull request to `main` | head `b5be01fef47f97422ae8ac1a44ba0b964c93e118`; CI green |
 | 6 | Owner merges | tree `adb2974d24ee2d93b97f75b4c2742e4fa44c1e7b` |
-| 7 | `git push origin fix/pr10-migrations:feat/crypto-fundamental-event-foundation`; base of PR #10 → `main`; merge `main` into it; solve the two known conflicts as [build-candidate.sh](../../scripts/release/build-candidate.sh) does | tree `70a7511aca80a6bb85f58170003de97d240afdcd`: the tested candidate |
+| 7 | `git push origin fix/pr10-migrations:feat/crypto-fundamental-event-foundation`; base of PR #10 → `main`; merge `main` into it; solve the two known conflicts as [build-candidate.sh](../../scripts/release/build-candidate.sh) does | tree `8cfe588c4b3b636e886bafdd44b77e4270b0e442`: the tested candidate |
 | 8 | CI, draft off, owner merges | tree unchanged; CI on `main` green |
-| 9 | Push the handover branch, pull request, merge | documents on `main` |
+| 9 | `git push origin integration/redesign-2027-01-01`, pull request to `main` | head `5626623243bff5253fccd3f6c8cbb321cb2bbb3c`; CI green; no conflict |
+| 10 | Owner merges | tree `7a6036f017146e87f0081bf26d6a8fef4b0f1609`: the newest tested result |
+| 11 | Push `handover/2027-01-01`, pull request, merge | documents on `main` |
+
+Step 9 was tried locally on a `main` built as GitHub would build it, with other merge commits: no conflict, and exactly the tree of step 10. Do not merge
+`claude/keen-cerf-d2a1lv` itself: 21 files conflict.
 
 If a tree differs, stop and find out why: other files than the tested ones would be released.
 

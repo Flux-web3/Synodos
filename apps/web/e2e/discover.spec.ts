@@ -39,10 +39,10 @@ const ui = (page: Page) => ({
   search: page.getByTestId('discover-search'),
   category: page.getByRole('combobox', { name: 'Category' }),
   results: page.getByRole('region', { name: 'Results' }),
-  items: page.getByRole('list', { name: 'Propositions' }).locator(':scope > li'),
+  items: page.getByRole('list', { name: 'Events' }).locator(':scope > li'),
   alert: page.getByRole('main').getByRole('alert'),
-  skeleton: page.getByRole('status', { name: 'Loading propositions' }),
-  empty: page.getByText('No propositions match these filters.'),
+  skeleton: page.getByRole('status', { name: 'Loading events' }),
+  empty: page.getByText('No events match.'),
   none: page.getByText('This does not mean that there are none.'),
   again: page.getByRole('button', { name: 'Try again' }),
   more: page.getByTestId('load-more'),
@@ -113,10 +113,18 @@ test('an empty answer is the only thing that is called empty', async ({ page }) 
 const FAILURES: [string, (route: Route) => unknown, RegExp][] = [
   ['the service is unavailable', (r) => fail(r), /The service is busy/],
   ['too many requests', (r) => fail(r, 429), /The service is busy/],
-  ['no connection', (r) => r.abort('connectionrefused'), /Request failed/],
+  ['no connection', (r) => r.abort('connectionrefused'), /could not be reached/],
   ['an error page', (r) => r.fulfill({ status: 502, body: '<html>Bad gateway' }), /502/],
-  ['a page that is no answer', (r) => r.fulfill({ body: '<html>Login' }), /Request failed/],
-  ['an answer without a list', (r) => r.fulfill({ json: { ok: true } }), /Request failed/],
+  [
+    'a page that is no answer',
+    (r) => r.fulfill({ body: '<html>Login' }),
+    /answer could not be read/,
+  ],
+  [
+    'an answer without a list',
+    (r) => r.fulfill({ json: { ok: true } }),
+    /answer could not be read/,
+  ],
 ];
 for (const [name, answer, message] of FAILURES)
   test(`failure is not an empty list: ${name}`, async ({ page }) => {
@@ -171,7 +179,7 @@ test('partly loaded: what is there stays, it says that more is missing, and cont
   await expect(u.items).toHaveCount(20);
   await u.items.last().scrollIntoViewIfNeeded(); // asks for the next page by itself
   await expect(
-    page.getByText('Only the first 20 propositions are shown. The next ones could not be loaded.'),
+    page.getByText('Only the first 20 events are shown. The next ones could not be loaded.'),
   ).toBeVisible();
   await expect(u.alert).toContainText('The service is busy');
   await expect(u.items).toHaveCount(20);
@@ -241,7 +249,7 @@ test('a new filter starts afresh: neither the old propositions nor the old failu
   await expect(u.items).toHaveCount(1);
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   expect(seen.length).toBeGreaterThan(0);
-  expect(seen.filter((t) => /could not be loaded|No propositions match/.test(t))).toEqual([]);
+  expect(seen.filter((t) => /could not be loaded|No events match/.test(t))).toEqual([]);
 });
 
 test('on a phone: the failure and its button can be read and touched', async ({ browser }) => {

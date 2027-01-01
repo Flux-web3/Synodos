@@ -1,6 +1,6 @@
 # GitHub reconciliation
 
-**31 December 2026, read live.** Nothing was pushed, no pull request changed. The only action on GitHub was a repetition of the failed CI jobs of
+**31 December 2026, read live; local branches and GitHub heads read again on 1 January 2027: GitHub unchanged.** Nothing was pushed, no pull request changed. The only action on GitHub was a repetition of the failed CI jobs of
 PR #11 (run 51174045903, third attempt).
 
 ## 1. Authoritative commits
@@ -10,12 +10,13 @@ PR #11 (run 51174045903, third attempt).
 | Default branch | `main` | `ffc99cf0f444cf1930bb2470ceeb27bf3f165241` | yes, equal |
 | **PR #11, corrected** | `fix/settlement-and-test-safety` | `54caecea56d37ed709dd78c6ab94f3a7425ecbc4` | **no**: 13 commits after the present head |
 | **Portfolio and reports** | `integration/portfolio-2026-12-31` | `b5be01fef47f97422ae8ac1a44ba0b964c93e118` | **no** |
-| **PR #10, corrected** | `fix/pr10-migrations` | `15c2ecab45c1ebb6d7d39e6ad8dafe55311766af` | **no**: 21 commits after the present head |
-| **Tested candidate** | `candidate/2026-12-31e` | `b328fe427f634c643a7e2672e2f51eac8b36a950` | **no** |
-| The other merge order | `candidate/2026-12-31e-pr10-first` | `5c8afd338f79afde554a2069e1aaf683c9c0e4a1` | **no** |
-| **Handover documents** | `handover/2026-12-31` | head of the branch: candidate plus documents | **no** |
+| **PR #10, corrected** | `fix/pr10-migrations` | `6d5eb371e34333a30aed4ee4224d417e1f948c5e` | **no**: 22 commits after the present head |
+| **Tested candidate** | `candidate/2027-01-01` | `a1add25eae40d33053efe94cf07660eac6c5439e` | **no** |
+| The other merge order | `candidate/2027-01-01-pr10-first` | `9329d015586c075d6f712045c31799ab67babf9e` | **no** |
+| **Candidate plus redesign: the newest tested result** | `integration/redesign-2027-01-01` | `5626623243bff5253fccd3f6c8cbb321cb2bbb3c` | **no** |
+| **Handover documents** | `handover/2027-01-01` | head of the branch: the line above plus documents | **no** |
 
-Both candidates have the same files: tree `70a7511aca80a6bb85f58170003de97d240afdcd`.
+Both candidates have the same files: tree `8cfe588c4b3b636e886bafdd44b77e4270b0e442`. With the redesign: tree `7a6036f017146e87f0081bf26d6a8fef4b0f1609`, from both orders.
 
 **PR #11 corrections**, one line, each on top of the one before: `3bc9ea8`, `2e71f04` (replaced by the fourth), `490b73a`, `f729663`, **`335afcf982b0ca778cb7526dd98a10c54debfa04`
 (kill switch, the fifth commit, unchanged)**, `a9b25e7`, `b5ee0b0` (its tests), `d23d114`, `1fb8cc3`, `1563d6c`, `d2853c3`, `b247296`, `54caece`.
@@ -31,15 +32,16 @@ Both candidates have the same files: tree `70a7511aca80a6bb85f58170003de97d240af
 | `docs/release-audit` | `079960d620a7793201673636f9de93e8b8149e9a` | contained in the handover branch |
 | `claude/serene-albattani-d72cle` | `1f93764b53290a075a0a212531d4e75c6bd3a819` | 5 commits after its remote branch; older documents, contained in the portfolio branch |
 | `docs/build6-release-handover` | `dc822882a6bf5da44135f4c8123047afe0a6f7fb` | contained in the portfolio branch |
-| `candidate/2026-12-24` … `candidate/2026-12-31d` (20 branches) | — | superseded; kept as evidence |
+| `handover/2026-12-31` | `922f7b5f04a877dd303524f92e9ec5fc9468571e` | the documents of 31 December; contained in the handover branch |
+| `candidate/2026-12-24` … `candidate/2026-12-31e-pr10-first` (22 branches) | — | superseded; kept as evidence |
 
-139 commits, and then those of the handover branch, exist only locally; 82 of them are not merges. All are in the bundle of the archive. No stash, no tags.
+147 commits, and then those of the handover branches, exist only locally; 85 of them are not merges. All are in the bundle of the archive. No stash, no tags.
 
-**Only on GitHub**, on no local branch: 40 commits of `claude/keen-cerf-d2a1lv` (8), `docs/full-reconciliation-2026-11-24` (29), `chore/strict-coderabbit-baseline` (2)
+**Only on GitHub**, on no local branch: 32 commits of `docs/full-reconciliation-2026-11-24` (29), `chore/strict-coderabbit-baseline` (2)
 and `chore/husky-staged-checks` (1). They are separate work, not a divergence; the bundle holds them too. The corrected branches contain their GitHub
 branches completely, so an ordinary push is enough.
 
-The PgBouncer correction is in the candidate. **These documents are not**: they are on `handover/2026-12-31`, which is the candidate plus documents.
+The PgBouncer correction is in the candidate. **These documents are not**: they are on `handover/2027-01-01`.
 
 ## 3. Branches on GitHub
 
@@ -52,10 +54,10 @@ The PgBouncer correction is in the candidate. **These documents are not**: they 
 | `feat/multi-market-platform` | `1dd873a200f43068a2942ba61058ee53bb9cc467` | #7 → `feat/signal-to-paper-mvp`, open | contained in PR #11 |
 | `feat/build4-hardening` | `b6baf8a56ff35f1beff77f3348de8fd9a99a68b6` | #8 → `feat/multi-market-platform`, open | contained in PR #11 |
 | `fix/browser-alert-retry-safety` | `424971452bb9f757c3800677955dfcf7c9ade987` | #9 → `feat/build4-hardening`, open | contained in PR #11 |
-| `feat/crypto-fundamental-event-foundation` | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | #10 → `feat/build6-close-paper-loop`, open, **draft** | needs its 21 corrections |
+| `feat/crypto-fundamental-event-foundation` | `1edfd341d3ae6f6829c02281378900b2c8100a4b` | #10 → `feat/build6-close-paper-loop`, open, **draft** | needs its 22 corrections |
 | `feat/build6-close-paper-loop` | `4d734915a4e09e31efba8a7d2a2f4ad9e44d56ef` | **#11** → `fix/browser-alert-retry-safety`, open, not a draft | needs its 13 corrections |
 | `claude/serene-albattani-d72cle` | `af6dc85f05933ded6fcb763e5377e53b60e2b4a1` | — | contained in PR #11 |
-| `claude/keen-cerf-d2a1lv` | `fe23f3d16e839b2ef23072cf6d730c341e02cf99` | — | **redesign**, 8 commits after PR #11; CI never ran; 20 files conflict with the candidate |
+| `claude/keen-cerf-d2a1lv` | `fe23f3d16e839b2ef23072cf6d730c341e02cf99` | — | **redesign**, 8 commits after PR #11; CI never ran; 21 files conflicted with the candidate, solved in `integration/redesign-2027-01-01`, which contains this branch completely |
 | `chore/husky-staged-checks` | `08e84b47bd34484aa739480ba6fc349004ee6800` | #13 → `main`, open, draft | conflicts in `package.json` |
 | `chore/strict-coderabbit-baseline` | `45b2367eb238d6374d255fb75906b9abf4f79e9b` | #12, **closed, not merged** | owner decides |
 

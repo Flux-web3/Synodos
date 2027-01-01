@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, unreadable } from './api';
 
 export interface Page<T> {
   items: T[];
@@ -11,7 +11,7 @@ export interface Page<T> {
 
 /** An answer without a list is a failure; taken as a page it would be an empty list. */
 function pageOf<T>(p: Page<T>): Page<T> {
-  if (!Array.isArray(p?.items)) throw new ApiError(0, null);
+  if (!Array.isArray(p?.items)) throw unreadable();
   return p;
 }
 

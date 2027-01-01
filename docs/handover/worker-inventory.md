@@ -1,6 +1,6 @@
 # Workers and automation
 
-**31 December 2026.** Code read at the final candidate; GitHub, Vercel, Supabase and Neon queried live.
+**31 December 2026.** Code read at the candidate of that day; the redesign of 1 January changed no worker; GitHub, Vercel, Supabase and Neon queried live.
 
 **Nothing of SYNODOS runs anywhere.** There is no successful deployment, no hosted database and no worker host. The only
 thing that executes on a schedule is a GitHub workflow whose job is always skipped. "Last execution" of the job kinds is therefore only

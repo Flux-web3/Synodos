@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <form className="card" onSubmit={onSubmit} noValidate>
+    <form onSubmit={onSubmit} noValidate>
       <h1>Reset password</h1>
       <ErrorNotice error={error} />
       {delivery === false ? (
