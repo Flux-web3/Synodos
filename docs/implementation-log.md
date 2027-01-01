@@ -1005,7 +1005,7 @@ changed test, all three browser modes and the failing Vercel previews. The redes
 ## Redesign brought onto the release candidate (1 Jan 2027)
 
 The UI/UX redesign (`claude/keen-cerf-d2a1lv`, 8 commits, until now only on GitHub) is merged with the validated candidate
-`candidate/2026-12-31e` on the local branch `integration/redesign-2027-01-01`. Both histories are kept. Not pushed, not merged
+(`candidate/2026-12-31e`, then `candidate/2027-01-01`) on the local branch `integration/redesign-2027-01-01`. Both histories are kept. Not pushed, not merged
 elsewhere, not deployed. 21 files conflicted.
 
 - **Rule used:** behaviour, data, calculations and safety from the candidate; look, navigation, wording and shared components
@@ -1020,3 +1020,5 @@ elsewhere, not deployed. 21 files conflicted.
   tests, the faked answer now applies only to the list itself, because the new Home asks the same addresses for its own summary.
 - **Added tests:** Fundamentals in all route scans; missing risk decision; portfolio, trades, decision log, report and decision at
   390 px dark, 320 px light and 1280 px dark.
+- **Fixture dates:** three tests of PR #10 failed from 1 January 2027 on, because the rights of their test sources ended that day. The product refused them
+  correctly. Corrected on the branch of PR #10; the candidate was built again. With the clock moved forward, the unit and API tests were tried up to 11 April 2027.
